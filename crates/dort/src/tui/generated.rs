@@ -22,7 +22,7 @@ impl Report {
     pub fn new(preview: &Preview) -> Self {
         let mut lines = vec![
             section(&preview.id),
-            Line::raw("Read-only preview. No files written."),
+            Line::styled("Read-only preview. No files written.", ui::muted()),
             field("Source", &generated_source(preview), Tone::Neutral),
             field(
                 "Destination",
@@ -38,11 +38,14 @@ impl Report {
                 _ => Tone::Attention,
             };
             lines.push(field("Status", status.label(), tone));
-            lines.push(Line::raw(if status == DriftStatus::UpdateAvailable {
-                "Review the new contents and permissions. The deployed file stays in place until approval."
-            } else {
-                status.guidance()
-            }));
+            lines.push(Line::styled(
+                if status == DriftStatus::UpdateAvailable {
+                    "Review the new contents and permissions. The deployed file stays in place until approval."
+                } else {
+                    status.guidance()
+                },
+                ui::muted(),
+            ));
         }
         lines.extend([
             Line::default(),
@@ -62,7 +65,10 @@ impl Report {
             ),
         ]);
         lines.extend([Line::default(), section("Resolved inputs")]);
-        lines.extend(generated_input_lines(&preview.resolved_inputs).map(Line::raw));
+        lines.extend(
+            generated_input_lines(&preview.resolved_inputs)
+                .map(|line| Line::styled(line, Tone::Neutral.style())),
+        );
         lines.extend([Line::default(), section("Rendered output")]);
         if preview.rendered.is_empty() {
             lines.push(Line::styled("Empty output", ui::muted()));

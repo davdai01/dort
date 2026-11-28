@@ -39,15 +39,21 @@ pub fn review(change: &ConvertReview<'_>) -> Result<String> {
     if let Some(folder) = change.folder {
         let _ = writeln!(text, "Creates folder first: {folder:?}");
     }
-    text.push_str("\nEffects, in order\n");
+    text.push_str("\nEffects:\n");
     for effect in &effects {
-        let _ = writeln!(text, "{effect}");
+        let _ = writeln!(
+            text,
+            "- {}",
+            effect
+                .split_once(". ")
+                .map_or(effect.as_str(), |(_, rest)| rest)
+        );
     }
     text.push_str(
         "\nThe old symlink is removed after step 2. Its target file stays and the deployment record keeps that path.\nIf a step fails, Recovery shows the finished steps and finishes the rest. Cancel writes nothing.\n\n",
     );
     check_size(&text)?;
-    text.push_str("Contents\nRendering must reproduce these bytes.\nSpaces are \\x20. Tabs are \\t. Line endings are \\r and \\n.\n");
+    text.push_str("Contents:\nRendering must reproduce these bytes.\nSpaces are \\x20. Tabs are \\t. Line endings are \\r and \\n.\n");
     if change.before != change.after {
         let _ = writeln!(text, "First changed line: 1");
         write_lines(&mut text, "OLD", change.before)?;

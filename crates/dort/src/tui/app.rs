@@ -3770,12 +3770,17 @@ impl App {
         }
     }
     pub(super) fn preview_approval(&self) -> Approval {
-        Approval::review(
-            &self.hits,
-            ReviewStage::Changes,
-            self.dry_run,
-            self.preview.as_ref().is_none_or(|p| p.pending.blocked()),
-        )
+        let blocked = self.preview.as_ref().is_none_or(|p| p.pending.blocked());
+        if self.preview.as_ref().is_some_and(|p| {
+            matches!(
+                p.pending,
+                super::actions::Pending::Conversion(_)
+                    | super::actions::Pending::ConversionRecovery(_)
+            )
+        }) {
+            return Approval::ungated(self.dry_run, blocked);
+        }
+        Approval::review(&self.hits, ReviewStage::Changes, self.dry_run, blocked)
     }
     fn approve_preview(&mut self) -> Option<Task> {
         let removal_ids = self.batch_removal_ids();

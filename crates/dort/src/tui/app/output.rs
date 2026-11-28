@@ -529,6 +529,14 @@ impl App {
             Some(ConvertOutcome::NeedsRecovery { location, .. }) => Some(Ok(location)),
             _ => None,
         };
+        if self
+            .data
+            .as_ref()
+            .and_then(|data| data.conversion_recovery.as_ref())
+            .is_none()
+        {
+            return Some(Task::Refresh);
+        }
         None
     }
     pub(super) fn accept_completed(

@@ -525,18 +525,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
     use super::actions::Pending;
-    let document = if matches!(
-        preview.pending,
-        Pending::GeneratedUpdate(_)
-            | Pending::GeneratedRecovery(_)
-            | Pending::Conversion(_)
-            | Pending::ConversionRecovery(_)
-            | Pending::TemplateFile(..)
-    ) {
-        Text::raw(preview.text.clone())
-    } else {
-        ui::review_text(&preview.text)
-    };
+    let document = ui::review_text(&preview.text);
     ui::reader::Reader::new(&app.hits)
         .with_wheel(Wheel::Preview)
         .review(

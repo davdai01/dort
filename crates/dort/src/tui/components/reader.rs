@@ -85,31 +85,46 @@ pub fn review_text(body: &str) -> Text<'static> {
     let lines = body
         .split_terminator('\n')
         .enumerate()
-        .map(|(index, line)| {
-            let trimmed = line.trim_start_matches(' ');
-            if matches!(
-                trimmed.split_once(':').map_or(trimmed, |(label, _)| label),
-                "BLOCKED" | "Blocker"
-            ) {
-                Line::styled(inline(line), TextRole::Blocker.style())
-            } else if index != 0
-                && let Some(effect) = trimmed.strip_prefix("- ")
-            {
-                Line::from(vec![
-                    Span::raw(format!("{} ", glyphs::PENDING)),
-                    Span::raw(inline(effect)),
-                ])
-            } else if let Some((label, value)) = line.split_once(": ") {
-                field(label, value, Tone::Neutral)
-            } else if trimmed.ends_with(':') {
-                section(line)
-            } else if index == 0 {
-                Line::styled(inline(line), TextRole::Label.style())
-            } else {
-                Line::raw(inline(line))
-            }
-        });
+        .map(|(index, line)| review_line(index, line));
     Text::from(lines.collect::<Vec<_>>())
+}
+
+fn review_line(index: usize, line: &str) -> Line<'static> {
+    let trimmed = line.trim_start_matches(' ');
+    if let Some((label, value)) = line.split_once(" | ")
+        && matches!(label.trim(), "OLD" | "NEW" | "SAME")
+    {
+        let tone = match label.trim() {
+            "OLD" => Tone::Error,
+            "NEW" => Tone::Success,
+            _ => Tone::Neutral,
+        };
+        return Line::from(vec![
+            Span::styled(format!("{label} "), tone.style()),
+            Span::styled(inline(value), tone.style()),
+        ]);
+    }
+    if matches!(
+        trimmed.split_once(':').map_or(trimmed, |(label, _)| label),
+        "BLOCKED" | "Blocker"
+    ) {
+        Line::styled(inline(line), TextRole::Blocker.style())
+    } else if index != 0
+        && let Some(effect) = trimmed.strip_prefix("- ")
+    {
+        Line::from(vec![
+            Span::raw(format!("{} ", glyphs::PENDING)),
+            Span::raw(inline(effect)),
+        ])
+    } else if let Some((label, value)) = line.split_once(": ") {
+        field(label, value, Tone::Neutral)
+    } else if trimmed.ends_with(':') {
+        section(line)
+    } else if index == 0 {
+        Line::styled(inline(line), TextRole::Label.style())
+    } else {
+        Line::raw(inline(line))
+    }
 }
 
 pub struct Reader<'a> {
