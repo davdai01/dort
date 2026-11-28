@@ -2968,7 +2968,8 @@ impl App {
         }
     }
     pub(super) fn key_text_entry(&self) -> bool {
-        self.help.is_none()
+        self.draft_exit.is_none()
+            && self.help.is_none()
             && self.more.is_none()
             && self.choice.is_none()
             && !self.busy

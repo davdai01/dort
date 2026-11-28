@@ -877,7 +877,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
         ui::prose(
             frame,
             body,
-            &format!("{}\n\nEsc keeps the draft.", exit.message()),
+            &format!(
+                "{}\n\nd discards the changes. Esc keeps them.",
+                exit.message()
+            ),
             ui::muted(),
         );
     } else if let Some(help) = &app.help {
