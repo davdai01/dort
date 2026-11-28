@@ -314,6 +314,68 @@ pub fn pairs(
     pairs_with_disclosure(frame, area, table, hits, target, false);
 }
 
+/// Rows whose second value is a one-line description. The label column fits its longest label.
+pub fn described_pairs(
+    frame: &mut Frame,
+    area: Rect,
+    table: PairTable<'_>,
+    hits: &Hits,
+    target: impl Fn(usize) -> Target,
+) {
+    if area.height < 2 {
+        return;
+    }
+    let label = table
+        .rows
+        .iter()
+        .map(|row| row.values[0].chars().count() as u16)
+        .max()
+        .unwrap_or(0)
+        .min(area.width.saturating_sub(2));
+    let described = area.width.saturating_sub(label + 3);
+    let rows = table
+        .rows
+        .iter()
+        .take(pair_capacity(area))
+        .enumerate()
+        .map(|(offset, row)| {
+            hits.click(
+                Rect::new(area.x, area.y + 1 + offset as u16, area.width, 1),
+                target(row.identity),
+            );
+            let current = row.identity == table.selected;
+            let marker = if current {
+                Cell::from(glyphs::SELECTED).style(focus_marker(selection()))
+            } else {
+                Cell::from(" ")
+            };
+            Row::new([
+                marker,
+                Cell::from(ui::clip(row.values[0], label)),
+                Cell::from(ui::clip(row.values[1], described)),
+            ])
+            .style(if current {
+                selection()
+            } else {
+                Tone::Neutral.style()
+            })
+        });
+    let header = Row::new(["", table.headers[0], table.headers[1]]).style(TextRole::Label.style());
+    frame.render_widget(
+        Table::new(
+            rows,
+            [
+                Constraint::Length(1),
+                Constraint::Length(label),
+                Constraint::Min(1),
+            ],
+        )
+        .column_spacing(1)
+        .header(header),
+        area,
+    );
+}
+
 /// Metadata stays escaped; the optional disclosure glyph is trusted decoration.
 pub fn pairs_with_disclosure(
     frame: &mut Frame,

@@ -427,7 +427,10 @@ pub(super) fn strip_actions(
                 && (action.key.chars().count() == 1 || action.key == "Space")
                 && !matches!(
                     action.target,
-                    Target::FormAction(super::forms::Command::ToggleGeneratedDeclaration)
+                    Target::FormAction(
+                        super::forms::Command::ToggleGeneratedDeclaration
+                            | super::forms::Command::OpenGeneratedContent
+                    )
                 ))
             && enabled
             && !overflowed

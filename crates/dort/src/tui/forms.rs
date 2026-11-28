@@ -18,7 +18,7 @@ pub enum Command {
     OpenTemplateEditor,
     ToggleGeneratedInput,
     ToggleGeneratedDeclaration,
-    ToggleGeneratedSource,
+    OpenGeneratedContent,
     ClearLocalInput,
     Toggle,
 }
@@ -183,17 +183,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
         {
             if let Some(draft) = &s.generated {
                 if app.form_has_focus() && draft.on_content_row() {
-                    let next = if draft.content_is_new() {
-                        "In dort.toml"
-                    } else if draft.content_is_file() {
-                        "New template file"
-                    } else {
-                        "Template file"
-                    };
                     actions.push(ui::ActionButton {
-                        label: next,
+                        label: "Change content",
                         key: "Space",
-                        target: Target::FormAction(Command::ToggleGeneratedSource),
+                        target: Target::FormAction(Command::OpenGeneratedContent),
                     });
                 } else if !draft.content_is_file() {
                     actions.push(ui::ActionButton {

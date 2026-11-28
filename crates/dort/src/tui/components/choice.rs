@@ -8,6 +8,7 @@ use ratatui::{Frame, layout::Rect};
 pub struct View<'a> {
     pub rows: &'a [(&'a str, &'a str)],
     pub column: &'static str,
+    pub described: bool,
     pub selected: usize,
     pub details: bool,
     pub scroll: u16,
@@ -65,17 +66,16 @@ pub fn draw(frame: &mut Frame, area: Rect, hits: &Hits, view: View<'_>) {
             values: [name, scope],
         })
         .collect();
-    design::pairs(
-        frame,
-        table,
-        PairTable {
-            headers: ["CHOICE", view.column],
-            rows: &rows,
-            selected: view.selected,
-        },
-        hits,
-        Target::ChoiceRow,
-    );
+    let table_spec = PairTable {
+        headers: ["CHOICE", view.column],
+        rows: &rows,
+        selected: view.selected,
+    };
+    if view.described {
+        design::described_pairs(frame, table, table_spec, hits, Target::ChoiceRow);
+    } else {
+        design::pairs(frame, table, table_spec, hits, Target::ChoiceRow);
+    }
     if let Some(note) = view.note {
         ui::chrome_prose(
             frame,

@@ -1594,10 +1594,17 @@ impl Workshop {
         path
     }
 
-    /// Space on the Template content row opens the template file picker.
+    /// Move to Template content and open its explicit choice list.
     fn content_row(&mut self) {
         self.press(KeyCode::Tab);
         self.press(KeyCode::Char(' '));
+    }
+
+    /// Open the content list and pick Existing template file, which opens the picker.
+    fn choose_existing(&mut self) {
+        self.content_row();
+        self.press(KeyCode::Down);
+        self.press(KeyCode::Enter);
     }
 
     /// New generated file draft whose content choice is a new template file.
@@ -1607,8 +1614,9 @@ impl Workshop {
         self.press(KeyCode::Tab);
         self.paste("~/settings");
         self.content_row();
-        self.press(KeyCode::Esc);
-        self.press(KeyCode::Char(' '));
+        self.press(KeyCode::Down);
+        self.press(KeyCode::Down);
+        self.press(KeyCode::Enter);
         self.paste(name);
     }
 }
@@ -1624,7 +1632,7 @@ fn generated_draft_saves_a_mapping_that_references_a_template_file() {
         w.paste("prefs");
         w.press(KeyCode::Tab);
         w.paste("~/settings");
-        w.content_row();
+        w.choose_existing();
         let screen = w.screen();
         assert!(screen.contains("Choose a template file"), "{screen}");
         assert!(screen.contains("templates/prefs.jinja"), "{screen}");
@@ -1660,6 +1668,95 @@ fn generated_draft_saves_a_mapping_that_references_a_template_file() {
 }
 
 #[test]
+fn template_content_list_names_every_choice_and_replaces_the_hidden_cycle() {
+    for (width, height) in [(48, 14), (100, 26)] {
+        let mut w = Workshop::new(width, height);
+        w.template_file("prefs.jinja", "theme={{ theme }}\n");
+        w.press(KeyCode::Char('s'));
+        w.paste("prefs");
+        w.press(KeyCode::Tab);
+        w.paste("~/settings");
+        w.press(KeyCode::Tab);
+        w.press(KeyCode::Tab);
+        w.paste("inline={{ theme }}");
+        w.press(KeyCode::BackTab);
+        if width >= 100 {
+            assert!(
+                w.screen().contains("Space Change content"),
+                "{}",
+                w.screen()
+            );
+        }
+
+        // Space opens the explicit list instead of cycling the value.
+        w.press(KeyCode::Char(' '));
+        let screen = w.screen();
+        assert!(screen.contains("Template content"), "{screen}");
+        assert!(screen.contains("In dort.toml"), "{screen}");
+        assert!(screen.contains("Existing template file"), "{screen}");
+        assert!(screen.contains("New template file"), "{screen}");
+        assert!(!screen.contains("Choose a template file"), "{screen}");
+        w.press(KeyCode::Esc);
+        let screen = w.screen();
+        assert!(!screen.contains("Existing template file"), "{screen}");
+        assert!(screen.contains("In dort.toml"), "{screen}");
+        assert!(screen.contains("inline={{ theme }}"), "{screen}");
+
+        // Enter opens the same list.
+        w.press(KeyCode::Enter);
+        assert!(
+            w.screen().contains("Existing template file"),
+            "{}",
+            w.screen()
+        );
+        w.press(KeyCode::Esc);
+
+        // Apply Existing template file; the picker opens.
+        w.press(KeyCode::Char(' '));
+        w.press(KeyCode::Down);
+        w.press(KeyCode::Enter);
+        assert!(
+            w.screen().contains("Choose a template file"),
+            "{}",
+            w.screen()
+        );
+        w.press(KeyCode::Enter);
+        let screen = w.screen();
+        assert!(screen.contains("templates/prefs.jinja"), "{screen}");
+        assert!(screen.contains("Read only"), "{screen}");
+
+        // Apply New template file; the name row appears prefilled.
+        w.press(KeyCode::Char(' '));
+        w.press(KeyCode::End);
+        w.press(KeyCode::Enter);
+        let screen = w.screen();
+        assert!(screen.contains("New template file"), "{screen}");
+        assert!(screen.contains("templates/"), "{screen}");
+        w.paste("prefs2.jinja");
+        assert!(
+            w.screen().contains("New: templates/prefs2.jinja"),
+            "{}",
+            w.screen()
+        );
+
+        // Back to In dort.toml. The content row opens the list by click too.
+        w.press(KeyCode::BackTab);
+        w.click("Template content");
+        assert!(
+            w.screen().contains("Existing template file"),
+            "{}",
+            w.screen()
+        );
+        w.press(KeyCode::Home);
+        w.press(KeyCode::Enter);
+        let screen = w.screen();
+        assert!(screen.contains("In dort.toml"), "{screen}");
+        assert!(screen.contains("inline={{ theme }}"), "{screen}");
+        assert_eq!(w.manifest(), "schema = 1\n");
+    }
+}
+
+#[test]
 fn generated_draft_keeps_its_text_and_inputs_when_the_file_picker_cancels() {
     let mut w = Workshop::new(100, 26);
     w.template_file("prefs.jinja", "theme={{ theme }}\n");
@@ -1673,6 +1770,11 @@ fn generated_draft_keeps_its_text_and_inputs_when_the_file_picker_cancels() {
     w.press(KeyCode::BackTab);
     assert!(w.screen().contains("Template content"), "{}", w.screen());
     w.press(KeyCode::Char(' '));
+    let screen = w.screen();
+    assert!(screen.contains("Existing template file"), "{screen}");
+    assert!(screen.contains("New template file"), "{screen}");
+    w.press(KeyCode::Down);
+    w.press(KeyCode::Enter);
     assert!(
         w.screen().contains("Choose a template file"),
         "{}",
@@ -1681,15 +1783,20 @@ fn generated_draft_keeps_its_text_and_inputs_when_the_file_picker_cancels() {
     w.press(KeyCode::Esc);
     let screen = w.screen();
     assert!(!screen.contains("Choose a template file"), "{screen}");
-    assert!(screen.contains("Choose a file"), "{screen}");
+    assert!(screen.contains("In dort.toml"), "{screen}");
     assert!(screen.contains("prefs"), "{screen}");
     assert!(screen.contains("~/settings"), "{screen}");
     w.press(KeyCode::Char(' '));
+    w.press(KeyCode::Down);
+    w.press(KeyCode::Down);
+    w.press(KeyCode::Enter);
     let screen = w.screen();
     assert!(screen.contains("New template file"), "{screen}");
     assert!(screen.contains("templates/"), "{screen}");
     w.press(KeyCode::BackTab);
     w.press(KeyCode::Char(' '));
+    w.press(KeyCode::Home);
+    w.press(KeyCode::Enter);
     let screen = w.screen();
     assert!(screen.contains("In dort.toml"), "{screen}");
     assert!(screen.contains("kept={{ theme }}"), "{screen}");
@@ -1708,7 +1815,7 @@ fn template_file_picker_explains_an_empty_inventory_and_where_to_create_one() {
     w.paste("prefs");
     w.press(KeyCode::Tab);
     w.paste("~/settings");
-    w.content_row();
+    w.choose_existing();
     let screen = w.screen();
     assert!(screen.contains("Choose a template file"), "{screen}");
     assert!(screen.contains("Files / Templates"), "{screen}");
@@ -1719,14 +1826,9 @@ fn template_file_picker_explains_an_empty_inventory_and_where_to_create_one() {
         w.screen()
     );
     w.press(KeyCode::Esc);
-    assert!(w.screen().contains("Choose a file"), "{}", w.screen());
-    w.continue_form();
-    assert!(
-        w.screen().contains("Choose a template file"),
-        "{}",
-        w.screen()
-    );
-    assert!(w.app.preview.is_none());
+    let screen = w.screen();
+    assert!(!screen.contains("Choose a template file"), "{screen}");
+    assert!(screen.contains("In dort.toml"), "{screen}");
 }
 
 #[test]
@@ -1738,7 +1840,7 @@ fn generated_review_blocks_a_template_file_that_changed_after_review() {
     w.paste("prefs");
     w.press(KeyCode::Tab);
     w.paste("~/settings");
-    w.content_row();
+    w.choose_existing();
     w.press(KeyCode::Enter);
     w.continue_form();
     w.paste("dark");

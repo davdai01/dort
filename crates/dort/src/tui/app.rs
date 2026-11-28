@@ -1069,14 +1069,16 @@ impl App {
                         self.shell.template_file.as_mut()?.focus_at(index);
                     }
                     Some(Overlay::Form(Form::Generated)) => {
-                        let draft = self.shell.generated.as_mut()?;
-                        draft.focus_at(index);
-                        let picker = draft.content_action(true);
-                        if draft.toggle_declaration() || picker {
+                        let (on_content, toggled) = {
+                            let draft = self.shell.generated.as_mut()?;
+                            draft.focus_at(index);
+                            (draft.on_content_row(), draft.toggle_declaration())
+                        };
+                        if toggled {
                             self.shell.form_feedback = None;
                         }
-                        if picker {
-                            return self.intent(Intent::ListDraftSources);
+                        if on_content {
+                            self.open_content_choice();
                         }
                     }
                     Some(Overlay::Form(Form::Configure)) => {
@@ -2337,15 +2339,9 @@ impl App {
         match intent {
             Intent::Unignore(path) => Some(Task::Ignore(path, false)),
             Intent::Action(action) => self.activate(action),
-            Intent::ListDraftSources => {
-                let Some(root) = self.template_repository() else {
-                    self.shell.form_feedback = Some((
-                        Form::Generated,
-                        "Open a registered repository to choose a template file.".into(),
-                    ));
-                    return None;
-                };
-                Some(Task::ListDraftSources(root))
+            Intent::OpenGeneratedContent => {
+                self.open_content_choice();
+                None
             }
             Intent::Active => Some(Task::Select(None)),
             Intent::ApplyProfiles {

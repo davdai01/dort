@@ -285,7 +285,7 @@ pub struct Shell {
 }
 pub enum Intent {
     Unignore(std::path::PathBuf),
-    ListDraftSources,
+    OpenGeneratedContent,
     Action(Action),
     Submit(Form),
     ClearLocalInput,
@@ -440,13 +440,10 @@ impl Shell {
                 None
             }
             Command::ToggleGeneratedInput | Command::ToggleGeneratedDeclaration => None,
-            Command::ToggleGeneratedSource if form == Form::Generated => {
-                let draft = self.generated.as_mut()?;
-                draft
-                    .content_action(true)
-                    .then_some(Intent::ListDraftSources)
+            Command::OpenGeneratedContent if form == Form::Generated => {
+                Some(Intent::OpenGeneratedContent)
             }
-            Command::ToggleGeneratedSource => None,
+            Command::OpenGeneratedContent => None,
             Command::Toggle => {
                 self.configuration.as_mut()?.toggle_default();
                 None
@@ -680,9 +677,7 @@ impl Shell {
                         if focused && !draft.entering_inputs() && draft.on_content_row() =>
                     {
                         self.form_feedback = None;
-                        if draft.content_action(key.code == KeyCode::Char(' ')) {
-                            return Some(Intent::ListDraftSources);
-                        }
+                        return Some(Intent::OpenGeneratedContent);
                     }
                     KeyCode::F(6) if focused && draft.entering_inputs() => {
                         return self.form_action(super::forms::Command::ToggleGeneratedInput);

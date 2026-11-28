@@ -260,7 +260,7 @@ impl Draft {
         } else if self.content_is_new() {
             "Name the new file under templates/. Dort creates it with the mapping on approval."
         } else if self.content_is_file() {
-            "Enter or Space chooses a template file. Dort saves the path and writes dort.toml only."
+            "The template file is read only. Dort saves its path and writes dort.toml only."
         } else {
             "Use {{ name }}, {{ host.os }} or {{ local.name }}. In Template, Enter adds a line."
         }
@@ -306,8 +306,34 @@ impl Draft {
             Content::Inline => "In dort.toml".into(),
             Content::File(path) if path.is_empty() => "Choose a file".into(),
             Content::File(path) => path.clone(),
-            Content::New(_) => "New template file".into(),
+            Content::New(path) if path.trim().is_empty() => "New template file".into(),
+            Content::New(path) => format!("New: {path}"),
         }
+    }
+
+    /// Position of the current choice in the Template content list.
+    pub fn content_index(&self) -> usize {
+        match self.content {
+            Content::Inline => 0,
+            Content::File(_) => 1,
+            Content::New(_) => 2,
+        }
+    }
+
+    /// Apply In dort.toml from the Template content list.
+    pub fn choose_inline_content(&mut self) {
+        if !self.content_is_inline() {
+            self.source_text = None;
+        }
+        self.content = Content::Inline;
+        self.focus_at(self.focus());
+    }
+
+    /// Apply New template file from the Template content list and focus its name.
+    pub fn choose_new_content(&mut self) {
+        self.source_text = None;
+        self.content = Content::New(NEW_PATH.into());
+        self.focus_at(self.name_row().unwrap_or_default());
     }
 
     pub fn source_path(&self) -> Option<&str> {
@@ -316,24 +342,6 @@ impl Draft {
             Content::New(path) if !path.trim().is_empty() => Some(path.trim()),
             _ => None,
         }
-    }
-
-    /// Space and Enter on the content row. True when an existing template file is still needed.
-    pub fn content_action(&mut self, toggle: bool) -> bool {
-        if self.entering_inputs() || !self.on_content_row() {
-            return false;
-        }
-        self.content = match (&self.content, toggle) {
-            (Content::Inline, _) => Content::File(String::new()),
-            (Content::File(_), true) => Content::New(NEW_PATH.into()),
-            (Content::New(_), true) => Content::Inline,
-            _ => return self.content_is_file(),
-        };
-        self.source_text = None;
-        if self.content_is_new() {
-            self.focus_at(self.name_row().unwrap_or_default());
-        }
-        self.content_is_file()
     }
 
     pub fn choose_source(&mut self, path: String) {
