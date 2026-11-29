@@ -80,6 +80,8 @@ Press `d` on an editable row for **Delete template file**. Dort deletes the file
 
 Use `Tab` to move between fields. In **Template**, `Enter` adds a line. Press `Esc` to leave the field, then `Enter` to review. Read the escaped source and scroll to the end before pressing `y`. Saving leaves mappings and Home files unchanged. An edit shows the private paths where Dort kept the reviewed and replaced copies. Keep secrets out of template files.
 
+Choose **Open in editor** (`F5`) in the template field to edit the draft in `VISUAL` or `EDITOR`. The editor gets a temporary copy, and only the draft changes. Save and exit the editor to return to the field.
+
 ## Tools
 
 Tools has three tabs: **1 Declared**, **2 Installed**, **3 History**.

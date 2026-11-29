@@ -1815,6 +1815,11 @@ impl App {
             {
                 return self.intent(Intent::Submit(Form::TemplateFile));
             }
+            if key.code == KeyCode::F(5) && key.modifiers.is_empty() && self.form_has_focus() {
+                self.shell
+                    .form_action(super::forms::Command::OpenTemplateEditor);
+                return None;
+            }
             let focused = self.form_has_focus();
             if let Err(error) = self
                 .shell
@@ -2966,7 +2971,7 @@ impl App {
         }
     }
     pub(super) fn finish_template_edit(&mut self, result: dort_core::Result<String>) {
-        if self.form_page() == Some("generated file") {
+        if matches!(self.form_page(), Some("generated file" | "template file")) {
             self.form_focus = self.form_page();
             self.shell.finish_template_edit(result);
         }

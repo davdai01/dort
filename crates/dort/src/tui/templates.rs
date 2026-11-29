@@ -183,6 +183,13 @@ impl Screen {
         }
     }
 
+    pub fn draft_mut(&mut self) -> Option<&mut Draft> {
+        match self {
+            Self::Draft(draft) => Some(draft),
+            _ => None,
+        }
+    }
+
     pub fn submit(&mut self, root: PathBuf) -> Option<Task> {
         match self {
             Self::Source { source, .. } if source.row().editable => {
@@ -291,6 +298,20 @@ impl Draft {
         }
     }
 
+    /// The template text field owns the keys, so an external editor can run.
+    pub fn editing_content(&self) -> bool {
+        self.content
+    }
+
+    pub fn text(&self) -> &str {
+        self.buffer.text()
+    }
+
+    pub fn replace(&mut self, text: String) {
+        self.buffer.replace(text);
+        self.content = true;
+    }
+
     fn append_path(&mut self, suffix: &str) -> Result<()> {
         if let Change::Create(path) = &mut self.change {
             let mut value = path.to_string_lossy().into_owned();
@@ -323,14 +344,22 @@ impl Draft {
     }
 
     fn draw(&self, frame: &mut Frame, area: Rect, app: &App) {
+        let mut buttons = vec![ui::ActionButton {
+            label: "Review template file",
+            key: app.draft_continue_key(),
+            target: Target::FormAction(Command::Submit),
+        }];
+        if self.editing_content() {
+            buttons.push(ui::ActionButton {
+                label: "Open in editor",
+                key: "F5",
+                target: Target::FormAction(Command::OpenTemplateEditor),
+            });
+        }
         let controls = ui::FormActions {
             choices: &[],
             toggles: &[],
-            buttons: &[ui::ActionButton {
-                label: "Review template file",
-                key: app.draft_continue_key(),
-                target: Target::FormAction(Command::Submit),
-            }],
+            buttons: &buttons,
             feedback: app
                 .shell
                 .form_feedback

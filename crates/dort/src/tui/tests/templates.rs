@@ -261,3 +261,61 @@ fn template_files_delete_reviews_moves_the_file_and_leaves_read_only_rows_alone(
     );
     assert!(f.repo.join("templates/used.jinja").exists());
 }
+
+#[test]
+fn template_file_draft_edits_through_the_external_editor_and_keeps_the_repository_file() {
+    use crate::tui::template_editor::Edit;
+    for (w, h) in [(48, 14), (80, 24)] {
+        let mut f = Fixture::new("schema=1\n");
+        f.run_key(KeyCode::Char('5'));
+        f.press(KeyCode::Char('s'));
+        f.app.paste_generated("new.jinja", w, h);
+        // The path field owns the keys, so the editor control waits for the template field.
+        let screen = render(&f.app, w, h);
+        assert!(!screen.contains("Editor"), "{w}: {screen}");
+        f.press(KeyCode::Tab);
+        let label = if w < 80 {
+            "F5 Editor"
+        } else {
+            "F5 Open in editor"
+        };
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains(label), "{w}: {screen}");
+        assert!(f.app.key(key(KeyCode::F(5)), w, h).is_none());
+        assert!(std::mem::take(&mut f.app.shell.open_template_editor));
+        f.app
+            .finish_template_edit(Edit::with_config(None, None, "").and_then(Edit::run));
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("Set VISUAL or EDITOR"), "{w}: {screen}");
+        assert!(f.app.form_has_focus() && f.app.preview.is_none());
+        let result = Edit::with_config(
+            Some("/bin/sh -c 'printf \"edited = 1\\n\" > \"$1\"' editor".into()),
+            None,
+            "",
+        )
+        .and_then(Edit::run);
+        f.app.finish_template_edit(result);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("edited = 1"), "{w}: {screen}");
+        assert!(f.app.form_has_focus() && f.app.preview.is_none());
+        assert!(!f.repo.join("templates").exists());
+        assert_eq!(
+            fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+            "schema=1\n"
+        );
+        // The same control works by click, and the reviewed draft keeps the text.
+        assert!(click_label(&mut f.app, w, h, label).is_none());
+        assert!(std::mem::take(&mut f.app.shell.open_template_editor));
+        f.press(KeyCode::Esc);
+        f.run_key(KeyCode::Enter);
+        let screen = render(&f.app, w, h);
+        assert!(
+            screen.contains("Create template file: templates/new.jinja"),
+            "{w}: {screen}"
+        );
+        let review = f.app.preview.as_ref().expect("review opened").text.clone();
+        assert!(review.contains("|edited = 1\\n|"), "{w}: {review}");
+        f.press(KeyCode::Esc);
+        assert!(!f.repo.join("templates").exists());
+    }
+}

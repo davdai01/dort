@@ -381,17 +381,33 @@ impl Shell {
         };
     }
     pub fn finish_template_edit(&mut self, result: dort_core::Result<String>) {
-        let Some(draft) = self.generated.as_mut() else {
-            return;
-        };
-        draft.focus_template();
-        self.form_feedback = match result {
-            Ok(text) => {
-                draft.template.replace(text);
-                None
+        match self.overlay {
+            Some(Overlay::Form(Form::TemplateFile)) => {
+                let Some(draft) = self.template_file.as_mut().and_then(|s| s.draft_mut()) else {
+                    return;
+                };
+                self.form_feedback = match result {
+                    Ok(text) => {
+                        draft.replace(text);
+                        None
+                    }
+                    Err(error) => Some((Form::TemplateFile, error.to_string())),
+                };
             }
-            Err(error) => Some((Form::Generated, error.to_string())),
-        };
+            _ => {
+                let Some(draft) = self.generated.as_mut() else {
+                    return;
+                };
+                draft.focus_template();
+                self.form_feedback = match result {
+                    Ok(text) => {
+                        draft.template.replace(text);
+                        None
+                    }
+                    Err(error) => Some((Form::Generated, error.to_string())),
+                };
+            }
+        }
     }
     pub fn draft(&self, form: Form) -> &str {
         match form {
@@ -424,11 +440,18 @@ impl Shell {
                 None
             }
             Command::OpenTemplateEditor => {
-                self.open_template_editor = form == Form::Generated
-                    && self
+                self.open_template_editor = match form {
+                    Form::Generated => self
                         .generated
                         .as_ref()
-                        .is_some_and(|draft| !draft.entering_inputs() && !draft.content_is_file());
+                        .is_some_and(|draft| !draft.entering_inputs() && !draft.content_is_file()),
+                    Form::TemplateFile => self
+                        .template_file
+                        .as_ref()
+                        .and_then(|screen| screen.draft())
+                        .is_some_and(|draft| draft.editing_content()),
+                    _ => false,
+                };
                 None
             }
             Command::ToggleGeneratedInput if form == Form::Generated => {
