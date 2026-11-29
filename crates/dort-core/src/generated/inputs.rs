@@ -26,17 +26,6 @@ pub struct ResolvedInput {
 pub type ResolvedInputs = BTreeMap<String, ResolvedInput>;
 
 impl HostInput {
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Os => "os",
-            Self::Arch => "arch",
-            Self::User => "user",
-            Self::Hostname => "hostname",
-            Self::Home => "home",
-            Self::ConfigHome => "config_home",
-        }
-    }
-
     fn resolve(self, host: &HostContext) -> Result<String> {
         let value = match self {
             Self::Os => Some(host.platform.as_str().into()),
@@ -57,12 +46,14 @@ impl HostInput {
                 Self::Home | Self::ConfigHome => "Use a UTF-8 directory path.",
                 Self::Os | Self::Arch => unreachable!("resolved host platform and architecture"),
             };
-            Error::Invalid(format!(
-                "Cannot read host.{} as text. {action} Or remove it from host_inputs and the template.",
-                self.key(),
-            ))
+            Error::Invalid(format!("Cannot read host.{} as text. {action}", self.key()))
         })
     }
+}
+
+/// Why this machine cannot supply the value, if it cannot.
+pub(super) fn unreadable(host: &HostContext, key: &str) -> Option<Error> {
+    HostInput::from_key(key).and_then(|input| input.resolve(host).err())
 }
 
 fn account_name() -> Option<String> {
@@ -150,10 +141,10 @@ pub(super) fn resolve(
         })
         .collect();
     let mut context = manifest_context(file);
-    if let Some(keys) = file.host_inputs {
-        let mut values = Context::new();
-        for key in keys.iter() {
-            let value = key.resolve(host)?;
+    let mut values = Context::new();
+    for key in HostInput::ALL {
+        // A value this machine cannot read stays absent, so only a template that uses it stops.
+        if let Ok(value) = key.resolve(host) {
             values.insert(key.key().into(), Input::Text(value.clone()));
             resolved.insert(
                 format!("host.{}", key.key()),
@@ -163,8 +154,8 @@ pub(super) fn resolve(
                 },
             );
         }
-        context.insert("host".into(), Input::Map(values));
     }
+    context.insert("host".into(), Input::Map(values));
     if let Some(keys) = &file.local_inputs {
         let mut values = Context::new();
         for key in keys {

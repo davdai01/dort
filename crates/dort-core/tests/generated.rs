@@ -659,12 +659,11 @@ fn jinja_uses_explicit_namespaces_and_reports_values_and_provenance() {
     let f = Fixture::new();
     f.manifest(
         r#"
-host_inputs = ["os", "arch"]
 inputs = { title = "míxed <&>", host = "manifest host", spare = "unused" }
 "#,
     );
     let text = concat!(
-        "{% if host.os == 'linux' and host.user is not defined %}",
+        "{% if host.os == 'linux' and host.user is defined %}",
         "{% for item in [inputs.title, host.arch, inputs.host] %}",
         "{{ loop.index }}={{ item }};{% endfor %}",
         "{% endif %}\n",
@@ -672,7 +671,7 @@ inputs = { title = "míxed <&>", host = "manifest host", spare = "unused" }
     f.template(text);
     let p = f.preview().unwrap();
     assert_eq!(p.rendered, "1=míxed <&>;2=x86_64;3=manifest host;\n");
-    assert_eq!(p.resolved_inputs.len(), 5);
+    assert_eq!(p.resolved_inputs.len(), 9);
     assert_eq!(
         p.resolved_inputs["host.os"],
         ResolvedInput {
@@ -716,10 +715,10 @@ fn bare_names_and_the_inputs_namespace_read_the_same_manifest_value() {
     let p = f.preview().unwrap();
     assert_eq!(p.rendered, "dark|dark\r\n\n");
     assert_eq!(p.resolved_inputs["inputs.theme"].value, "dark");
-    assert_eq!(p.resolved_inputs.len(), 1);
+    assert_eq!(p.resolved_inputs.len(), 7);
 
     for (text, expected) in [
-        ("{{ host.os }}", "host values that are not enabled: os"),
+        ("{{ host.name }}", "Check the names the template uses"),
         ("{{ local.theme }}", "local_inputs in dort.toml"),
         (
             "{{ undeclared }}",
@@ -740,9 +739,11 @@ fn bare_names_and_the_inputs_namespace_read_the_same_manifest_value() {
     }
 
     f.template(
-        "{% if host.os is defined or local.theme is defined %}wrong{% endif %}{{ inputs.theme }}",
+        "{% if host.name is defined or local.theme is defined %}wrong{% endif %}{{ inputs.theme }}",
     );
     assert_eq!(f.preview().unwrap().rendered, "dark");
+    f.template("{{ host.os }}/{{ host.arch }}");
+    assert_eq!(f.preview().unwrap().rendered, "linux/x86_64");
 }
 
 #[test]
@@ -787,7 +788,7 @@ fn host_identity_uses_the_os_and_paths_use_resolved_dort_directories() {
         return;
     }
     let f = Fixture::new();
-    f.manifest("syntax = 'jinja'\nhost_inputs = ['user','hostname','home','config_home']\n");
+    f.manifest("syntax = 'jinja'\n");
     f.template("{{ host.user }}\n{{ host.hostname }}\n{{ host.home }}\n{{ host.config_home }}\n");
     let command = |name, args: &[&str]| {
         let output = Command::new(name).args(args).output().unwrap();
@@ -828,7 +829,7 @@ fn unavailable_host_input_names_the_field_and_next_action() {
         .home
         .join(OsStr::from_bytes(b"private-marker\xff"))
         .join("dort");
-    f.manifest("syntax = 'jinja'\nhost_inputs = ['config_home']\n");
+    f.manifest("syntax = 'jinja'\n");
     f.template("{{ host.config_home }}");
     assert!(
         !f.error("Cannot read host.config_home as text. Use a UTF-8 directory path.")
@@ -842,33 +843,20 @@ fn unavailable_host_input_names_the_field_and_next_action() {
 #[test]
 fn template_options_are_strictly_scoped() {
     let f = Fixture::new();
-    for (mode, options, expected) in [
-        (
-            "secret",
-            "host_inputs = []",
-            "host_inputs requires template mode",
-        ),
-        (
-            "template",
-            "host_inputs = ['os','os']",
-            "list each host input once",
-        ),
-    ] {
-        let text = format!(
-            "{}\n{options}\n",
-            DECLARATION.replace("\"template\"", &format!("\"{mode}\""))
-        );
-        let error = Manifest::parse(&text).unwrap_err().to_string();
-        assert!(error.contains(expected), "{error}");
-    }
-    for options in ["host_inputs = ['env']", "inputs = { value = ['a'] }"] {
-        f.manifest(options);
-        f.error("Check syntax, host_inputs and local_inputs");
-    }
+    f.manifest("inputs = { value = ['a'] }");
+    f.error("Check inputs and local_inputs");
     f.manifest("inputs = { 'a-b' = 'x' }");
     f.error("invalid input name");
-    // The older syntax key is accepted and ignored everywhere.
-    for options in ["syntax = 'other'", "syntax = 'literal'", "syntax = 'jinja'"] {
+    // The older syntax and host_inputs keys are accepted and ignored everywhere.
+    for options in [
+        "syntax = 'other'",
+        "syntax = 'literal'",
+        "syntax = 'jinja'",
+        "host_inputs = ['os']",
+        "host_inputs = ['env']",
+        "host_inputs = []",
+        "host_inputs = ['os','os']",
+    ] {
         f.manifest(options);
         f.template("plain text");
         assert_eq!(f.preview().unwrap().rendered, "plain text");
@@ -876,7 +864,10 @@ fn template_options_are_strictly_scoped() {
     for mode in ["link", "secret"] {
         let text = DECLARATION
             .replace("\"template\"", &format!("\"{mode}\""))
-            .replace("target =", "syntax = 'jinja'\ntarget =");
+            .replace(
+                "target =",
+                "syntax = 'jinja'\nhost_inputs = ['os']\ntarget =",
+            );
         assert!(Manifest::parse(&text).is_ok(), "{mode}");
     }
 }
@@ -918,7 +909,6 @@ fn an_edit_keeps_the_older_syntax_key_and_never_writes_one() {
     let before = Manifest::parse(&original).unwrap().files.remove(0);
     let mut mapping = before.clone();
     mapping.template = Some("{{ host.os }} theme={{ inputs.theme }} {{ theme }}".into());
-    mapping.host_inputs = Some([HostInput::Os].into_iter().collect());
     mapping.inputs.insert("theme".into(), "light".into());
     let edit = EditPreview::prepare(
         &f.home.host,
@@ -943,13 +933,15 @@ fn an_edit_keeps_the_older_syntax_key_and_never_writes_one() {
     assert_eq!(Manifest::parse(&stored).unwrap().files, [mapping]);
     assert_eq!(f.preview().unwrap().rendered, "linux theme=light light");
 
-    // An older manifest may keep the key. Dort accepts it and leaves the line alone.
-    let kept = stored.replace("\ntarget =", "\nsyntax = \"jinja\"\ntarget =");
+    // An older manifest may keep both keys. Dort accepts them and leaves the lines alone.
+    let kept = stored.replace(
+        "\ntarget =",
+        "\nsyntax = \"jinja\"\nhost_inputs = [\"os\"]\ntarget =",
+    );
     fs::write(&path, &kept).unwrap();
     let before = Manifest::parse(&kept).unwrap().files.remove(0);
     let mut mapping = before.clone();
     mapping.template = Some("theme={{ theme }}".into());
-    mapping.host_inputs = None;
     let edit = EditPreview::prepare(
         &f.home.host,
         &f.repo,
@@ -963,8 +955,60 @@ fn an_edit_keeps_the_older_syntax_key_and_never_writes_one() {
     edit.approve().execute(&f.home.host).unwrap();
     let stored = fs::read_to_string(path).unwrap();
     assert!(stored.contains("\nsyntax = \"jinja\""), "{stored}");
-    assert!(!stored.contains("host_inputs"));
+    assert!(stored.contains("\nhost_inputs = [\"os\"]"), "{stored}");
     assert_eq!(Manifest::parse(&stored).unwrap().files, [mapping]);
+}
+
+#[test]
+fn every_host_value_is_available_without_a_manifest_key() {
+    use dort_core::generated::{HostInput, InputProvenance};
+    let f = Fixture::new();
+    f.manifest("");
+    f.template(concat!(
+        "{{ host.os }}\n{{ host.arch }}\n{{ host.user }}\n",
+        "{{ host.hostname }}\n{{ host.home }}\n{{ host.config_home }}\n",
+    ));
+    let p = f.preview().unwrap();
+    let lines: Vec<&str> = p.rendered.lines().collect();
+    assert_eq!(lines.len(), 6, "{:?}", p.rendered);
+    assert_eq!(lines[0], f.home.host.platform.as_str());
+    assert_eq!(lines[1], f.home.host.architecture.as_str());
+    assert!(!lines[2].is_empty() && !lines[3].is_empty());
+    assert_eq!(lines[4], f.home.host.home.to_str().unwrap());
+    assert_eq!(
+        lines[5],
+        f.home.host.config_dir.parent().unwrap().to_str().unwrap()
+    );
+    for key in [
+        "host.os",
+        "host.arch",
+        "host.user",
+        "host.hostname",
+        "host.home",
+        "host.config_home",
+    ] {
+        assert!(p.resolved_inputs.contains_key(key), "{key}");
+    }
+    assert_eq!(
+        p.resolved_inputs["host.home"].provenance,
+        InputProvenance::Host(HostInput::Home)
+    );
+}
+
+#[test]
+fn an_older_manifest_keeps_host_inputs_without_surfacing_it() {
+    let f = Fixture::new();
+    let text = DECLARATION.replace("\"template\"", "\"link\"").replace(
+        "target =",
+        "syntax = 'jinja'\nhost_inputs = [\"os\"]\ntarget =",
+    );
+    let manifest = Manifest::parse(&text).unwrap();
+    manifest.validate().unwrap();
+    assert!(manifest.files[0].syntax.is_some());
+    assert!(manifest.files[0].host_inputs.is_some());
+    f.manifest("host_inputs = [\"os\"]\n");
+    f.template("{{ host.os }}\n");
+    assert_eq!(f.preview().unwrap().rendered, "linux\n");
 }
 
 #[test]

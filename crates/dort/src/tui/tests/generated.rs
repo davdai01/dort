@@ -601,7 +601,7 @@ fn blank_repository_can_create_cancel_save_preview_and_edit_generated_template()
 }
 
 #[test]
-fn jinja_draft_opts_in_and_keeps_explicit_values_and_host_choices_until_review() {
+fn jinja_draft_reads_host_values_without_a_choice_and_saves_no_host_key() {
     for (width, height) in [(48, 14), (112, 28)] {
         let mut w = Workshop::new(width, height);
         let original = w.manifest();
@@ -613,71 +613,47 @@ fn jinja_draft_opts_in_and_keeps_explicit_values_and_host_choices_until_review()
         w.press(KeyCode::Tab);
         let template = concat!(
             "theme=[{{ inputs.theme }}]\n",
-            "{% if inputs.empty is defined %}empty=[{{ inputs.empty }}]\n{% endif %}",
-            "{% if host.os == 'linux' and host.user is not defined %}",
+            "{% if host.os == 'linux' and host.user is defined %}",
             "{% for item in [host.os, host.arch, 'fixed'] %}{{ loop.index }}={{ item }};{% endfor %}\n",
             "{% endif %}",
-            "{% if false %}{{ inputs.optional }}{{ host.hostname }}{% endif %}",
+            "{% if false %}{{ host.hostname }}{% endif %}",
         );
         w.paste(template);
         w.continue_form();
         let screen = w.screen();
         assert!(screen.contains("Input: theme"), "{screen}");
+        assert!(!screen.contains("host."), "{screen}");
         assert!(w.app.preview.is_none());
-        assert!(w.screen().contains("Input: empty"));
-        w.continue_form();
-        assert!(w.app.preview.is_none());
-        assert_eq!(w.manifest(), original);
-        assert!(w.screen().contains("Needs attention"));
-        w.press(KeyCode::Tab);
-        w.press(KeyCode::F(6));
-        w.press(KeyCode::Tab);
-        assert!(w.screen().contains("Input: optional"));
-        w.press(KeyCode::Backspace);
-        w.press(KeyCode::Tab);
         let color = " <&>\t";
         w.paste(color);
-        w.press(KeyCode::Tab);
-        assert!(w.screen().contains("host.os (referenced)"));
-        if width < 80 {
-            w.press(KeyCode::Char(' '));
-        } else {
-            assert!(click_label(&mut w.app, width, height, "host.os (referenced)").is_none());
-        }
-        w.press(KeyCode::Tab);
-        w.press(KeyCode::Char(' '));
-        w.press(KeyCode::Esc);
-        w.press(KeyCode::Esc);
         w.continue_form();
-        w.continue_form();
-        let expected = format!("theme=[{color}]\nempty=[]\n1=linux;2=x86_64;3=fixed;\n");
+        assert!(w.app.preview.is_some(), "{}", w.screen());
+        let expected = format!("theme=[{color}]\n1=linux;2=x86_64;3=fixed;\n");
         for text in [
             "host.os = \"linux\" (this host)",
             "host.arch = \"x86_64\" (this host)",
-            "inputs.empty = \"\" (dort.toml)",
+            "host.config_home = \"",
             "inputs.theme = \" <&>\\t\" (dort.toml)",
         ] {
             assert!(w.review().contains(text), "{:?}", w.review());
         }
-        assert!(!w.review().contains("inputs.optional"), "{:?}", w.review());
         assert_eq!(w.manifest(), original);
         let target = w.host.home.join("settings");
         assert!(!target.exists());
         w.approve();
         assert!(!target.exists());
+        assert!(!w.manifest().contains("host_inputs"));
         let saved = dort_core::Manifest::parse(&w.manifest()).unwrap();
-        assert_eq!(saved.files[0].syntax, None);
+        assert!(saved.files[0].host_inputs.is_none());
         assert_eq!(saved.files[0].template.as_deref(), Some(template));
-        let keys: Vec<_> = saved.files[0]
-            .host_inputs
-            .unwrap()
-            .iter()
-            .map(|key| key.key())
-            .collect();
-        assert_eq!(keys, ["os", "arch"]);
+
         w.press(KeyCode::Esc);
         w.press(KeyCode::Char('v'));
-        assert!(w.screen().contains("Generated file preview"));
+        assert!(
+            w.screen().contains("Generated file preview"),
+            "{}",
+            w.screen()
+        );
         w.press(KeyCode::Char('R'));
         assert!(w.review().contains("host.os = \"linux\" (this host)"));
         assert!(
@@ -690,8 +666,6 @@ fn jinja_draft_opts_in_and_keeps_explicit_values_and_host_choices_until_review()
         w.press(KeyCode::Esc);
         w.press(KeyCode::Char('e'));
         w.continue_form();
-        w.press(KeyCode::Tab);
-        w.press(KeyCode::Tab);
         w.app.key(
             ratatui::crossterm::event::KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             width,
@@ -703,7 +677,7 @@ fn jinja_draft_opts_in_and_keeps_explicit_values_and_host_choices_until_review()
         assert_eq!(fs::read(&target).unwrap(), expected.as_bytes());
         w.press(KeyCode::Esc);
         w.press(KeyCode::Char('v'));
-        assert!(w.screen().contains("Update available"));
+        assert!(w.screen().contains("Update available"), "{}", w.screen());
         w.press(KeyCode::Char('R'));
         assert!(w.review().contains("host.os = \"linux\" (this host)"));
         assert!(w.review().contains("inputs.theme = \"light\" (dort.toml)"));
