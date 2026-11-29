@@ -268,7 +268,7 @@ impl Draft {
         } else if self.content_is_file() {
             "The template file is read only. Dort saves its path and writes dort.toml only."
         } else {
-            "Use {{ name }}, {{ host.os }} or {{ local.name }}. In Template, Enter adds a line."
+            "Values: {{ name }} from dort.toml, {{ host.os }} from this computer, {{ local.name }} from this machine. Enter adds a line."
         }
     }
 
@@ -656,7 +656,23 @@ impl Draft {
                 break;
             }
             let rect = Rect::new(area.x, y, area.width, 1);
-            ui::design::filter(frame, rect, label, value, focus && index == self.focus());
+            let active = focus && index == self.focus();
+            if index == self.content_row() {
+                let label_width = (label.chars().count() as u16 + 1).min(rect.width);
+                frame.render_widget(
+                    ratatui::widgets::Paragraph::new(ui::inline(label)).style(ui::heading()),
+                    Rect::new(rect.x, rect.y, label_width, 1),
+                );
+                let value_rect = Rect::new(
+                    rect.x + label_width,
+                    rect.y,
+                    rect.width.saturating_sub(label_width),
+                    1,
+                );
+                ui::design::choice(frame, value_rect, value, active);
+            } else {
+                ui::design::filter(frame, rect, label, value, active);
+            }
             hits.click(rect, Target::FormControl(index, false));
             y += 1;
         }

@@ -250,6 +250,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
     }
     let choices = match form {
         Form::Adopt => vec![AdoptionDraft::PROFILES_FIELD],
+        Form::Generated => s
+            .generated
+            .as_ref()
+            .filter(|draft| !draft.entering_inputs())
+            .map(|draft| vec![draft.content_row()])
+            .unwrap_or_default(),
         Form::Configure => s
             .configuration
             .as_ref()

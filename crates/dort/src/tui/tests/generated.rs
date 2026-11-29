@@ -1734,7 +1734,7 @@ fn template_content_list_names_every_choice_and_replaces_the_hidden_cycle() {
         assert!(screen.contains("templates/"), "{screen}");
         w.paste("prefs2.jinja");
         assert!(
-            w.screen().contains("New: templates/prefs2.jinja"),
+            w.screen().contains("templates/prefs2.jinja"),
             "{}",
             w.screen()
         );

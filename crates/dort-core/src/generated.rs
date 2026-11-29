@@ -617,6 +617,7 @@ fn missing_jinja_inputs(
     let mut unset = Vec::new();
     let mut undeclared = Vec::new();
     let mut missing = Vec::new();
+    let mut hosts = Vec::new();
     let mut other = false;
     for name in template
         .input_names()
@@ -627,17 +628,26 @@ fn missing_jinja_inputs(
             Some(("local", key)) if declared.contains(key) => unset.push(key.to_owned()),
             Some(("local", key)) => undeclared.push(key),
             Some(("inputs", key)) => missing.push(key.to_owned()),
+            Some(("host", key)) => hosts.push(key.to_owned()),
             Some(_) => other = true,
             None => missing.push(name.clone()),
         }
     }
     let mut message = error.to_string();
-    if other || (unset.is_empty() && undeclared.is_empty() && missing.is_empty()) {
-        message.push_str(" Declare manifest inputs in inputs and host inputs in host_inputs.");
+    if !hosts.is_empty() {
+        message.push_str(&format!(
+            " This template needs host values that are not enabled: {}. Enable them in the generated file editor under host values, or remove the reference.",
+            hosts.join(", ")
+        ));
+    }
+    if other
+        || (unset.is_empty() && undeclared.is_empty() && missing.is_empty() && hosts.is_empty())
+    {
+        message.push_str(" Check the names the template uses.");
     }
     if !missing.is_empty() {
         message.push_str(&format!(
-            " Declare these names in inputs in dort.toml: {}.",
+            " This template needs manifest inputs that are not set: {}. Add them to inputs in dort.toml, or remove the reference.",
             missing.join(", ")
         ));
     }

@@ -86,7 +86,7 @@ fn paged_cells(app: &mut App, modal: bool) -> String {
         let title = if modal {
             "Selection details"
         } else if app.error.is_some() {
-            "Read failed"
+            "Not completed"
         } else {
             "Details"
         };

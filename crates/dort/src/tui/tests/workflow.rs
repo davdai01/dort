@@ -734,7 +734,7 @@ fn invalid_path_missing_git_and_read_errors_preserve_draft_and_old_scope() {
     run_task(&mut app, &fixture, task);
     let screen = render(&app, 80, 24);
     assert!(
-        screen.contains("Path not found. Check the path") && !screen.contains("Retry read"),
+        screen.contains("Path not found. Check the path") && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.error.is_none());
@@ -1139,7 +1139,7 @@ fn adoption_blockers_dry_run_and_back_never_write_or_lose_drafts() {
     run_task(&mut app, &fixture, task);
     let screen = render(&app, 80, 24);
     assert!(
-        screen.contains("Source overlaps an existing mapping") && !screen.contains("Retry read"),
+        screen.contains("Source overlaps an existing mapping") && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.error.is_none() && app.preview.is_none());
@@ -1249,7 +1249,7 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
     run_task(&mut app, &fixture, task);
     let screen = render(&app, 48, 14);
     assert!(
-        screen.contains("Invalid TOML") && !screen.contains("Retry read"),
+        screen.contains("Invalid TOML") && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.error.is_none());
@@ -1538,7 +1538,7 @@ fn failed_profile_union_leaves_prior_scope_and_invalid_inventory_is_not_empty_su
     assert!(
         screen.contains("extra")
             && screen.contains("Needs attention")
-            && !screen.contains("Retry read"),
+            && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.error.is_none() && app.requested_profiles.is_empty());
@@ -2182,7 +2182,7 @@ fn managed_edit_keeps_unchanged_files_and_away_from_generic_retry() {
     submit(&mut app);
     let screen = render(&app, 80, 24);
     assert!(
-        screen.contains("source must be repository-relative") && !screen.contains("Retry read"),
+        screen.contains("source must be repository-relative") && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.preview.is_none() && app.error.is_none());
@@ -2234,7 +2234,7 @@ fn managed_edit_shows_stale_profile_and_tool_errors_in_a_compact_form() {
     assert!(screen.contains("unknown profile typo"), "{screen}");
     assert!(screen.contains("unknown required tool missing"), "{screen}");
     assert!(
-        screen.contains("Required tools") && !screen.contains("Retry read"),
+        screen.contains("Required tools") && !screen.contains("Try again"),
         "{screen}"
     );
     assert!(app.preview.is_none() && app.error.is_none());

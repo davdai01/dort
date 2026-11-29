@@ -17,7 +17,7 @@ fn key(app: &mut App, code: KeyCode) -> Option<Task> {
 fn click(app: &mut App, label: &str) -> Option<Task> {
     use super::{input::Target, task_surfaces::Control};
     let wanted = match label {
-        "[Retry read" | "[Refresh" => Control::Retry,
+        "[Try again" | "[Refresh" => Control::Retry,
         "[Recovery" => Control::Recovery,
         "[Back" => Control::Back,
         _ => panic!("unknown feedback action"),
@@ -135,8 +135,8 @@ fn read_failure_buttons_retry_only_retained_intent_and_back_retains_draft() {
     begin(&mut app, &task, false);
     app.complete(Err("sanitized failure\nsecond diagnostic line".into()));
     let text = render(&app, 48, 14);
-    assert!(text.contains("Read failed") && text.contains("sanitized failure"));
-    let retry = click(&mut app, "[Retry read").unwrap();
+    assert!(text.contains("Not completed") && text.contains("sanitized failure"));
+    let retry = click(&mut app, "[Try again").unwrap();
     assert!(matches!(retry, Task::Check { manifest: Some(path), .. } if path == raw));
     app.retry = Some(Retry::Refresh);
     begin(&mut app, &Task::Refresh, false);

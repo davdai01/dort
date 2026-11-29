@@ -61,7 +61,7 @@ pub enum Issue {
     ContextLimit,
     #[error("Remove credentials or private keys from the inputs.")]
     SensitiveInput,
-    #[error("Supply the missing input or check whether it is defined before using it.")]
+    #[error("A value this template uses has no value.")]
     MissingInput,
     #[error("Check input types at this line. Loops need lists and text filters need text.")]
     InvalidValue,
