@@ -76,8 +76,9 @@ impl Topic {
                 )
             }
             Self::TemplateFiles => {
-                guide!("Template files", "Browse repository template paths and mapping counts. Enter reads the selected source without rendering it. Wide terminals show the same source beside the list.";
+                guide!("Template files", "Browse repository template paths and mapping counts. Wide terminals read the selected source beside the list. Press Enter to read it full screen.";
                     "Create or edit" => "Press s for a new file. In a source view, press Enter to edit an editable .jinja file under templates/. Create any missing folders in the repository first.",
+                    "Read beside the list" => "Tab moves focus to the source beside the list. The arrows and page keys scroll it. Esc returns to the list. Narrow terminals show the source after Enter instead.",
                     "Open in editor" => "In the template field of a draft, press F5 to use VISUAL or EDITOR. The editor gets a temporary copy. Save and exit to return to the draft; the repository file stays unchanged until you review and save.",
                     "Source pane" => "A source view offers Edit template file on Enter and Delete template file on d for editable files. Read only files are view only.",
                     "Review and save" => "Tab moves between fields. Enter in the template adds a line. Press Esc to leave the field, then Enter to review. Scroll to the end and press y to save. Home files and mappings stay unchanged.",

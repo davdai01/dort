@@ -42,6 +42,11 @@ impl Fixture {
         fixture
     }
 
+    /// Passive reads never mark the app busy; the loop completes them directly.
+    fn passive(&mut self, task: Task) {
+        let output = perform(task, &self.host, Some(self.repo.clone()), |_| Ok(())).unwrap();
+        assert!(self.app.complete_task(Ok(output)).is_none());
+    }
     fn run(&mut self, task: Task) {
         self.app.start(matches!(&task, Task::Execute(_)));
         let follow =
@@ -374,4 +379,95 @@ fn template_source_pane_offers_edit_and_delete_at_narrow_and_wide_widths() {
         f.press(KeyCode::Esc);
         assert!(f.repo.join("templates/unused.jinja").exists());
     }
+}
+
+#[test]
+fn template_files_split_previews_the_selected_source_without_opening_it() {
+    let manifest = "schema=1\n[[files]]\nid='used'\nmode='template'\nsource='templates/used.jinja'\ntarget='~/.used'\n";
+    let mut f = Fixture::new(manifest);
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    fs::write(f.repo.join("templates/used.jinja"), "used-marker\n").unwrap();
+    fs::write(f.repo.join("templates/unused.jinja"), "unused-marker\n").unwrap();
+    f.run_key(KeyCode::Char('5'));
+    // Narrow terminals keep Enter-then-view.
+    f.app.resize(48, 14);
+    assert!(crate::tui::templates::next(&mut f.app).is_none());
+    let screen = render(&f.app, 48, 14);
+    assert!(
+        !screen.contains("unused-marker") && screen.contains("unused.j"),
+        "{screen}"
+    );
+    // Wide terminals read the selected template into the pane beside the list.
+    f.app.resize(120, 30);
+    let task = crate::tui::templates::next(&mut f.app).expect("split preview read");
+    f.passive(task);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("Template source") && screen.contains("|unused-marker\\n|"),
+        "{screen}"
+    );
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("templates/unused.jinja")
+                && line.contains("0 mappings")
+                && line.contains("0644")),
+        "{screen}"
+    );
+    assert!(screen.contains("used.j"), "{screen}");
+    // A different row loads its own text.
+    assert!(f.app.key(key(KeyCode::Down), 120, 30).is_none());
+    let task = crate::tui::templates::next(&mut f.app).expect("preview follows the selection");
+    f.passive(task);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("|used-marker\\n|") && !screen.contains("|unused-marker\\n|"),
+        "{screen}"
+    );
+    // Tab focuses the reading pane, which scrolls and hands focus back on Esc.
+    assert!(f.app.key(key(KeyCode::Tab), 120, 30).is_none());
+    assert!(f.app.inventory.details);
+    assert!(f.app.key(key(KeyCode::Down), 120, 30).is_none());
+    let scrolled = f.app.details_scroll;
+    assert!(scrolled > 0, "the reading pane scrolls");
+    assert_eq!(f.app.templates.selected_index(), 1);
+    assert!(f.app.key(key(KeyCode::Esc), 120, 30).is_none());
+    assert!(!f.app.inventory.details && f.app.details_scroll == 0);
+    // The reading pane is a real control: clicking it focuses.
+    render(&f.app, 120, 30);
+    let (column, row) = crate::tui::tests::target_position(&f.app, 120, 30, |target| {
+        matches!(
+            target,
+            crate::tui::input::Target::Workspace(
+                crate::tui::workspace::Scope::Files(crate::tui::inventory::Page::Templates),
+                crate::tui::workspace::Region::Details
+            )
+        )
+    });
+    assert!(
+        f.app
+            .mouse(
+                ratatui::crossterm::event::MouseEvent {
+                    kind: ratatui::crossterm::event::MouseEventKind::Down(
+                        ratatui::crossterm::event::MouseButton::Left
+                    ),
+                    column,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                },
+                120,
+                30
+            )
+            .is_none()
+    );
+    assert!(f.app.inventory.details);
+    // Enter still opens the full source view.
+    f.run_key(KeyCode::Enter);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("Template source") && screen.contains("|used-marker\\n|"),
+        "{screen}"
+    );
+    f.press(KeyCode::Esc);
+    assert!(render(&f.app, 120, 30).contains("used.j"));
 }

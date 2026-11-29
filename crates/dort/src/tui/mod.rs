@@ -346,6 +346,7 @@ fn run_loop(
         if worker.is_none()
             && let Some(task) = discovery_tree::next(&app)
                 .or_else(|| discover_content::next(&mut app))
+                .or_else(|| templates::next(&mut app))
                 .or_else(|| app.next_git_preview())
         {
             launch(task, host, &mut app, worker)?;
@@ -478,7 +479,10 @@ fn launch(
 ) -> Result<()> {
     if matches!(
         task,
-        Task::DiscoverContent(_) | Task::DiscoveryTree(_) | Task::GitPreview(_)
+        Task::DiscoverContent(_)
+            | Task::DiscoveryTree(_)
+            | Task::GitPreview(_)
+            | Task::PreviewTemplate(..)
     ) {
         debug_assert!(worker.is_none());
         *worker = Some(

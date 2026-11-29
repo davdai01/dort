@@ -1,10 +1,12 @@
 use super::{
     actions::Task,
-    app::App,
+    app::{App, Tab},
     components as ui,
     forms::Command,
     input::{Target, Wheel},
+    inventory::Page,
     template_buffer::TemplateBuffer,
+    workspace::{Region, Scope, Workspace},
 };
 use crate::services::template_files as report;
 use dort_core::{
@@ -29,6 +31,9 @@ pub(super) struct Inventory {
     rows: Vec<Row>,
     selected: usize,
     root: Option<PathBuf>,
+    /// Selected template text for the split preview: path and escaped report.
+    preview: Option<(PathBuf, Text<'static>)>,
+    reading: Option<PathBuf>,
 }
 
 impl Inventory {
@@ -46,14 +51,45 @@ impl Inventory {
             .and_then(|selected| rows.iter().position(|row| row.path == selected.path))
             .unwrap_or(0);
         self.rows = rows;
+        // A written file invalidates the pane; the next read replaces it.
+        self.preview = None;
+        self.reading = None;
     }
 
     pub fn select(&mut self, index: usize) {
         self.selected = index.min(self.rows.len().saturating_sub(1));
     }
 
+    #[cfg(test)]
+    pub fn selected_index(&self) -> usize {
+        self.selected
+    }
+
     fn selected_row(&self) -> Option<&Row> {
         self.rows.get(self.selected)
+    }
+
+    /// Path the split preview shows, if the selected row loads.
+    fn preview_path(&self) -> Option<&Path> {
+        self.rows.get(self.selected).map(|row| row.path.as_path())
+    }
+
+    fn holds(&self, path: &Path) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|(selected, _)| selected == path)
+    }
+
+    /// Accept one preview read. Late reads for another row are kept and ignored.
+    pub fn accept_preview(&mut self, path: PathBuf, source: std::result::Result<Source, String>) {
+        if self.reading.as_deref() == Some(path.as_path()) {
+            self.reading = None;
+        }
+        let text = match source {
+            Ok(source) => ui::review_text(&report::show(&source)),
+            Err(error) => Text::from(super::views::safe(&error)),
+        };
+        self.preview = Some((path, text));
     }
 
     pub fn key(&mut self, key: KeyEvent, root: PathBuf, page: usize) -> Option<Task> {
@@ -109,6 +145,23 @@ impl Inventory {
         if self.selected_row().is_some_and(|row| row.editable) {
             app.presented("Delete", "d", key_target(KeyCode::Char('d')));
         }
+        let active = Region::from_details(app.inventory.details);
+        let workspace = Workspace::new(
+            Scope::Files(Page::Templates),
+            area,
+            active,
+            self.selected_row().is_some(),
+        );
+        workspace.bind(&app.hits);
+        if let Some(pane) = workspace.details {
+            self.draw_preview(frame, pane, active == Region::Details, app);
+        }
+        if active == Region::Details {
+            app.presented("Back", "Esc", Target::Back);
+        }
+        let Some(area) = workspace.queue else {
+            return;
+        };
         let collection = Collection::new(
             [
                 Constraint::Min(12),
@@ -155,6 +208,53 @@ impl Inventory {
 
 fn key_target(code: KeyCode) -> Target {
     Target::Key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+impl Inventory {
+    /// Split reader for the selected template. Narrow terminals keep Enter-then-view.
+    fn draw_preview(&self, frame: &mut Frame, area: Rect, focused: bool, app: &App) {
+        let body = self
+            .preview
+            .as_ref()
+            .filter(|(path, _)| Some(path.as_path()) == self.preview_path())
+            .map(|(_, text)| text.clone())
+            .unwrap_or_else(|| Text::from("Reading selected template..."));
+        Reader::new(&app.hits).with_wheel(Wheel::Overlay).report(
+            frame,
+            area,
+            "Template source",
+            body,
+            app.details_scroll,
+            focused,
+        );
+    }
+}
+
+/// Read the selected template for the split preview when the row changes.
+pub fn next(app: &mut App) -> Option<Task> {
+    let quiet = app.tab == Tab::Files
+        && app.files_page == Page::Templates
+        && app.shell.overlay.is_none()
+        && app.help.is_none()
+        && app.more.is_none()
+        && app.choice.is_none()
+        && app.preview.is_none()
+        && app.error.is_none()
+        && !app.busy
+        && !app.show_result
+        && !app.quit;
+    let (width, height) = app.viewport();
+    if !quiet || !super::workspace::splits(Rect::new(0, 0, width, height)) {
+        return None;
+    }
+    let path = app.templates.preview_path()?.to_owned();
+    if app.templates.holds(&path) || app.templates.reading.as_deref() == Some(path.as_path()) {
+        return None;
+    }
+    let root = app.template_repository()?;
+    app.templates.reading = Some(path.clone());
+    app.details_scroll = 0;
+    Some(Task::PreviewTemplate(root, path))
 }
 
 pub(super) enum Screen {

@@ -72,7 +72,7 @@ For local edits or changed permissions, **Review replacement** (`R`) compares th
 
 #### Repository template files
 
-Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Press `Enter` to view the selected source without rendering it. **Read only** files can be viewed but not edited here.
+Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Wide terminals read the selected source on the right; `Tab` moves focus, the arrow keys scroll, and `Esc` returns to the list. Press `Enter` to view the selected source full screen without rendering it. Narrow terminals show the source after `Enter`. **Read only** files can be viewed but not edited here.
 
 Press `s` for **New template file**, or press `Enter` in an editable source view. For a new file, enter a repository-relative path such as `templates/editor.jinja`. When `templates/` is missing, the review creates it first with mode `0755`. A subfolder you name must already exist. Dort edits only `.jinja` files under `templates/`.
 
