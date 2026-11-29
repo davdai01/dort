@@ -132,6 +132,7 @@ impl Activity {
             }
             Task::ReviewGeneratedRecovery => "Review generated recovery",
             Task::ReviewConversion(_) => crate::services::generated_convert::REVIEW_LABEL,
+            Task::ReviewGeneratedDelete(_) => "Review generated file deletion",
             Task::ReviewConversionRecovery => "Review conversion recovery",
             Task::IgnoredPaths => "Manage ignored paths",
             Task::Ignore(..) => "Preview discovery preferences",
@@ -193,6 +194,9 @@ impl Activity {
                     }
                     Approved::ConversionRecovery => {
                         crate::services::generated_convert::RECOVERY_LABEL
+                    }
+                    Approved::GeneratedDelete(..) => {
+                        crate::services::generated_delete::CONFIRMATION_LABEL
                     }
                     Approved::Configuration(_) => "Save configuration change",
                     Approved::Ignore(_) => "Discovery preferences",
@@ -417,6 +421,21 @@ impl Activity {
                     ("Destination", p.review().destination.display().to_string()),
                     ("Template file", p.review().template.display().to_string()),
                 ],
+            ),
+            Pending::GeneratedDelete(p) => (
+                crate::services::generated_delete::CONFIRMATION_LABEL,
+                p.removal().map_or_else(Vec::new, |removal| {
+                    vec![
+                        ("Destination", removal.destination.display().to_string()),
+                        (
+                            "Template",
+                            removal.template.as_ref().map_or_else(
+                                || "In dort.toml".into(),
+                                |path| path.display().to_string(),
+                            ),
+                        ),
+                    ]
+                }),
             ),
             Pending::ConversionRecovery(location) => (
                 crate::services::generated_convert::RECOVERY_LABEL,

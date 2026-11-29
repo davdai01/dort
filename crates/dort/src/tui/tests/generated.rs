@@ -2048,3 +2048,131 @@ fn generated_draft_maps_a_template_file_that_is_already_in_place() {
         "{screen}"
     );
 }
+
+/// A registered repository with one template-file mapping and one link mapping,
+/// plus a deployed Home file so deletion has something to leave alone.
+fn delete_fixture(w: &mut Workshop) -> (std::path::PathBuf, std::path::PathBuf) {
+    let manifest = r#"schema = 1
+
+[[files]]
+id = "settings"
+mode = "template"
+source = "templates/settings"
+target = "~/.config/editor/settings"
+
+[[files]]
+id = "shell"
+mode = "link"
+source = "files/shell"
+target = "~/.shell"
+"#;
+    fs::create_dir_all(w.repo.join("templates")).unwrap();
+    fs::write(w.repo.join("templates/settings"), "theme=dark\n").unwrap();
+    let destination = w.host.home.join(".config/editor/settings");
+    fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    fs::write(&destination, "deployed bytes\n").unwrap();
+    fs::write(w.repo.join("dort.toml"), manifest).unwrap();
+    w.run(Task::Refresh);
+    (destination, w.repo.join("templates/settings"))
+}
+
+#[test]
+fn delete_generated_reviews_from_the_list_footer_and_removes_the_row() {
+    let mut w = Workshop::new(140, 28);
+    let (destination, template) = delete_fixture(&mut w);
+    let original = w.manifest();
+    assert!(w.screen().contains("settings"), "{}", w.screen());
+    assert!(
+        w.screen().contains("d Delete generated file"),
+        "{}",
+        w.screen()
+    );
+
+    w.press(KeyCode::Char('d'));
+    let review = w.review().to_owned();
+    assert!(
+        review.contains("Delete generated file mapping \"settings\""),
+        "{review}"
+    );
+    assert!(
+        review.contains(&format!("Deployed file: {destination:?}")),
+        "{review}"
+    );
+    assert!(
+        review.contains("Template file: \"templates/settings\""),
+        "{review}"
+    );
+    assert!(
+        review.contains("The Home file and the template file stay in place."),
+        "{review}"
+    );
+    assert!(review.contains("adding the same mapping again"), "{review}");
+    w.press(KeyCode::Esc);
+    assert!(w.app.preview.is_none());
+    assert_eq!(w.manifest(), original);
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+
+    w.press(KeyCode::Char('d'));
+    assert!(w.review().contains("stay in place"));
+    w.approve();
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+    assert_eq!(fs::read(&template).unwrap(), b"theme=dark\n");
+    let saved = w.manifest();
+    assert!(!saved.contains("\"settings\""), "{saved}");
+    assert!(saved.contains("\"shell\""), "{saved}");
+    let screen = w.screen();
+    assert!(
+        screen.contains("Deleted generated file mapping \"settings\""),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("The mapping left dort.toml.")
+            && screen.contains("The Home file, the template file and the deployment record"),
+        "{screen}"
+    );
+    assert!(screen.contains("Private backup:"), "{screen}");
+    w.press(KeyCode::Esc);
+    let screen = w.screen();
+    assert!(!screen.contains("settings"), "{screen}");
+    assert!(
+        !w.app
+            .data
+            .as_ref()
+            .expect("data")
+            .files
+            .iter()
+            .any(|(id, _)| id == "settings"),
+        "the deleted mapping must leave the refreshed page"
+    );
+}
+
+#[test]
+fn delete_generated_reviews_from_the_details_pane_and_leaves_an_empty_page() {
+    let mut w = Workshop::new(140, 28);
+    let (destination, template) = delete_fixture(&mut w);
+    w.press(KeyCode::F(3));
+    assert!(w.screen().contains("settings"), "{}", w.screen());
+    w.press(KeyCode::Char('d'));
+    let review = w.review().to_owned();
+    assert!(
+        review.contains("Delete generated file mapping \"settings\""),
+        "{review}"
+    );
+    w.approve();
+    assert!(
+        w.screen().contains("Deleted generated file mapping"),
+        "{}",
+        w.screen()
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+    assert_eq!(fs::read(&template).unwrap(), b"theme=dark\n");
+    w.press(KeyCode::Esc);
+    assert!(!w.screen().contains("settings"), "{}", w.screen());
+
+    let saved = w.manifest();
+    w.press(KeyCode::Char('d'));
+    assert!(w.app.preview.is_none(), "no mapping is left to delete");
+    assert_eq!(w.manifest(), saved);
+    let screen = w.screen();
+    assert!(screen.contains("No generated files."), "{screen}");
+}

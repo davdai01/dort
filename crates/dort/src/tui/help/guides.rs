@@ -86,6 +86,7 @@ impl Topic {
                     "Preview" => "Press Enter or v for rendered output and current destination status.",
                     "Edit" => "Press e to edit the template in dort.toml or its inputs. Open Files / Templates to edit a template file.",
                     "Local inputs" => "Press l on a file with declared local inputs. Review a value change or clear it. Settings stay on this machine.",
+                    "Delete" => "Press d on a saved generated file. The review names the Home file and the template file; both stay in place. Only the mapping leaves dort.toml.",
                     "Inspect" => "Press F3 for details. Esc returns to the selected row.",
                 )
             }

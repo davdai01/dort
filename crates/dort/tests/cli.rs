@@ -1223,7 +1223,7 @@ fn delete_generated_reviews_read_only_then_removes_only_the_mapping() {
     assert_eq!(json["id"], "settings");
     assert!(json["backup"].as_str().unwrap().ends_with("before.toml"));
     assert_eq!(
-        fs::read_to_string(&json["backup"].as_str().unwrap()).unwrap(),
+        fs::read_to_string(json["backup"].as_str().unwrap()).unwrap(),
         original
     );
     let saved = fs::read_to_string(&manifest).unwrap();

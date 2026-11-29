@@ -539,6 +539,27 @@ impl App {
         }
         None
     }
+    /// One generated mapping left dort.toml. Both files and the record stay.
+    pub(super) fn accept_generated_delete(
+        &mut self,
+        removal: dort_core::manifest_edit::FileRemoval,
+        backup: Option<PathBuf>,
+    ) -> Option<Task> {
+        self.receipt = None;
+        self.failure = None;
+        self.details_scroll = 0;
+        self.inventory.details = false;
+        self.result = Some(match backup {
+            Some(backup) => crate::services::generated_delete::outcome(&removal, &backup),
+            None => format!("{:?} already left dort.toml.", removal.id),
+        });
+        self.show_result = true;
+        self.status = "Generated mapping deleted. Refreshing...".into();
+        if !self.quit {
+            return Some(Task::Refresh);
+        }
+        None
+    }
     pub(super) fn accept_completed(
         &mut self,
         completion: Completion,

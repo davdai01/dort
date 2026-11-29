@@ -372,6 +372,7 @@ pub enum Pending {
     GeneratedRecovery(UpdateLocation),
     Conversion(Box<Convert>),
     ConversionRecovery(ConversionLocation),
+    GeneratedDelete(Box<dort_core::manifest_edit::Preview>),
     Files(Box<Plan>),
     Batch(Box<dort_core::batch::Plan>),
     Init(Box<BootstrapPreview>),
@@ -391,6 +392,7 @@ impl Pending {
             Self::GeneratedUpdate(p) => generated_update::review(&p.review())?,
             Self::GeneratedRecovery(location) => generated_update::recovery_review(location),
             Self::Conversion(p) => crate::services::generated_convert::review(&p.review())?,
+            Self::GeneratedDelete(p) => p.human(),
             Self::ConversionRecovery(location) => {
                 crate::services::generated_convert::recovery_review(location)
             }
@@ -464,6 +466,7 @@ impl Pending {
             Self::GeneratedUpdate(p) => generated_update::confirmation_label(p.action()),
             Self::GeneratedRecovery(location) => generated_update::recovery_label(location.action),
             Self::Conversion(_) => crate::services::generated_convert::CONFIRMATION_LABEL,
+            Self::GeneratedDelete(_) => crate::services::generated_delete::CONFIRMATION_LABEL,
             Self::ConversionRecovery(_) => crate::services::generated_convert::RECOVERY_LABEL,
             Self::Configuration(p) => p.label(),
             _ if self.adoption() => "Adopt all",
@@ -517,6 +520,12 @@ impl Pending {
             Self::GeneratedUpdate(p) => Ok(Approved::GeneratedUpdate(Box::new(p.approve()))),
             Self::GeneratedRecovery(location) => Ok(Approved::GeneratedRecovery(location)),
             Self::Conversion(p) => Ok(Approved::Conversion(Box::new(p.approve()))),
+            Self::GeneratedDelete(p) => {
+                let removal = p.removal().cloned().ok_or_else(|| {
+                    Error::Invalid("Dort could not prepare this deletion. Review again.".into())
+                })?;
+                Ok(Approved::GeneratedDelete(Box::new(p.approve()), removal))
+            }
             Self::ConversionRecovery(_) => Ok(Approved::ConversionRecovery),
             Self::Profile(p) => Ok(Approved::Profile(Box::new(p.approve()))),
             Self::Configuration(p) => Ok(Approved::Configuration(p.approve())),
@@ -566,6 +575,10 @@ pub enum Approved {
     GeneratedRecovery(UpdateLocation),
     Conversion(Box<ConvertApproval>),
     ConversionRecovery,
+    GeneratedDelete(
+        Box<dort_core::manifest_edit::Approval>,
+        dort_core::manifest_edit::FileRemoval,
+    ),
     Files(Box<FileApproval>),
     Batch(Box<dort_core::batch::Approval>),
     Init(Box<BootstrapApproval>, PathBuf),
@@ -660,6 +673,11 @@ impl Approved {
             }
             Self::ConversionRecovery => {
                 return recover_conversion(host).map(Output::ConversionDone);
+            }
+            Self::GeneratedDelete(approval, removal) => {
+                return approval
+                    .execute(host)
+                    .map(|backup| Output::GeneratedDeleted(removal, backup));
             }
             Self::Batch(approval) => {
                 let lock = WriterLock::acquire(host)?;
@@ -822,6 +840,7 @@ pub enum Task {
     ReviewGeneratedRecovery,
     ReviewConversion(String),
     ReviewConversionRecovery,
+    ReviewGeneratedDelete(String),
     DiscoveryTree(super::discovery_tree::Read),
     DiscoverContent(super::discover_content::Read),
     History,
@@ -901,6 +920,8 @@ pub enum Output {
     GeneratedDeployed(std::result::Result<dort_core::generated::Published, String>),
     GeneratedUpdated(Option<UpdateOutcome>),
     ConversionDone(Option<ConvertOutcome>),
+    /// Manifest backup kept after one generated mapping left dort.toml.
+    GeneratedDeleted(dort_core::manifest_edit::FileRemoval, Option<PathBuf>),
     DiscoveryTree(super::discovery_tree::Report),
     DiscoverContent(super::discover_content::Report),
     History {
@@ -1167,6 +1188,15 @@ pub fn perform_scoped_with_install_progress(
             requested,
         )
         .map(|p| Output::Preview(Pending::Conversion(Box::new(p)))),
+        Task::ReviewGeneratedDelete(id) => {
+            let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
+            dort_core::manifest_edit::Preview::prepare(
+                host,
+                &root,
+                &dort_core::manifest_edit::Change::DeleteFile { id: id.clone() },
+            )
+            .map(|preview| Output::Preview(Pending::GeneratedDelete(Box::new(preview))))
+        }
         Task::ReviewConversionRecovery => Ok(match pending_conversion(host)? {
             Some(location) => Output::Preview(Pending::ConversionRecovery(location)),
             None => Output::ConversionDone(None),
