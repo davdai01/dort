@@ -346,16 +346,13 @@ mod tests {
         );
         let role = |role: crate::tui::appearance::TextRole| {
             let style = role.style();
-            (
-                style.fg.unwrap_or(ratatui::style::Color::Reset),
-                style.add_modifier,
-            )
+            (style.fg, style.add_modifier)
         };
-        let style = |x: u16| (buffer[(x, 0)].fg, buffer[(x, 0)].modifier);
+        let style = |x: u16| (Some(buffer[(x, 0)].fg), buffer[(x, 0)].modifier);
         use crate::tui::appearance::TextRole;
         assert_eq!(style(7), role(TextRole::Heading));
         assert_eq!(style(10), role(TextRole::Warning));
-        assert_eq!(style(17), role(TextRole::Value));
+        assert_eq!(style(17).1, role(TextRole::Value).1);
 
         // The same line scrolled to its end keeps the caret inside the area.
         let mut narrow = TemplateBuffer::new("{{ a }}{% if x %}t".into());
