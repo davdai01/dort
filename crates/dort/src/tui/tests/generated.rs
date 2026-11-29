@@ -2237,7 +2237,7 @@ local_inputs = ["token"]
             "{width}: details pane leads with its own actions"
         );
         assert!(
-            listed.iter().any(|label| *label == "New generated file"),
+            listed.contains(&"New generated file"),
             "{width}: list keeps New generated file"
         );
         let footer = w.screen().lines().last().unwrap().to_owned();
