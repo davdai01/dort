@@ -304,7 +304,7 @@ fn generated_modes_stay_out_of_the_link_plan_and_requirements_block_before_conte
         assert!(
             plan.files[0]
                 .note
-                .is_some_and(|note| note.contains("Files → Generated")),
+                .is_some_and(|note| note.contains("Files / Generated")),
             "{mode}"
         );
     }

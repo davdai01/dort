@@ -208,7 +208,7 @@ fn manifest_report(
     for file in &files {
         if file.mode == FileMode::Template {
             unsupported.push(format!(
-                "{}: generated file. Preview and deploy it in Files → Generated",
+                "{}: generated file. Preview and deploy it in Files / Generated",
                 file.id
             ));
         } else if file.mode != FileMode::Link {

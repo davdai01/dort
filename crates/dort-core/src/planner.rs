@@ -366,7 +366,7 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
                 file.blockers.clone()
             },
             note: generated.then_some(
-                "Deploy from Files → Generated. Apply and environment runs do not touch this mapping.",
+                "Deploy from Files / Generated. Apply and environment runs do not touch this mapping.",
             ),
             destructive: false,
             requires_removal_acknowledgement: false,

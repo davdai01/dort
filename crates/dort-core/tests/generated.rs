@@ -102,7 +102,7 @@ overrides = { linux = "templates/linux" }
     assert!(row.blockers.is_empty());
     assert!(
         row.note
-            .is_some_and(|note| note.contains("Files → Generated")),
+            .is_some_and(|note| note.contains("Files / Generated")),
         "{row:?}"
     );
 }

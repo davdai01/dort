@@ -1580,7 +1580,7 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
         report
             .unsupported_capabilities
             .iter()
-            .any(|s| s.contains("generated file") && s.contains("Files → Generated"))
+            .any(|s| s.contains("generated file") && s.contains("Files / Generated"))
     );
     assert!(
         report
