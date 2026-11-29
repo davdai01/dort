@@ -79,6 +79,11 @@ impl HostInput {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|input| input.key() == key)
     }
+
+    /// Template name, such as `host.os`.
+    pub fn qualified(self) -> String {
+        format!("host.{}", self.key())
+    }
 }
 
 /// Older key. Dort accepts any value, ignores it and never writes it.

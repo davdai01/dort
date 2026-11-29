@@ -21,7 +21,9 @@ pub use convert::{
     Converted, pending_conversion, recover_conversion,
 };
 pub use deploy::{Approval, Deployment, DeploymentReview, Published};
-pub use inputs::{InputProvenance, ResolvedInput, ResolvedInputs};
+pub use inputs::{
+    HostValue, HostValueText, InputProvenance, ResolvedInput, ResolvedInputs, host_values,
+};
 use rustix::{fs, io::Errno};
 use serde::Serialize;
 use std::{

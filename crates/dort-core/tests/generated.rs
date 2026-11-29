@@ -841,6 +841,60 @@ fn unavailable_host_input_names_the_field_and_next_action() {
 }
 
 #[test]
+fn host_values_list_all_six_in_display_order_and_name_what_is_unreadable() {
+    use dort_core::generated::{HostValueText, host_values};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let mut f = Fixture::new();
+    let values = host_values(&f.home.host);
+    let names: Vec<_> = values.iter().map(|value| value.input.qualified()).collect();
+    assert_eq!(
+        names,
+        [
+            "host.os",
+            "host.arch",
+            "host.user",
+            "host.hostname",
+            "host.home",
+            "host.config_home"
+        ]
+    );
+    assert!(
+        values
+            .iter()
+            .all(|value| matches!(&value.text, HostValueText::Value(text) if !text.is_empty())),
+        "{values:?}"
+    );
+    assert_eq!(
+        values[5].text,
+        HostValueText::Value(
+            f.home
+                .host
+                .config_dir
+                .parent()
+                .unwrap()
+                .display()
+                .to_string()
+        )
+    );
+    f.home.host.config_dir = f
+        .home
+        .host
+        .home
+        .join(OsStr::from_bytes(b"private-marker\xff"))
+        .join("dort");
+    let values = host_values(&f.home.host);
+    assert_eq!(values.len(), 6);
+    match &values[5].text {
+        HostValueText::Unreadable(reason) => {
+            assert!(reason.contains("Use a UTF-8 directory path"), "{reason}");
+            assert!(!reason.contains("private-marker"), "{reason}");
+        }
+        other => panic!("expected a reason, got {other:?}"),
+    }
+    assert!(matches!(values[0].text, HostValueText::Value(_)));
+}
+
+#[test]
 fn template_options_are_strictly_scoped() {
     let f = Fixture::new();
     f.manifest("inputs = { value = ['a'] }");

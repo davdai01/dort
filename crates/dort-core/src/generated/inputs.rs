@@ -39,16 +39,49 @@ impl HostInput {
                 .and_then(|path| path.to_str())
                 .map(str::to_owned),
         };
-        value.filter(|value| !value.is_empty()).ok_or_else(|| {
-            let action = match self {
-                Self::User => "Check the OS account for the effective user.",
-                Self::Hostname => "Check the OS hostname.",
-                Self::Home | Self::ConfigHome => "Use a UTF-8 directory path.",
-                Self::Os | Self::Arch => unreachable!("resolved host platform and architecture"),
-            };
-            Error::Invalid(format!("Cannot read host.{} as text. {action}", self.key()))
-        })
+        value
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::Invalid(self.unreadable_message()))
     }
+
+    /// Why this machine cannot supply the value as text, and what to check.
+    fn unreadable_message(self) -> String {
+        let action = match self {
+            Self::User => "Check the OS account for the effective user.",
+            Self::Hostname => "Check the OS hostname.",
+            Self::Home | Self::ConfigHome => "Use a UTF-8 directory path.",
+            Self::Os | Self::Arch => unreachable!("resolved host platform and architecture"),
+        };
+        format!("Cannot read {} as text. {action}", self.qualified())
+    }
+}
+
+/// One host value for display: the resolved text, or the reason it is unreadable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HostValue {
+    pub input: HostInput,
+    pub text: HostValueText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "state", content = "text")]
+pub enum HostValueText {
+    Value(String),
+    Unreadable(String),
+}
+
+/// Every host value, in display order, read from this machine now. Never writes.
+pub fn host_values(host: &HostContext) -> Vec<HostValue> {
+    HostInput::ALL
+        .into_iter()
+        .map(|input| HostValue {
+            input,
+            text: match input.resolve(host) {
+                Ok(value) => HostValueText::Value(value),
+                Err(_) => HostValueText::Unreadable(input.unreadable_message()),
+            },
+        })
+        .collect()
 }
 
 /// Why this machine cannot supply the value, if it cannot.
@@ -147,7 +180,7 @@ pub(super) fn resolve(
         if let Ok(value) = key.resolve(host) {
             values.insert(key.key().into(), Input::Text(value.clone()));
             resolved.insert(
-                format!("host.{}", key.key()),
+                key.qualified(),
                 ResolvedInput {
                     value,
                     provenance: InputProvenance::Host(key),
