@@ -44,7 +44,7 @@ Press `f` to open **1 Managed**. Use `2` for **Discover**, `3` for **Ignored pat
 - **Delete link** and **Delete marked** are separate actions. Review the paths and confirm the exact mapping IDs before deleting links.
 #### Generated files
 
-In **Files**, press `4` to open **Generated**. Press `s` or choose **New generated file**. Enter a file ID and a Home destination. Press `Tab` or `Shift+Tab` to move between fields. In **Template**, `Enter` adds a newline. Use the arrows, `Home`, and `End` to edit, or paste several lines at once. Keep secrets out of templates and inputs.
+In **Files**, press `4` to open **Generated**. Press `s` or choose **New generated file**. Enter a file ID and a Home destination. Press `Tab` or `Shift+Tab` to move between fields. In **Template**, `Enter` adds a newline. Use the arrows, `Home`, and `End` to edit, or paste several lines at once. Jinja tags are colored here and in a template source view, so expressions, statements, comments, strings and keywords read apart. Keep secrets out of templates and inputs.
 
 Templates use Jinja. Use `{{ name }}` or `{{ inputs.name }}` for a manifest input. Use `{{ host.os }}` for the operating system or `{{ host.hostname }}` for the hostname. See [Jinja templates](manifest.md#jinja-templates) for examples and all host values.
 
@@ -72,7 +72,7 @@ For local edits or changed permissions, **Review replacement** (`R`) compares th
 
 #### Repository template files
 
-Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Wide terminals read the selected source on the right; `Tab` moves focus, the arrow keys scroll, and `Esc` returns to the list. Press `Enter` to view the selected source full screen without rendering it. Narrow terminals show the source after `Enter`. **Read only** files can be viewed but not edited here.
+Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Wide terminals read the selected source on the right; `Tab` moves focus, the arrow keys scroll, and `Esc` returns to the list. Press `Enter` to view the selected source full screen without rendering it. Narrow terminals show the source after `Enter`. Template text colors Jinja tags. **Read only** files can be viewed but not edited here.
 
 Press `s` for **New template file**, or press `Enter` in an editable source view. For a new file, enter a repository-relative path such as `templates/editor.jinja`. When `templates/` is missing, the review creates it first with mode `0755`. A subfolder you name must already exist. Dort edits only `.jinja` files under `templates/`.
 
