@@ -16,7 +16,8 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
         Overlay::Ignored { .. }
         | Overlay::Profiles(_)
         | Overlay::Repositories { .. }
-        | Overlay::Generated(_) => {
+        | Overlay::Generated(_)
+        | Overlay::HostValues(_) => {
             unreachable!("typed overlay renderer")
         }
         Overlay::Form(Form::Adopt) => format!(

@@ -190,6 +190,7 @@ impl<'a> Reader<'a> {
 pub enum ReviewStage {
     Changes,
     Generated,
+    HostValues,
     TemplateSource,
     DeclaredCheck,
     InstallMissing,

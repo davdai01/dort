@@ -67,6 +67,7 @@ mod hints;
 #[cfg(test)]
 #[path = "tests/hints.rs"]
 mod hints_tests;
+mod host_values;
 #[cfg(test)]
 #[path = "tests/ignore.rs"]
 mod ignore_tests;

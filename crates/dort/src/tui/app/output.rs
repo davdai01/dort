@@ -148,6 +148,18 @@ impl App {
         None
     }
 
+    pub(super) fn accept_host_values(
+        &mut self,
+        values: Vec<dort_core::generated::HostValue>,
+    ) -> Option<Task> {
+        self.shell.overlay = Some(crate::tui::shell::Overlay::HostValues(Box::new(
+            crate::tui::host_values::Page::new(&values),
+        )));
+        self.status = "Host values read from this computer. Esc returns to Generated.".into();
+
+        None
+    }
+
     pub(super) fn accept_tool_attempts(
         &mut self,
         result: std::result::Result<Vec<dort_core::tools::install::Attempt>, String>,

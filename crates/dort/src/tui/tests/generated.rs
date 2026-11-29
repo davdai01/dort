@@ -8,7 +8,9 @@ use dort_core::{
     context::HostContext,
     platform::{Architecture, Platform},
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use std::fs;
 
 #[test]
@@ -2246,4 +2248,127 @@ local_inputs = ["token"]
         );
         w.press(KeyCode::Esc);
     }
+}
+
+fn two_generated_rows(w: &mut Workshop) {
+    fs::write(
+        w.repo.join("dort.toml"),
+        "schema = 1\n[[files]]\nid = 'first'\nmode = 'template'\ntarget = '~/first'\ntemplate = 'one'\n[[files]]\nid = 'second'\nmode = 'template'\ntarget = '~/second'\ntemplate = 'two'\n",
+    )
+    .unwrap();
+    w.run(Task::Refresh);
+}
+
+#[test]
+fn host_values_page_opens_by_key_and_lists_every_value() {
+    for (width, height) in [(48, 24), (100, 30)] {
+        let mut w = Workshop::new(width, height);
+        two_generated_rows(&mut w);
+        let task = w.app.key(key(KeyCode::Char('h')), width, height).unwrap();
+        assert!(matches!(task, Task::HostValues), "{width}");
+        w.run(task);
+        let screen = w.screen();
+        assert!(screen.contains("Host values"), "{width}: {screen}");
+        assert!(screen.contains("Files / Host values"), "{width}: {screen}");
+        assert!(!screen.contains("›"), "{width}: {screen}");
+        for name in [
+            "host.os",
+            "host.arch",
+            "host.user",
+            "host.hostname",
+            "host.home",
+            "host.config_home",
+        ] {
+            let label = format!("{name}: ");
+            let line = screen
+                .lines()
+                .find(|line| line.contains(&label))
+                .unwrap_or_else(|| panic!("{width}: {name} missing:\n{screen}"));
+            assert!(
+                !line.split_once(&label).unwrap().1.trim().is_empty(),
+                "{width}: {name} has no value:\n{screen}"
+            );
+        }
+        assert!(screen.contains("host.os: linux"), "{width}: {screen}");
+        assert!(screen.contains("host.arch: x86_64"), "{width}: {screen}");
+        if width >= 100 {
+            assert!(
+                screen.contains(&format!("host.home: {}", w.host.home.display())),
+                "{width}: {screen}"
+            );
+        }
+    }
+}
+
+/// The footer carries Host values when it fits and More carries it otherwise.
+fn click_host_values(w: &mut Workshop) -> Option<Task> {
+    let (width, height) = (w.width, w.height);
+    render(&w.app, width, height);
+    let found = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            w.app.hits.target(x, y).is_some_and(|target| {
+                matches!(target, Target::Action(super::shell::Action::HostValues))
+            })
+        });
+    if let Some((column, row)) = found {
+        return w.app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+            width,
+            height,
+        );
+    }
+    super::tests::more_target(&mut w.app, |target| {
+        matches!(target, Target::Action(super::shell::Action::HostValues))
+    })
+}
+
+#[test]
+fn host_values_page_opens_by_click_and_esc_keeps_the_generated_selection() {
+    for (width, height) in [(48, 24), (140, 30)] {
+        let mut w = Workshop::new(width, height);
+        two_generated_rows(&mut w);
+        w.press(KeyCode::Down);
+        let selected = w.screen();
+        assert!(selected.contains("› second"), "{width}: {selected}");
+        let task = click_host_values(&mut w).expect("click reaches Host values");
+        assert!(matches!(task, Task::HostValues), "{width}");
+        w.run(task);
+        let screen = w.screen();
+        assert!(screen.contains("Files / Host values"), "{width}: {screen}");
+        assert!(screen.contains("host.config_home"), "{width}: {screen}");
+        w.press(KeyCode::Esc);
+        let screen = w.screen();
+        assert!(
+            screen.contains("› second"),
+            "{width}: selection lost:\n{screen}"
+        );
+        assert!(!screen.contains("host.config_home"), "{width}: {screen}");
+    }
+}
+
+#[test]
+fn host_values_page_names_a_value_this_machine_cannot_read() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let mut w = Workshop::new(100, 30);
+    two_generated_rows(&mut w);
+    w.host.config_dir = w
+        .host
+        .home
+        .join(OsStr::from_bytes(b"private-marker\xff"))
+        .join("dort");
+    w.press(KeyCode::Char('h'));
+    let screen = w.screen();
+    assert!(screen.contains("host.config_home: "), "{screen}");
+    assert!(
+        screen.contains("Cannot read host.config_home as text. Use a UTF-8 directory path."),
+        "{screen}"
+    );
+    assert!(!screen.contains("private-marker"), "{screen}");
+    assert!(screen.contains("host.os: linux"), "{screen}");
 }

@@ -87,6 +87,7 @@ impl Topic {
             Self::GeneratedFiles => {
                 guide!("Generated files", "Press s for New generated file. Select a template to see its destination and source.";
                     "Preview" => "Press Enter or v for rendered output and current destination status.",
+                    "Host values" => "Press h for the six host values this computer supplies. Esc returns to Generated.",
                     "Edit" => "Press e to edit the template in dort.toml or its inputs. Open Files / Templates to edit a template file.",
                     "Local inputs" => "Press l on a file with declared local inputs. Review a value change or clear it. Settings stay on this machine.",
                     "Delete" => "Press d on a saved generated file. The review names the Home file and the template file; both stay in place. Only the mapping leaves dort.toml.",
@@ -97,7 +98,7 @@ impl Topic {
                 guide!("Generated file draft", "Set the Home destination and template. Tab moves between fields. In Template, Enter adds a line. Paste several lines at once.";
                     "Template content" => "Press Space or Enter to open Template content. Choose In dort.toml, Existing template file, or New template file. Arrows or a click select, Enter applies, and Esc keeps the draft unchanged.",
                     "Continue" => "Press Esc to leave the field, then Enter. You can also click Continue or Review. Tab or click a field to edit again.",
-                    "Value sources" => "Three kinds of value. {{ name }} is shorthand for inputs.name, set in inputs in dort.toml, shared through Git. {{ host.os }} is a host value read from this computer. {{ local.name }} is a private value on this machine, declared here and set in Local inputs, never stored in Git.",
+                    "Value sources" => "Three kinds of value. {{ name }} is shorthand for inputs.name, set in inputs in dort.toml, shared through Git. {{ host.os }} is a host value read from this computer. {{ local.name }} is a private value on this machine, declared here and set in Local inputs, never stored in Git. Press h in Generated to read every host value.",
                     "Host values" => "host.os is linux or macos. host.arch is x86_64 or aarch64. host.user is the OS account. host.hostname is the OS hostname. host.home is the home folder. host.config_home is the config base without Dort. They need no setup.",
                     "Enter inputs" => "Use F6 to set an empty string or unset a value. Never enter secrets.",
                     "Open in editor" => "Press F5 to use VISUAL or EDITOR. Save and exit the editor to return to the draft. It edits dort.toml text only, so it is unavailable for a template file.",
