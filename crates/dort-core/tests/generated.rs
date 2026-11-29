@@ -971,3 +971,196 @@ fn unreferenced_manifest_inputs_count_toward_the_context_limit() {
     f.manifest(&extra);
     f.error("Shorten the inputs");
 }
+
+/// A repository with one template-file mapping, one inline mapping and one link
+/// mapping. `updates` render a Home file that already holds the deployed output.
+fn removal_fixture() -> (Fixture, std::path::PathBuf, String) {
+    use dort_core::{local::RepositoryRegistry, state::WriterLock};
+    let f = Fixture::new();
+    RepositoryRegistry::register(
+        &f.home.host,
+        &WriterLock::acquire(&f.home.host).unwrap(),
+        &f.repo,
+    )
+    .unwrap();
+    let original = r#"schema = 1
+
+[[files]]
+id = "settings"
+mode = "template"
+source = "templates/settings"
+target = "~/.config/editor/settings"
+
+[[files]]
+id = "prompt"
+mode = "template"
+template = "prompt={{ host.os }}"
+target = "~/.prompt"
+
+[[files]]
+id = "shell"
+mode = "link"
+source = "files/shell"
+target = "~/.shell"
+"#
+    .to_owned();
+    fs::write(f.repo.join("dort.toml"), &original).unwrap();
+    f.template("theme=dark\n");
+    let destination = f.home.host.home.join(".config/editor/settings");
+    fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    fs::write(&destination, "deployed bytes\n").unwrap();
+    (f, destination, original)
+}
+
+#[test]
+fn deleting_a_generated_mapping_writes_only_the_manifest_and_keeps_both_files() {
+    use dort_core::manifest_edit::{Change, Preview as EditPreview};
+    let (f, destination, original) = removal_fixture();
+    let path = f.repo.join("dort.toml");
+    let preview = EditPreview::prepare(
+        &f.home.host,
+        &f.repo,
+        &Change::DeleteFile {
+            id: "settings".into(),
+        },
+    )
+    .unwrap();
+    let removal = preview.removal().expect("removal facts");
+    assert_eq!(removal.id, "settings");
+    assert_eq!(removal.destination, destination);
+    assert_eq!(
+        removal.template.as_deref(),
+        Some(std::path::Path::new("templates/settings"))
+    );
+    let review = preview.human();
+    assert!(
+        review.contains("The Home file and the template file stay in place."),
+        "{review}"
+    );
+    assert!(
+        review.contains("adding the same mapping again finds it"),
+        "{review}"
+    );
+
+    let backup = preview
+        .approve()
+        .execute(&f.home.host)
+        .unwrap()
+        .expect("a deletion is a manifest change");
+    assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+    let saved = fs::read_to_string(&path).unwrap();
+    let saved_manifest = Manifest::parse(&saved).unwrap();
+    assert_eq!(
+        saved_manifest
+            .files
+            .iter()
+            .map(|file| file.id.as_str())
+            .collect::<Vec<_>>(),
+        ["prompt", "shell"]
+    );
+    assert!(!saved.contains("id = \"settings\""), "{saved}");
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+    assert_eq!(
+        fs::read(f.repo.join("templates/settings")).unwrap(),
+        b"theme=dark\n"
+    );
+}
+
+#[test]
+fn cancelled_generated_deletion_writes_nothing() {
+    use dort_core::manifest_edit::{Change, Preview as EditPreview};
+    let (f, destination, original) = removal_fixture();
+    let preview = EditPreview::prepare(
+        &f.home.host,
+        &f.repo,
+        &Change::DeleteFile {
+            id: "prompt".into(),
+        },
+    )
+    .unwrap();
+    assert!(
+        preview
+            .removal()
+            .is_some_and(|facts| facts.template.is_none())
+    );
+    drop(preview);
+    assert_eq!(
+        fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+        original
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+    let edits = f.home.host.state_dir.join("manifest-edits");
+    assert!(!edits.exists(), "{edits:?} must stay absent");
+}
+
+#[test]
+fn deleting_a_link_mapping_or_a_missing_mapping_is_refused() {
+    use dort_core::manifest_edit::{Change, Preview as EditPreview};
+    let (f, _, original) = removal_fixture();
+    for (id, expected) in [
+        ("shell", "mode = \"template\" mappings only"),
+        ("absent", "no longer exists"),
+    ] {
+        let error = match EditPreview::prepare(
+            &f.home.host,
+            &f.repo,
+            &Change::DeleteFile { id: id.into() },
+        ) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("{id} must be refused"),
+        };
+        assert!(error.contains(expected), "{error:?} lacks {expected:?}");
+    }
+    assert_eq!(
+        fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+        original
+    );
+}
+
+#[test]
+fn deleting_a_generated_mapping_refuses_an_unregistered_repository() {
+    use dort_core::manifest_edit::{Change, Preview as EditPreview};
+    let (f, _, original) = removal_fixture();
+    let other = f.home.repository("other");
+    fs::write(other.join("dort.toml"), &original).unwrap();
+    let error = match EditPreview::prepare(
+        &f.home.host,
+        &other,
+        &Change::DeleteFile {
+            id: "settings".into(),
+        },
+    ) {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("an unregistered repository must be refused"),
+    };
+    assert!(error.contains("registered repository"), "{error:?}");
+    assert_eq!(
+        fs::read_to_string(other.join("dort.toml")).unwrap(),
+        original
+    );
+}
+
+#[test]
+fn deleting_a_generated_mapping_refuses_a_manifest_changed_after_review() {
+    use dort_core::manifest_edit::{Change, Preview as EditPreview};
+    let (f, destination, original) = removal_fixture();
+    let path = f.repo.join("dort.toml");
+    let preview = EditPreview::prepare(
+        &f.home.host,
+        &f.repo,
+        &Change::DeleteFile {
+            id: "settings".into(),
+        },
+    )
+    .unwrap();
+    let edited = original.replace("prompt={{ host.os }}", "prompt=changed");
+    fs::write(&path, &edited).unwrap();
+    let error = preview
+        .approve()
+        .execute(&f.home.host)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Manifest changed"), "{error:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed bytes\n");
+}
