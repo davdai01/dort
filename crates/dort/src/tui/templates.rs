@@ -268,7 +268,7 @@ pub(super) enum Screen {
 
 impl Screen {
     pub fn view(source: Source) -> Self {
-        let text = ui::review_text(&report::show(&source));
+        let text = super::template_syntax::source(&report::show(&source));
         Self::Source {
             source,
             text,

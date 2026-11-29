@@ -108,6 +108,7 @@ mod task_surface_tests;
 mod task_surfaces;
 mod template_buffer;
 mod template_editor;
+mod template_syntax;
 mod templates;
 #[cfg(test)]
 mod tests;
