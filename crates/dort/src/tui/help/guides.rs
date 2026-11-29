@@ -474,8 +474,8 @@ impl Topic {
                 )
             }
             Self::Ignored => {
-                guide!("Ignored paths", "Select a path and inspect it before choosing Unignore. Dort saves ignored paths on this machine. A folder entry hides its descendants too.";
-                    "What changes" => "Unignore removes the discovery preference after review. The file or folder stays where it is. Return to Discover to find it again if it is eligible to be shown.",
+                guide!("Ignored paths", "Select a path and press Enter to read it. Details name the path and its effect; Esc returns to the list. Dort saves ignored paths on this machine. A folder entry hides its descendants too.";
+                    "Unignore" => "Press u to review removing the path. The file or folder stays where it is. Return to Discover to find it again if it is eligible to be shown.",
                 )
             }
             Self::About => {

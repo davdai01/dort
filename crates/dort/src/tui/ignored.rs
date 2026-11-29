@@ -1,4 +1,4 @@
-//! Ignore picker. Enter previews; approval is separate.
+//! Ignore picker. Enter opens details; Unignore is a separate key.
 use super::{
     components as ui,
     input::{Target, Wheel},
@@ -15,6 +15,13 @@ use ui::collection::{Collection, Header, RowTargets};
 use ui::design::Tone;
 use ui::reader::field;
 
+fn unignore_target() -> Target {
+    Target::Key(ratatui::crossterm::event::KeyEvent::new(
+        ratatui::crossterm::event::KeyCode::Char('u'),
+        ratatui::crossterm::event::KeyModifiers::NONE,
+    ))
+}
+
 pub fn draw(
     frame: &mut Frame,
     area: Rect,
@@ -23,27 +30,14 @@ pub fn draw(
     selected: usize,
 ) {
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    if paths.get(selected).is_some() || app.shell.picker_details {
-        app.presented(
-            if app.shell.picker_details {
-                "Paths"
-            } else {
-                "Full path"
-            },
-            "F3",
-            Target::Key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE)),
-        );
-    }
     let details = |frame: &mut Frame, area, focused| {
+        let path = paths
+            .get(selected)
+            .and_then(|p| p.to_str())
+            .unwrap_or("No selection");
         let lines = vec![
-            field(
-                "Saved ignored path",
-                paths
-                    .get(selected)
-                    .and_then(|p| p.to_str())
-                    .unwrap_or("No selection"),
-                Tone::Neutral,
-            ),
+            field("Saved ignored path", path, Tone::Neutral),
+            Line::raw("Discovery hides this path and its descendants on this machine."),
             Line::raw("Unignore opens a review. Parent rules and safety limits still apply."),
         ];
         ui::reader::Reader::new(&app.hits)
@@ -70,12 +64,16 @@ pub fn draw(
     }
     if active == Region::Details {
         app.presented("Back", "Esc", Target::Back);
+        if paths.get(selected).is_some() {
+            app.presented("Unignore", "u", unignore_target());
+        }
     } else if paths.get(selected).is_some() {
         app.presented(
-            "Unignore",
+            "Details",
             "Enter",
             Target::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         );
+        app.presented("Unignore", "u", unignore_target());
     }
     let Some(list) = workspace.queue else { return };
     if paths.is_empty() {

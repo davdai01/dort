@@ -474,6 +474,16 @@ impl Shell {
             }
         }
     }
+    /// Ignored picker keeps Unignore on its own key while details stay open.
+    fn unignore_key(&self, code: KeyCode) -> Option<Intent> {
+        let Some(Overlay::Ignored { paths, selected }) = &self.overlay else {
+            return None;
+        };
+        (code == KeyCode::Char('u'))
+            .then(|| paths.get(*selected))
+            .flatten()
+            .map(|path| Intent::Unignore(path.clone()))
+    }
     pub fn key(&mut self, key: KeyEvent, known_count: usize, focused: bool) -> Option<Intent> {
         if !self.form_details
             && matches!(self.overlay, Some(Overlay::Form(_)))
@@ -496,6 +506,8 @@ impl Shell {
             if self.picker_details {
                 if key.code == KeyCode::Esc {
                     self.picker_details = false;
+                } else if let Some(intent) = self.unignore_key(key.code) {
+                    return Some(intent);
                 } else {
                     ScrollKeys::DETAILS.apply(&mut self.scroll, key.code);
                 }
@@ -554,6 +566,11 @@ impl Shell {
                 KeyCode::Home => *selected = 0,
                 KeyCode::End => *selected = paths.len().saturating_sub(1),
                 KeyCode::Enter => {
+                    if paths.get(*selected).is_some() {
+                        self.picker_details = true;
+                    }
+                }
+                KeyCode::Char('u') => {
                     if let Some(path) = paths.get(*selected) {
                         return Some(Intent::Unignore(path.clone()));
                     }
