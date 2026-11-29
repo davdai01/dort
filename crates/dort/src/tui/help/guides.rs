@@ -525,7 +525,7 @@ impl Topic {
                 )
             }
             Self::Error => {
-                guide!("When an action fails", "Read the problem and any next step shown. For a read, use Retry read when available. For a failed write, inspect the current state before attempting another change.";
+                guide!("When an action fails", "Read the problem and any next step shown. Use Try again when available; it re-runs the same read. For a failed write, inspect the current state before attempting another change.";
                     "Check for partial effects" => "A failed write may have already changed files or packages. Open Recovery if Dort offers it. A retry that changes state needs a new review.",
                 )
             }

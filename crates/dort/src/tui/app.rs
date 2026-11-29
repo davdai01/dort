@@ -353,7 +353,7 @@ impl App {
                         "Error: {error}\nA failed write may leave partial effects. Inspect Recovery; nothing is automatically undone."
                     ).into()
                 } else {
-                    format!("Read failed: {error}\nEsc returns to retained input and scope.").into()
+                    format!("Not completed: {error}\nEsc returns to the previous screen.").into()
                 };
                 self.preview = None;
                 if writing {

@@ -588,7 +588,7 @@ fn controls(_frame: &mut Frame, _area: Rect, app: &App, failed_write: bool) {
         ]
     } else if app.error.is_some() {
         vec![
-            ("Retry read", "Enter", Control::Retry),
+            ("Try again", "Enter", Control::Retry),
             ("Recovery", "h", Control::Recovery),
             ("Back", "Esc", Control::Back),
         ]
@@ -662,7 +662,11 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             &mut lines,
             app.failure.as_ref().and_then(|f| f.activity.as_ref()),
         );
-        lines.push(Line::raw(if app.failed_write { "Open Recovery before trying another write. Refresh rereads current state." } else { "Your input is kept. Retry runs the read again or asks for a new preview. Back returns to it." }));
+        lines.push(Line::raw(if app.failed_write {
+            "Open Recovery before trying another write. Refresh rereads current state."
+        } else {
+            "Change the file or value this names, then try again. Esc returns without changing anything."
+        }));
         panel(
             frame,
             area,
@@ -670,7 +674,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             if app.failed_write {
                 "Write failed"
             } else {
-                "Read failed"
+                "Not completed"
             },
             if app.failed_write {
                 "Some changes may have been made"

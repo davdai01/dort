@@ -957,10 +957,10 @@ def run():
             session.send(b"a")  # Direct adoption action.
             session.edit_fields('TARGET')
             session.click_label('Review read-only preview')
-            session.wait(b"Read failed")
-            session.click_action('Retry read')  # Fresh read/preview intent, never execution.
+            session.wait(b"Not completed")
+            session.click_action('Try again')  # Fresh read/preview intent, never execution.
             session.settle()
-            session.wait(b"Read failed")
+            session.wait(b"Not completed")
             session.click_action('Back')
             session.settle()
             session.wait(b".q?config")
