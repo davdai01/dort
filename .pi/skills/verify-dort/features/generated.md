@@ -248,6 +248,10 @@ Reopen the review, press End, and choose **Convert to generated file**. Check th
 
 A source containing `{{` refuses with the line number and changes nothing, for example `Line 2 of the source contains {{`. Clean up the run.
 
+## Conversion review style and refresh
+
+After converting a link, the **Converted** result appears immediately and **Files → Generated** lists the new mapping without restarting Dort. The conversion review shows labelled fields, an **Effects:** list, and colored `OLD`/`NEW`/`SAME` diff lines, and **y Convert to generated file** is available without scrolling to the end. Press Esc in the review to cancel: nothing is written.
+
 ## Gotchas
 
 - Exit the draft with Esc before the harness sends `q`. A focused field treats `q` as text.

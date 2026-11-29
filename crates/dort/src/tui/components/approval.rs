@@ -8,6 +8,15 @@ pub enum Approval {
     Ready,
 }
 impl Approval {
+    /// Conversion reviews show every effect above the approval. Read to the end is not required.
+    pub fn ungated(dry_run: bool, blocked: bool) -> Self {
+        if dry_run || blocked {
+            Self::Disabled
+        } else {
+            Self::Ready
+        }
+    }
+
     pub fn review(hits: &Hits, stage: ReviewStage, dry_run: bool, blocked: bool) -> Self {
         if dry_run || blocked {
             Self::Disabled

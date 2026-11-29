@@ -194,6 +194,14 @@ enum Value {
         field: usize,
         provider: &'static str,
     },
+    ContentSource(ContentKind),
+}
+
+#[derive(Clone, Copy)]
+enum ContentKind {
+    Inline,
+    File,
+    New,
 }
 /// Template files the generated draft can reference. Dort reads only these paths.
 struct Sources {
@@ -249,6 +257,7 @@ struct Item {
 }
 enum Choices {
     Commands(Vec<Item>),
+    Content(Vec<Item>),
     References(References),
     Sources(Sources),
 }
@@ -276,12 +285,16 @@ impl Choice {
     fn count(&self) -> usize {
         match &self.choices {
             Choices::Commands(items) => items.len(),
+            Choices::Content(items) => items.len(),
             Choices::References(references) => references.options.len(),
             Choices::Sources(sources) => sources.rows.len(),
         }
     }
     pub(super) fn edits_draft(&self) -> bool {
-        matches!(&self.choices, Choices::References(_) | Choices::Sources(_))
+        matches!(
+            &self.choices,
+            Choices::Content(_) | Choices::References(_) | Choices::Sources(_)
+        )
     }
     pub(super) fn can_toggle(&self) -> bool {
         matches!(&self.choices, Choices::References(r) if r.field.multiple() && !r.options.is_empty())
@@ -320,6 +333,14 @@ impl Choice {
                     "SCOPE",
                     None,
                 ),
+                Choices::Content(items) => (
+                    items
+                        .iter()
+                        .map(|item| (item.label.as_str(), item.scope.as_str()))
+                        .collect(),
+                    "USE",
+                    None,
+                ),
                 Choices::References(references) => (references.rows(), "STATUS", references.note),
                 Choices::Sources(sources) => (
                     source_rows
@@ -337,6 +358,7 @@ impl Choice {
             ui::choice::View {
                 rows: &rows,
                 column,
+                described: matches!(self.choices, Choices::Content(_)),
                 selected: self.selected,
                 details: self.details,
                 scroll: self.scroll,
@@ -347,6 +369,37 @@ impl Choice {
     }
 }
 impl App {
+    /// Explicit list of where a generated draft's template text comes from.
+    pub(super) fn open_content_choice(&mut self) {
+        let Some(draft) = &self.shell.generated else {
+            return;
+        };
+        let selected = draft.content_index();
+        self.choice = Some(Choice::new(
+            "Template content",
+            super::help::Topic::GeneratedContent,
+            Choices::Content(vec![
+                Item {
+                    label: "In dort.toml".into(),
+                    scope: "Short template stored with the mapping".into(),
+                    value: Value::ContentSource(ContentKind::Inline),
+                },
+                Item {
+                    label: "Existing template file".into(),
+                    scope: "Use a file in templates/".into(),
+                    value: Value::ContentSource(ContentKind::File),
+                },
+                Item {
+                    label: "New template file".into(),
+                    scope: "Create a file in templates/ and its mapping in one review".into(),
+                    value: Value::ContentSource(ContentKind::New),
+                },
+            ]),
+            selected,
+        ));
+        self.hits.clear();
+    }
+
     /// Picker over the repository template files a generated draft can reference.
     pub(super) fn open_source_choice(&mut self, rows: Vec<dort_core::template_files::Row>) {
         let current = self
@@ -556,6 +609,35 @@ impl App {
                 self.hits.clear();
                 let value = match choice.choices {
                     Choices::Commands(items) => items.get(choice.selected)?.value.clone(),
+                    Choices::Content(items) => {
+                        let Some(Item {
+                            value: Value::ContentSource(kind),
+                            ..
+                        }) = items.into_iter().nth(choice.selected)
+                        else {
+                            return None;
+                        };
+                        match kind {
+                            ContentKind::Inline => {
+                                self.shell.generated.as_mut()?.choose_inline_content();
+                            }
+                            ContentKind::New => {
+                                self.shell.generated.as_mut()?.choose_new_content();
+                            }
+                            ContentKind::File => {
+                                let Some(root) = self.template_repository() else {
+                                    self.shell.form_feedback = Some((
+                                        Form::Generated,
+                                        "Open a registered repository to choose a template file."
+                                            .into(),
+                                    ));
+                                    return None;
+                                };
+                                return Some(super::actions::Task::ListDraftSources(root));
+                            }
+                        }
+                        return None;
+                    }
                     Choices::References(references) => {
                         references
                             .field

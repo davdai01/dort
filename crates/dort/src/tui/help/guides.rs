@@ -91,7 +91,7 @@ impl Topic {
             }
             Self::GeneratedDraft => {
                 guide!("Generated file draft", "Set the Home destination and template. Tab moves between fields. In Template, Enter adds a line. Paste several lines at once.";
-                    "Template content" => "In dort.toml holds the template text here. Template file reads an existing .jinja file under templates/. Enter or Space chooses one. Only repository template files that Dort can read appear.",
+                    "Template content" => "Press Space or Enter to open Template content. Choose In dort.toml, Existing template file, or New template file. Arrows or a click select, Enter applies, and Esc keeps the draft unchanged.",
                     "Continue" => "Press Esc to leave the field, then Enter. You can also click Continue or Review. Tab or click a field to edit again.",
                     "Enter inputs" => "Use Space or click to allow host fields. Use F6 to set an empty string or unset a value. Never enter secrets.",
                     "Open in editor" => "Press F5 to use VISUAL or EDITOR. Save and exit the editor to return to the draft. It edits dort.toml text only, so it is unavailable for a template file.",
@@ -312,6 +312,13 @@ impl Topic {
             Self::ProfileChoice => {
                 guide!("Choose saved profile setting", "Choose how this profile behaves on this machine. Use defaults follows the repository and platform defaults. On enables the group here. Off disables it here.";
                     "Before saving" => "Enter opens a review of the local setting. It does not edit dort.toml. Esc returns with the current setting unchanged.",
+                )
+            }
+            Self::GeneratedContent => {
+                guide!("Template content", "Choose where this generated file gets its template text. Enter applies the choice and Esc keeps the draft unchanged.";
+                    "In dort.toml" => "A short template stored with the mapping in dort.toml.",
+                    "Existing template file" => "Use a file in templates/. The template file picker reads its text into this draft.",
+                    "New template file" => "Name a file under templates/. One review creates the file and its mapping.",
                 )
             }
             Self::ChooseTemplateFile => {

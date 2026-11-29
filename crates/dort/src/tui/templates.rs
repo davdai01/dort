@@ -168,7 +168,7 @@ pub(super) enum Screen {
 
 impl Screen {
     pub fn view(source: Source) -> Self {
-        let text = Text::raw(report::show(&source));
+        let text = ui::review_text(&report::show(&source));
         Self::Source {
             source,
             text,

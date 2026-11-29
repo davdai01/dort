@@ -1069,14 +1069,16 @@ impl App {
                         self.shell.template_file.as_mut()?.focus_at(index);
                     }
                     Some(Overlay::Form(Form::Generated)) => {
-                        let draft = self.shell.generated.as_mut()?;
-                        draft.focus_at(index);
-                        let picker = draft.content_action(true);
-                        if draft.toggle_declaration() || picker {
+                        let (on_content, toggled) = {
+                            let draft = self.shell.generated.as_mut()?;
+                            draft.focus_at(index);
+                            (draft.on_content_row(), draft.toggle_declaration())
+                        };
+                        if toggled {
                             self.shell.form_feedback = None;
                         }
-                        if picker {
-                            return self.intent(Intent::ListDraftSources);
+                        if on_content {
+                            self.open_content_choice();
                         }
                     }
                     Some(Overlay::Form(Form::Configure)) => {
@@ -2337,15 +2339,9 @@ impl App {
         match intent {
             Intent::Unignore(path) => Some(Task::Ignore(path, false)),
             Intent::Action(action) => self.activate(action),
-            Intent::ListDraftSources => {
-                let Some(root) = self.template_repository() else {
-                    self.shell.form_feedback = Some((
-                        Form::Generated,
-                        "Open a registered repository to choose a template file.".into(),
-                    ));
-                    return None;
-                };
-                Some(Task::ListDraftSources(root))
+            Intent::OpenGeneratedContent => {
+                self.open_content_choice();
+                None
             }
             Intent::Active => Some(Task::Select(None)),
             Intent::ApplyProfiles {
@@ -2968,7 +2964,8 @@ impl App {
         }
     }
     pub(super) fn key_text_entry(&self) -> bool {
-        self.help.is_none()
+        self.draft_exit.is_none()
+            && self.help.is_none()
             && self.more.is_none()
             && self.choice.is_none()
             && !self.busy
@@ -3773,12 +3770,17 @@ impl App {
         }
     }
     pub(super) fn preview_approval(&self) -> Approval {
-        Approval::review(
-            &self.hits,
-            ReviewStage::Changes,
-            self.dry_run,
-            self.preview.as_ref().is_none_or(|p| p.pending.blocked()),
-        )
+        let blocked = self.preview.as_ref().is_none_or(|p| p.pending.blocked());
+        if self.preview.as_ref().is_some_and(|p| {
+            matches!(
+                p.pending,
+                super::actions::Pending::Conversion(_)
+                    | super::actions::Pending::ConversionRecovery(_)
+            )
+        }) {
+            return Approval::ungated(self.dry_run, blocked);
+        }
+        Approval::review(&self.hits, ReviewStage::Changes, self.dry_run, blocked)
     }
     fn approve_preview(&mut self) -> Option<Task> {
         let removal_ids = self.batch_removal_ids();

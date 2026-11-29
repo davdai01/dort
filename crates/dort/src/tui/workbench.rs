@@ -427,7 +427,10 @@ pub(super) fn strip_actions(
                 && (action.key.chars().count() == 1 || action.key == "Space")
                 && !matches!(
                     action.target,
-                    Target::FormAction(super::forms::Command::ToggleGeneratedDeclaration)
+                    Target::FormAction(
+                        super::forms::Command::ToggleGeneratedDeclaration
+                            | super::forms::Command::OpenGeneratedContent
+                    )
                 ))
             && enabled
             && !overflowed
@@ -522,18 +525,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
     use super::actions::Pending;
-    let document = if matches!(
-        preview.pending,
-        Pending::GeneratedUpdate(_)
-            | Pending::GeneratedRecovery(_)
-            | Pending::Conversion(_)
-            | Pending::ConversionRecovery(_)
-            | Pending::TemplateFile(..)
-    ) {
-        Text::raw(preview.text.clone())
-    } else {
-        ui::review_text(&preview.text)
-    };
+    let document = ui::review_text(&preview.text);
     ui::reader::Reader::new(&app.hits)
         .with_wheel(Wheel::Preview)
         .review(
@@ -877,7 +869,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
         ui::prose(
             frame,
             body,
-            &format!("{}\n\nEsc keeps the draft.", exit.message()),
+            &format!(
+                "{}\n\nd discards the changes. Esc keeps them.",
+                exit.message()
+            ),
             ui::muted(),
         );
     } else if let Some(help) = &app.help {

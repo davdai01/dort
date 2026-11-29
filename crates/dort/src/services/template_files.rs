@@ -102,7 +102,7 @@ pub fn show(source: &Source) -> String {
 }
 
 pub(super) fn contents(text: &mut String, label: &str, body: &str) {
-    let _ = writeln!(text, "\n{label} (escaped text)");
+    let _ = writeln!(text, "\n{label}:");
     if body.is_empty() {
         text.push_str("Empty file\n");
     }

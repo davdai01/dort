@@ -134,8 +134,8 @@ fn managed_link_converts_on_key_and_keeps_exact_bytes_mode_manifest_and_link_tar
     assert!(review.contains("SAME | echo hi\\n"), "{review}");
     assert!(review.contains("Permissions: 0644"), "{review}");
     assert!(review.contains("Template permissions: 0644"), "{review}");
-    assert!(review.contains("1. Create template file"), "{review}");
-    assert!(review.contains("3. Change the mapping"), "{review}");
+    assert!(review.contains("- Create template file"), "{review}");
+    assert!(review.contains("- Change the mapping"), "{review}");
     assert!(screen.contains("Convert to generated file"), "{screen}");
 
     w.approve();
