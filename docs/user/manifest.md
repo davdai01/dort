@@ -81,17 +81,16 @@ A template reads three kinds of value:
 | Write | Source | Stored in |
 | --- | --- | --- |
 | `{{ name }}` or `{{ inputs.name }}` | `inputs` in `dort.toml` | Git, shared by every machine |
-| `{{ host.os }}` | This computer, after you list it in `host_inputs` | Nothing, read at review time |
+| `{{ host.os }}` | This computer, on every template | Nothing, read at review time |
 | `{{ local.name }}` | Private settings for this machine, after you list `name` in `local_inputs` | Dort's local state only, never Git |
 
-`{{ name }}` is a shorthand for `{{ inputs.name }}`. Host values are `os`, `arch`, `user`, `hostname`, `home` and `config_home`. Store only local names in the manifest. Set non-secret values in [Files / Generated](commands.md#generated-files).
+`{{ name }}` is a shorthand for `{{ inputs.name }}`. Host values need no declaration. Store only local names in the manifest. Set non-secret values in [Files / Generated](commands.md#generated-files).
 
 ```toml
 [[files]]
 id = "editor-settings"
 mode = "template"
 target = "~/.config/editor/settings.conf"
-host_inputs = ["os"]
 inputs = { theme = "dark" }
 template = '''
 {% if host.os == "linux" %}
@@ -102,14 +101,14 @@ option = {{ value }}
 '''
 ```
 
-| Template name | `host_inputs` entry | Value |
-| --- | --- | --- |
-| `host.os` | `os` | `linux` or `macos` |
-| `host.arch` | `arch` | `x86_64` or `aarch64` |
-| `host.user` | `user` | Effective OS account name |
-| `host.hostname` | `hostname` | OS hostname |
-| `host.home` | `home` | Home directory Dort uses |
-| `host.config_home` | `config_home` | Configuration base without Dort's subfolder |
+| Template name | Value |
+| --- | --- |
+| `host.os` | `linux` or `macos` |
+| `host.arch` | `x86_64` or `aarch64` |
+| `host.user` | Effective OS account name |
+| `host.hostname` | OS hostname |
+| `host.home` | Home directory Dort uses |
+| `host.config_home` | Configuration base without Dort's subfolder |
 
 Jinja supports `if`, `elif`, `else`, and `for` over short lists. Use `is defined` before reading an optional value. A missing value stops the render only if the template tries to use it. Use `upper_ascii` and `lower_ascii` for text filters. Templates cannot read arbitrary environment variables or include other files.
 

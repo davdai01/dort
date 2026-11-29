@@ -1011,7 +1011,6 @@ mode = "template"
 source = "file.tmpl"
 target = "~/settings"
 syntax = "jinja"
-host_inputs = ["os", "arch", "user", "hostname", "home", "config_home"]
 inputs = { theme = "a\u001bb\n" }
 "#,
     );

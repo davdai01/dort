@@ -113,7 +113,7 @@ impl Report {
 use super::template_buffer::TemplateBuffer;
 use dort_core::{
     Error, Result,
-    generated::{HostInput, HostInputs, VALUE_LIMIT, input_names_for},
+    generated::{VALUE_LIMIT, input_names_for},
     manifest_edit::{Change, FileChange},
     model::{FileMode, ManagedFile, base_profiles},
 };
@@ -130,7 +130,6 @@ pub(super) struct Draft {
     content: Content,
     /// Text read from the chosen template file. Finds the inputs it may use.
     source_text: Option<String>,
-    host_inputs: HostInputs,
     local_inputs: Vec<String>,
     values: BTreeMap<String, String>,
     step: Step,
@@ -182,7 +181,6 @@ enum Step {
 
 enum InputField {
     Value(String),
-    Host { key: HostInput, referenced: bool },
     Local { name: String, referenced: bool },
 }
 
@@ -207,10 +205,6 @@ impl Draft {
             ),
             content,
             source_text: None,
-            host_inputs: before
-                .as_ref()
-                .and_then(|f| f.host_inputs)
-                .unwrap_or_default(),
             local_inputs: before
                 .as_ref()
                 .and_then(|f| f.local_inputs.clone())
@@ -233,7 +227,6 @@ impl Draft {
                 != before
                     .and_then(|file| file.template.as_deref())
                     .unwrap_or("")
-            || self.host_inputs != before.and_then(|file| file.host_inputs).unwrap_or_default()
             || before.map_or(!self.values.is_empty(), |file| self.values != file.inputs)
             || self.local_inputs_changed(before.and_then(|file| file.local_inputs.as_deref()))
     }
@@ -413,14 +406,6 @@ impl Draft {
                     ),
                     "",
                 ),
-                InputField::Host { key, referenced } => (
-                    format!(
-                        "host.{}{}",
-                        key.key(),
-                        if *referenced { " (referenced)" } else { "" }
-                    ),
-                    "",
-                ),
             })
             .collect()
     }
@@ -433,7 +418,6 @@ impl Draft {
             .iter()
             .enumerate()
             .filter_map(|(i, field)| match field {
-                InputField::Host { key, .. } => Some((i, self.host_inputs.contains(*key))),
                 InputField::Local { name, .. } => Some((i, self.local_inputs.contains(name))),
                 InputField::Value(_) => None,
             })
@@ -485,21 +469,19 @@ impl Draft {
         let Step::Inputs { fields, focus } = &self.step else {
             return false;
         };
-        match &fields[*focus] {
-            InputField::Host { key, .. } => {
-                self.host_inputs = HostInput::ALL
-                    .into_iter()
-                    .filter(|&k| self.host_inputs.contains(k) != (k == *key))
-                    .collect();
-            }
-            InputField::Local { name, .. } => {
-                if let Some(index) = self.local_inputs.iter().position(|key| key == name) {
-                    self.local_inputs.remove(index);
-                } else {
-                    self.local_inputs.push(name.clone());
+        let InputField::Local { name, .. } = &fields[*focus] else {
+            return false;
+        };
+        let name = name.clone();
+        let only_row = fields.len() == 1;
+        match self.local_inputs.iter().position(|key| *key == name) {
+            Some(index) => {
+                self.local_inputs.remove(index);
+                if only_row {
+                    self.step = Step::Template;
                 }
             }
-            InputField::Value(_) => return false,
+            None => self.local_inputs.push(name),
         }
         true
     }
@@ -538,18 +520,6 @@ impl Draft {
                 names
                     .into_iter()
                     .map(|name| InputField::Value(name.to_owned())),
-            )
-            .chain(
-                HostInput::ALL
-                    .into_iter()
-                    .filter(|key| {
-                        let name = format!("host.{}", key.key());
-                        references.contains(&name) || self.host_inputs.contains(*key)
-                    })
-                    .map(|key| InputField::Host {
-                        key,
-                        referenced: references.contains(&format!("host.{}", key.key())),
-                    }),
             )
             .collect())
     }
@@ -610,7 +580,6 @@ impl Draft {
             .then(|| self.template.text().into());
         mapping.source = self.source_path().map(Into::into);
         mapping.inputs = inputs;
-        mapping.host_inputs = Some(self.host_inputs).filter(|keys| *keys != HostInputs::default());
         if self.local_inputs_changed(mapping.local_inputs.as_deref()) {
             mapping.local_inputs =
                 Some(self.local_inputs.clone()).filter(|names| !names.is_empty());
