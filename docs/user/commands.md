@@ -65,6 +65,8 @@ For a new file, choose **Review deployment** (`R`). Read the destination, permis
 
 When the preview says **Update available**, choose **Review update** (`R`). Read the permission change and the exact lines marked `OLD` and `NEW`. Scroll to the end, then press `y` when **Update generated file** appears.
 
+Press `d` on a saved generated file for **Delete generated file**. Read the review. It names the deployed Home file and the template file, and both stay in place. Only the mapping leaves `dort.toml`, so the deployment record still knows the file. Scroll to the end, then press `y`. The result names the private copy of the previous manifest, and the row leaves the page.
+
 For local edits or changed permissions, **Review replacement** (`R`) compares the exact local file with the proposed output. Dort keeps the local file at the private path shown in the review if you approve. For a tracked deletion, **Review recreation** (`R`) shows the exact output and permissions. Dort creates the file only if the destination is still missing and its folder already exists. Scroll to the end before pressing `y`. Press `Esc` to keep the local file or leave it missing.
 
 #### Repository template files
@@ -246,6 +248,17 @@ dort files recreate-generated editor-settings
 `recreate-generated` requires a tracked deletion and an existing, safe destination folder. Read the exact escaped output and permissions. Dort leaves any file that appears at the destination untouched. The filesystem must support moving a file without replacing an existing one.
 
 JSON and nonterminal writes require `--yes`. A dry run never writes or approves a later run.
+
+### Delete a generated mapping
+
+```sh
+dort files delete-generated editor-settings --dry-run
+dort files delete-generated editor-settings
+dort --json --dry-run files delete-generated editor-settings
+dort --json --yes files delete-generated editor-settings
+```
+
+Removes one `mode = "template"` mapping from `dort.toml`. The deployed Home file and the template file stay in place, and the deployment record keeps the file, so adding the same mapping again finds it. Dort refuses a link or secret mapping, an unregistered repository and a manifest that changed since the review. Read the review, then approve. The result names the deployed file, the template file and the private copy of the previous manifest.
 
 ### Plan
 
