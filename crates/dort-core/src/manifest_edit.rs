@@ -56,12 +56,26 @@ pub enum Change {
         new: String,
     },
     File(Box<FileChange>),
+    /// Remove one generated file mapping from dort.toml.
+    DeleteFile {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub struct FileChange {
     pub mapping: ManagedFile,
     pub before: Option<ManagedFile>,
+}
+
+/// One generated mapping that leaves dort.toml. Its files and record stay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRemoval {
+    pub id: String,
+    /// Home file the mapping deploys. It stays in place.
+    pub destination: PathBuf,
+    /// Repository template file, when the mapping renders one.
+    pub template: Option<PathBuf>,
 }
 
 /// What a file mapping uses to reach Home: a link source, template text in dort.toml
@@ -102,6 +116,7 @@ pub struct Preview {
     replacement: String,
     description: String,
     generated: Option<generated::DeclarationPreview>,
+    removal: Option<FileRemoval>,
 }
 
 pub struct Approval(Preview);
@@ -264,6 +279,20 @@ fn edit_file(doc: &mut DocumentMut, manifest: &Manifest, file: &ManagedFile) -> 
     Ok(())
 }
 
+fn remove_file(doc: &mut DocumentMut, index: usize) -> Result<()> {
+    let files = doc
+        .get_mut("files")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| invalid("Use an array of file tables to delete this mapping."))?;
+    if index >= files.len() {
+        return Err(invalid(
+            "That mapping no longer exists. Refresh and select it again.",
+        ));
+    }
+    files.remove(index);
+    Ok(())
+}
+
 fn same_entry(before: &Entry, after: &Entry) -> bool {
     same(before, after, true)
         && before.parents.len() == after.parents.len()
@@ -304,6 +333,7 @@ impl Preview {
             .map_err(|_| invalid("Invalid manifest. Contents withheld."))?;
         let mut watched_target = None;
         let mut generated_id = None;
+        let mut removal = None;
         let description = match change {
             Change::Profile { .. } | Change::RenameProfile { .. } => {
                 let renamed;
@@ -489,6 +519,46 @@ impl Preview {
                     )
                 }
             }
+            Change::DeleteFile { id } => {
+                let index = manifest
+                    .files
+                    .iter()
+                    .position(|file| &file.id == id)
+                    .ok_or_else(|| {
+                        invalid("That mapping no longer exists. Refresh and select it again.")
+                    })?;
+                let mapping = &manifest.files[index];
+                if mapping.mode != FileMode::Template {
+                    return Err(invalid(
+                        "Delete generated file removes mode = \"template\" mappings only.",
+                    ));
+                }
+                remove_file(&mut doc, index)?;
+                let template = mapping
+                    .template
+                    .is_none()
+                    .then(|| mapping.source_for(host.platform).map(Path::to_owned))
+                    .flatten();
+                let facts = FileRemoval {
+                    id: id.clone(),
+                    destination: host
+                        .target_path(&mapping.target, Some(repository))
+                        .unwrap_or_else(|_| mapping.target.clone()),
+                    template,
+                };
+                let mut description = format!(
+                    "Delete generated file mapping {:?}.\nDeployed file: {:?}",
+                    id, facts.destination
+                );
+                if let Some(template) = &facts.template {
+                    description.push_str(&format!("\nTemplate file: {template:?}"));
+                }
+                description.push_str(
+                    "\nThe mapping leaves dort.toml. The Home file and the template file stay in place.\nThe deployment record keeps this file, so adding the same mapping again finds it.",
+                );
+                removal = Some(facts);
+                description
+            }
         };
         let replacement = if matches!(change, Change::File(change) if change.before.as_ref() == Some(&change.mapping))
         {
@@ -525,6 +595,7 @@ impl Preview {
         };
         Ok(Self {
             generated,
+            removal,
             repository: repository.to_owned(),
             backup_root: repository_state_path(host, repository_id)?.join("manifest-edits"),
             repair_git: None,
@@ -589,6 +660,7 @@ impl Preview {
         let generated = generated.map_err(|setup| invalid(setup.guidance()))?;
         Ok(Self {
             generated: Some(Ok(generated)),
+            removal: None,
             repository: repository.to_owned(),
             backup_root: repository_state_path(host, repository_id)?.join("manifest-edits"),
             repair_git: None,
@@ -616,6 +688,11 @@ impl Preview {
 
     pub fn local_input_setup(&self) -> Option<&generated::LocalInputSetup> {
         self.generated.as_ref()?.as_ref().err()
+    }
+
+    /// The generated mapping this approval removes from dort.toml.
+    pub fn removal(&self) -> Option<&FileRemoval> {
+        self.removal.as_ref()
     }
 
     pub fn unchanged(&self) -> bool {

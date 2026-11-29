@@ -31,6 +31,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::Adopt => "m",
         Action::Keep => "u",
         Action::Remove => "d",
+        Action::DeleteGenerated => "d",
         Action::Rollback => "b",
         Action::Resume => "s",
         Action::Abandon => "x",
@@ -287,6 +288,8 @@ fn compact(label: &'static str) -> &'static str {
         "New"
     } else if label == Action::EditGenerated.label() {
         "Edit"
+    } else if label == Action::DeleteGenerated.label() {
+        "Delete"
     } else if label == "Save local input" {
         "Save input"
     } else if label == "Clear local input" {

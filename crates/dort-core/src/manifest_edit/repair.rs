@@ -227,6 +227,7 @@ impl RepairDraft {
             replacement,
             description: diff,
             generated: None,
+            removal: None,
         }))
     }
 }

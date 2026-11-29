@@ -306,6 +306,12 @@ pub(super) fn controls(app: &App) -> impl Iterator<Item = ui::ActionButton> {
             app.registered_repository()
                 && mapping.is_some_and(|file| file.template.is_some() || file.source.is_some()),
         ),
+        (
+            Action::DeleteGenerated.label(),
+            "d",
+            Action::DeleteGenerated,
+            app.action_reason(Action::DeleteGenerated).is_none(),
+        ),
     ];
     match app.files_page {
         Page::Managed => &managed[..],

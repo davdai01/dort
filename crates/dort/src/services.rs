@@ -5,6 +5,7 @@ pub mod declared_tools;
 #[cfg(test)]
 pub(crate) mod declared_tools_tests;
 pub mod generated_convert;
+pub mod generated_delete;
 pub mod generated_update;
 pub mod inspection_defaults;
 #[cfg(test)]

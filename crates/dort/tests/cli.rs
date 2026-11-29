@@ -1139,6 +1139,104 @@ inputs = { theme = "a\u001bb\n" }
 }
 
 #[test]
+fn delete_generated_reviews_read_only_then_removes_only_the_mapping() {
+    use dort_core::{
+        context::HostContext, local::RepositoryRegistry, platform::Platform, state::WriterLock,
+    };
+    let sandbox = Sandbox::new();
+    let manifest = sandbox.manifest(
+        "schema = 1\n[[files]]\nid = 'settings'\nmode = 'template'\nsource = 'templates/settings'\ntarget = '~/settings'\n\n[[files]]\nid = 'shell'\nmode = 'link'\nsource = 'shell.sh'\ntarget = '~/.shell'\n",
+    );
+    let root = manifest.parent().unwrap().to_path_buf();
+    fs::create_dir(root.join(".git")).unwrap();
+    let host = HostContext::new(
+        sandbox.home.clone(),
+        None,
+        None,
+        Platform::detect().unwrap(),
+        dort_core::platform::Architecture::detect().unwrap(),
+    )
+    .unwrap();
+    RepositoryRegistry::register(&host, &WriterLock::acquire(&host).unwrap(), &root).unwrap();
+    fs::create_dir(root.join("templates")).unwrap();
+    let template = root.join("templates/settings");
+    fs::write(&template, b"theme=dark\n").unwrap();
+    let destination = sandbox.home.join("settings");
+    fs::write(&destination, b"deployed\n").unwrap();
+    let original = fs::read_to_string(&manifest).unwrap();
+    let command = |id: &str| {
+        let mut command = sandbox.command();
+        command.args(["--repo", "repository", "files", "delete-generated", id]);
+        command
+    };
+
+    let review = command("settings").arg("--dry-run").assert().success();
+    let text = std::str::from_utf8(&review.get_output().stdout)
+        .unwrap()
+        .to_owned();
+    assert!(
+        text.contains("Delete generated file mapping \"settings\""),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Deployed file: {destination:?}")),
+        "{text}"
+    );
+    assert!(
+        text.contains("Template file: \"templates/settings\""),
+        "{text}"
+    );
+    assert!(text.contains("stay in place"), "{text}");
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), original);
+
+    let review = command("settings")
+        .args(["--dry-run", "--json"])
+        .assert()
+        .success();
+    let json: serde_json::Value = serde_json::from_slice(&review.get_output().stdout).unwrap();
+    assert_eq!(json["schema"], 1);
+    assert_eq!(json["read_only"], true);
+    assert_eq!(json["id"], "settings");
+    assert_eq!(json["destination"], destination.to_str().unwrap());
+    assert_eq!(json["template"], "templates/settings");
+    assert!(json["review"].as_str().unwrap().contains("stay in place"));
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), original);
+
+    let refused = command("shell").arg("--dry-run").assert().code(2);
+    assert!(
+        String::from_utf8_lossy(&refused.get_output().stderr)
+            .contains("mode = \"template\" mappings only")
+    );
+
+    let refused = command("settings").assert().code(2);
+    assert!(
+        String::from_utf8_lossy(&refused.get_output().stderr).contains("--yes in JSON/nonterminal")
+    );
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), original);
+
+    let deleted = command("settings")
+        .args(["--json", "--yes"])
+        .assert()
+        .success();
+    let json: serde_json::Value = serde_json::from_slice(&deleted.get_output().stdout).unwrap();
+    assert_eq!(json["schema"], 1);
+    assert_eq!(json["id"], "settings");
+    assert!(json["backup"].as_str().unwrap().ends_with("before.toml"));
+    assert_eq!(
+        fs::read_to_string(json["backup"].as_str().unwrap()).unwrap(),
+        original
+    );
+    let saved = fs::read_to_string(&manifest).unwrap();
+    assert!(!saved.contains("id = 'settings'"), "{saved}");
+    assert!(saved.contains("id = 'shell'"), "{saved}");
+    assert_eq!(fs::read(&destination).unwrap(), b"deployed\n");
+    assert_eq!(fs::read(&template).unwrap(), b"theme=dark\n");
+
+    let gone = command("settings").arg("--dry-run").assert().code(2);
+    assert!(String::from_utf8_lossy(&gone.get_output().stderr).contains("no longer exists"));
+}
+
+#[test]
 fn generated_recovery_is_a_read_only_no_op_when_nothing_is_pending() {
     let sandbox = Sandbox::new();
     for flags in [["--json", "--dry-run"], ["--json", "--yes"]] {

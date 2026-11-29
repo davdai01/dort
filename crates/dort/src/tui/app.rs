@@ -444,6 +444,9 @@ impl App {
             Ok(Output::GeneratedDeployed(result)) => self.accept_generated_deployment(result),
             Ok(Output::GeneratedUpdated(outcome)) => self.accept_generated_update(outcome),
             Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome),
+            Ok(Output::GeneratedDeleted(removal, backup)) => {
+                self.accept_generated_delete(removal, backup)
+            }
             Ok(Output::History {
                 rows,
                 error,
@@ -2596,6 +2599,11 @@ impl App {
             Action::ConvertGenerated => {
                 return Some(Task::ReviewConversion(self.selected_mapping()?.id.clone()));
             }
+            Action::DeleteGenerated => {
+                return Some(Task::ReviewGeneratedDelete(
+                    self.selected_mapping()?.id.clone(),
+                ));
+            }
             Action::NewGenerated | Action::EditGenerated => {
                 let before = if action == Action::EditGenerated {
                     Some(self.selected_mapping()?.clone())
@@ -3519,6 +3527,7 @@ impl App {
             )
             | Action::NewGenerated
             | Action::EditGenerated
+            | Action::DeleteGenerated
             | Action::LocalInputs
             | Action::EnvironmentPlan
             | Action::EnvironmentCheck
@@ -3545,6 +3554,7 @@ impl App {
             Action::SaveProfileChoice => self.profile_action_reason(),
             Action::NewGenerated
             | Action::EditGenerated
+            | Action::DeleteGenerated
             | Action::PreviewGenerated
             | Action::LocalInputs
                 if self.tab != Tab::Files || self.files_page != FilesPage::Generated =>
@@ -3578,6 +3588,9 @@ impl App {
             }
             Action::PreviewGenerated if !self.template_selected() => {
                 Some("Select a generated file to preview.")
+            }
+            Action::DeleteGenerated if !self.template_selected() => {
+                Some("Select a generated file to delete.")
             }
             Action::Configure(super::configuration::Kind::EditFile)
                 if self.files_page != FilesPage::Managed || self.selected_mapping().is_none() =>

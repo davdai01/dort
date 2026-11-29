@@ -280,6 +280,8 @@ enum FilesCommand {
         #[arg(long = "profile")]
         profiles: Vec<String>,
     },
+    /// Review removing one generated mapping. The Home file, template file and record stay.
+    DeleteGenerated { id: String },
     /// Preview only. No writes, approvals, backups or history records.
     Plan {
         #[arg(long = "profile", global = true)]
@@ -1396,6 +1398,9 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
             FilesCommand::ConvertGenerated { id, profiles } => {
                 return convert_generated(cli, &host, id, profiles);
             }
+            FilesCommand::DeleteGenerated { id } => {
+                return delete_generated(cli, &host, id);
+            }
             FilesCommand::UpdateGenerated { id, profiles }
             | FilesCommand::ReplaceGenerated { id, profiles }
             | FilesCommand::RecreateGenerated { id, profiles } => {
@@ -1873,6 +1878,67 @@ fn convert_generated(
     }
     approve(cli)?;
     conversion_result(cli, conversion.approve().execute()?)
+}
+
+/// Remove one generated mapping from dort.toml. Every other file and record stays.
+fn delete_generated(cli: &Cli, host: &HostContext, id: &str) -> dort_core::Result<ExitCode> {
+    use crate::services::generated_delete;
+    use dort_core::manifest_edit::{Change, Preview};
+
+    if cli.confirm_remove.is_some() {
+        return Err(Error::Invalid(
+            "Generated file deletion does not use --confirm-remove.".into(),
+        ));
+    }
+    let local = LocalConfig::load(host)?;
+    let root = local.select_repository(cli.repo.as_deref())?;
+    let preview = Preview::prepare(host, &root, &Change::DeleteFile { id: id.into() })?;
+    let facts = preview.removal().cloned().ok_or_else(|| {
+        Error::Invalid(
+            "Dort could not prepare this deletion. No changes were made. Report it as a Dort bug."
+                .into(),
+        )
+    })?;
+    if cli.dry_run && cli.json {
+        print_ascii_json(
+            &serde_json::json!({
+                "schema": 1,
+                "read_only": true,
+                "id": facts.id,
+                "repository": root,
+                "destination": facts.destination,
+                "template": facts.template,
+                "review": preview.human(),
+            }),
+            "could not encode generated deletion review",
+        )?;
+    } else if !cli.json {
+        print_update_review(&preview.human())?;
+    }
+    if cli.dry_run {
+        return Ok(ExitCode::SUCCESS);
+    }
+    approve(cli)?;
+    let backup = preview.approve().execute(host)?.ok_or_else(|| {
+        Error::Invalid("The manifest already holds this deletion. Review it again.".into())
+    })?;
+    if cli.json {
+        print_ascii_json(
+            &serde_json::json!({
+                "schema": 1,
+                "id": facts.id,
+                "repository": root,
+                "manifest": root.join("dort.toml"),
+                "backup": backup,
+                "destination": facts.destination,
+                "template": facts.template,
+            }),
+            "could not encode generated deletion result",
+        )?;
+    } else {
+        println!("{}", generated_delete::outcome(&facts, &backup));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn conversion_result(cli: &Cli, outcome: ConvertOutcome) -> dort_core::Result<ExitCode> {
