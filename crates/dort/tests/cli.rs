@@ -1095,9 +1095,7 @@ inputs = { theme = "a\u001bb\n" }
 
     fs::write(&template, format!("{source}{{{{ host.nonexistent }}}}")).unwrap();
     let rejected = command("update-generated").arg("--yes").assert().code(2);
-    assert!(
-        String::from_utf8_lossy(&rejected.get_output().stderr).contains("Supply the missing input")
-    );
+    assert!(String::from_utf8_lossy(&rejected.get_output().stderr).contains("This template needs"));
     assert_eq!(fs::read(&destination).unwrap(), expected.as_bytes());
     fs::write(&template, format!("{source}updated")).unwrap();
     let original = fs::read_to_string(&manifest).unwrap();

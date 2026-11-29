@@ -153,7 +153,7 @@ fn errors_guide_missing_inputs_and_reject_expressions_without_echoing_text() {
     let f = Fixture::new();
     f.template("{{ absent }}");
     assert!(
-        f.error("Declare these names in inputs in dort.toml: absent")
+        f.error("manifest inputs that are not set: absent")
             .contains("dort.toml")
     );
     for (expression, expected) in [
@@ -309,7 +309,11 @@ fn inline_template_needs_no_source_and_uses_the_same_render_rules() {
 
     for (template, extra, error) in [
         ("{{ env.HOME }}", "", "Use substitutions, conditions"),
-        ("{{ missing }}", "", "Declare these names in inputs"),
+        (
+            "{{ missing }}",
+            "",
+            "manifest inputs that are not set: missing",
+        ),
         (
             "password=never-show",
             "",
@@ -714,10 +718,16 @@ fn bare_names_and_the_inputs_namespace_read_the_same_manifest_value() {
     assert_eq!(p.resolved_inputs.len(), 1);
 
     for (text, expected) in [
-        ("{{ host.os }}", "Declare manifest inputs in inputs"),
+        ("{{ host.os }}", "host values that are not enabled: os"),
         ("{{ local.theme }}", "local_inputs in dort.toml"),
-        ("{{ undeclared }}", "Declare these names in inputs"),
-        ("{{ inputs.absent }}", "Declare these names in inputs"),
+        (
+            "{{ undeclared }}",
+            "manifest inputs that are not set: undeclared",
+        ),
+        (
+            "{{ inputs.absent }}",
+            "manifest inputs that are not set: absent",
+        ),
         ("{{ inputs['theme'] }}", "Use substitutions, conditions"),
         (
             "{% include 'do-not-echo' %}",
