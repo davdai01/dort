@@ -100,6 +100,10 @@ impl Workspace {
     }
 }
 
+/// Whether this area can show a list and a reader side by side.
+pub fn splits(area: Rect) -> bool {
+    split(area).is_some()
+}
 fn split(area: Rect) -> Option<(Rect, Rect)> {
     if area.width < SPLIT_MIN_WIDTH || area.height < PANE_MIN_HEIGHT {
         return None;

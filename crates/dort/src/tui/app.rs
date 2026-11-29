@@ -122,6 +122,9 @@ impl App {
             .and_then(|o| o.registered)
             == Some(true)
     }
+    pub(in crate::tui) fn viewport(&self) -> (u16, u16) {
+        self.viewport
+    }
     pub(in crate::tui) fn template_repository(&self) -> Option<PathBuf> {
         self.registered_repository()
             .then(|| self.data.as_ref()?.repository.clone())
@@ -280,6 +283,11 @@ impl App {
             self.content.accept(report);
             return None;
         }
+        if let Ok(Output::TemplatePreview(path, source)) = result {
+            self.templates
+                .accept_preview(path, source.map(|source| *source));
+            return None;
+        }
         if let Ok(Output::GitPreview(report)) = result {
             self.sync_git_preview();
             self.git_view.accept_preview(report);
@@ -358,6 +366,7 @@ impl App {
                 Output::DiscoverContent(_)
                 | Output::DiscoveryTree(_)
                 | Output::GitPreview(_)
+                | Output::TemplatePreview(..)
                 | Output::RecoveryRequired(_),
             ) => unreachable!(),
             Ok(Output::LocalInputs(id, rows)) => {
@@ -924,6 +933,7 @@ impl App {
                     self.profiles.selected = index;
                 } else if self.tab == Tab::Files && self.files_page == FilesPage::Templates {
                     self.templates.select(index);
+                    self.inventory.details = false;
                 } else if self.tab == Tab::Files && super::tree::position(self, index).is_some() {
                     super::tree::select(self, index);
                     self.inventory.details = false;
@@ -1815,6 +1825,23 @@ impl App {
             {
                 return self.intent(Intent::Submit(Form::TemplateFile));
             }
+            if key.code == KeyCode::F(5) && key.modifiers.is_empty() && self.form_has_focus() {
+                self.shell
+                    .form_action(super::forms::Command::OpenTemplateEditor);
+                return None;
+            }
+            if key.code == KeyCode::Char('d') && key.modifiers.is_empty() {
+                let deletable = self
+                    .shell
+                    .template_file
+                    .as_ref()
+                    .and_then(|screen| screen.source())
+                    .filter(|source| source.row().editable)
+                    .map(|source| source.row().path.clone());
+                if let (Some(path), Some(root)) = (deletable, self.template_repository()) {
+                    return Some(Task::ReviewTemplateDelete(root, path));
+                }
+            }
             let focused = self.form_has_focus();
             if let Err(error) = self
                 .shell
@@ -1908,6 +1935,24 @@ impl App {
     fn workspace_key(&mut self, key: KeyEvent) -> Option<Task> {
         if self.tab == Tab::Files && self.files_page == FilesPage::Templates {
             let root = self.template_repository()?;
+            if self.inventory.details && !self.text_entry() {
+                // The reading pane owns movement. Enter and Delete still act on the row.
+                if key.code == KeyCode::Esc {
+                    self.inventory.details = false;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                let scroll = match key.code {
+                    KeyCode::Char('j') => KeyCode::Down,
+                    KeyCode::Char('k') => KeyCode::Up,
+                    other => other,
+                };
+                if super::components::reader::ScrollKeys::DETAILS
+                    .apply(&mut self.details_scroll, scroll)
+                {
+                    return None;
+                }
+            }
             match key.code {
                 KeyCode::Char('s') if key.modifiers.is_empty() => {
                     self.shell.template_file = Some(super::templates::Screen::Draft(
@@ -2966,7 +3011,7 @@ impl App {
         }
     }
     pub(super) fn finish_template_edit(&mut self, result: dort_core::Result<String>) {
-        if self.form_page() == Some("generated file") {
+        if matches!(self.form_page(), Some("generated file" | "template file")) {
             self.form_focus = self.form_page();
             self.shell.finish_template_edit(result);
         }

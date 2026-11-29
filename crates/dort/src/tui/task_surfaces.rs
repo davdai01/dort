@@ -114,7 +114,10 @@ impl Activity {
                 "Review missing-tool installations (no execution)"
             }
             Task::ToolsInstallMissing(_) => "Install reviewed missing tools serially · quit waits",
-            Task::DiscoverContent(_) | Task::DiscoveryTree(_) | Task::GitPreview(_) => {
+            Task::DiscoverContent(_)
+            | Task::DiscoveryTree(_)
+            | Task::GitPreview(_)
+            | Task::PreviewTemplate(..) => {
                 unreachable!("private passive reads have no activity surface")
             }
             Task::InspectLocalInputs(_) => "Read local inputs",

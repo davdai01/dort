@@ -78,7 +78,9 @@ fn ignore_folder_confirm_refresh_manage_and_unignore_are_complete_tui_workflows(
     f.finish(&mut app, task);
     assert!(matches!(app.shell.overlay, Some(Overlay::Ignored { .. })));
     assert!(super::tests::has_action(&app, "Unignore"));
-    let task = key(&mut app, KeyCode::Enter).unwrap();
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(app.shell.picker_details && app.preview.is_none());
+    let task = key(&mut app, KeyCode::Char('u')).unwrap();
     f.finish(&mut app, task);
     assert!(
         app.preview
@@ -221,19 +223,15 @@ fn visible_ignore_controls_mouse_and_keyboard_work_at_all_supported_sizes() {
         let screen = render(&app, w, h);
         let footer = screen.lines().last().unwrap();
         assert!(
-            footer.contains("Enter")
-                && footer.contains("Unignore")
-                && super::tests::has_action(&app, "Unignore"),
-            "contextual footer at {w}"
+            footer.contains("Enter") && super::tests::has_action(&app, "Unignore"),
+            "contextual footer at {w}: {footer}"
         );
         assert!(!footer.contains("Actions") && !footer.contains("Menu"));
         assert!(app.preview.is_none());
         key(&mut app, KeyCode::Esc);
-        let task = app
-            .key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE), w, h)
-            .unwrap();
+        let task = key(&mut app, KeyCode::Char('3')).unwrap();
         f.finish(&mut app, task);
-        let task = key(&mut app, KeyCode::Enter).unwrap();
+        let task = key(&mut app, KeyCode::Char('u')).unwrap();
         f.finish(&mut app, task);
         let task = approve(&mut app);
         let task = f.finish(&mut app, task).unwrap();
@@ -325,4 +323,58 @@ fn ignore_preview_cancel_dry_run_and_small_layout_cannot_write() {
     assert!(!f.host.config_dir.exists() && !f.host.state_dir.exists());
     let output = actions::perform(Task::IgnoredPaths, &f.host, None, |_| Ok(())).unwrap();
     assert!(matches!(output, Output::IgnoredPaths(paths) if paths.is_empty()));
+}
+
+#[test]
+fn ignored_paths_enter_reads_the_path_and_u_unignores_at_narrow_and_wide_sizes() {
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        let f = Fixture::new();
+        let mut app = f.app(false);
+        app.resize(w, h);
+        let task = action(&mut app, "Ignore selected");
+        f.finish(&mut app, task);
+        let task = approve(&mut app);
+        let refresh = f.finish(&mut app, task).unwrap();
+        f.finish(&mut app, refresh);
+        let task = app.activate(shell::Action::ManageIgnored).unwrap();
+        f.finish(&mut app, task);
+        let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), w, h);
+        let screen = render(&app, w, h);
+        let footer = screen.lines().last().unwrap();
+        assert!(footer.contains("Enter Details"), "{w}: {screen}");
+        assert!(super::tests::has_action(&app, "Unignore"), "{w}: {screen}");
+        if w >= 80 {
+            assert!(footer.contains("u Unignore"), "{w}: {screen}");
+        }
+        assert!(press(&mut app, KeyCode::Enter).is_none());
+        assert!(app.shell.picker_details);
+        let details = render(&app, w, h);
+        assert!(
+            details.contains("Ignored path details")
+                && details
+                    .lines()
+                    .any(|line| line.contains(".tool") && line.contains("Saved ignored path")),
+            "{w}: {details}"
+        );
+        assert!(
+            details.contains("Discovery hides this path")
+                && details.lines().last().unwrap().contains("u Unignore"),
+            "{w}: {details}"
+        );
+        assert!(!details.lines().last().unwrap().contains("Enter Details"));
+        assert!(press(&mut app, KeyCode::Esc).is_none());
+        assert!(!app.shell.picker_details);
+        assert!(press(&mut app, KeyCode::Enter).is_none());
+        let task = press(&mut app, KeyCode::Char('u')).unwrap();
+        f.finish(&mut app, task);
+        assert!(
+            app.preview
+                .as_ref()
+                .unwrap()
+                .text
+                .contains("Unignore discovery path"),
+            "{w}"
+        );
+        assert_eq!(Rules::load(&f.host).unwrap().paths().count(), 1);
+    }
 }

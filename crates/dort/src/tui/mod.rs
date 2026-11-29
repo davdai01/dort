@@ -204,13 +204,30 @@ fn terminal_session(
     drop(worker);
     result
 }
+/// The text an external editor may change: the focused template draft only.
+fn template_draft_text(app: &App) -> Option<String> {
+    match app.shell.overlay {
+        Some(shell::Overlay::Form(shell::Form::TemplateFile)) => app
+            .shell
+            .template_file
+            .as_ref()
+            .and_then(|screen| screen.draft())
+            .map(|draft| draft.text().to_owned()),
+        Some(shell::Overlay::Form(shell::Form::Generated)) => app
+            .shell
+            .generated
+            .as_ref()
+            .map(|draft| draft.template.text().to_owned()),
+        _ => None,
+    }
+}
 fn edit_template(terminal: &mut DefaultTerminal, paste_enabled: bool, app: &mut App) -> Result<()> {
     use ratatui::crossterm::{cursor, execute, terminal as tty};
-    let Some(draft) = app.shell.generated.as_ref() else {
+    let Some(text) = template_draft_text(app) else {
         return Ok(());
     };
     let prepare = || {
-        let mut edit = template_editor::Edit::prepare(draft.template.text())?;
+        let mut edit = template_editor::Edit::prepare(&text)?;
         let terminal = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -329,6 +346,7 @@ fn run_loop(
         if worker.is_none()
             && let Some(task) = discovery_tree::next(&app)
                 .or_else(|| discover_content::next(&mut app))
+                .or_else(|| templates::next(&mut app))
                 .or_else(|| app.next_git_preview())
         {
             launch(task, host, &mut app, worker)?;
@@ -461,7 +479,10 @@ fn launch(
 ) -> Result<()> {
     if matches!(
         task,
-        Task::DiscoverContent(_) | Task::DiscoveryTree(_) | Task::GitPreview(_)
+        Task::DiscoverContent(_)
+            | Task::DiscoveryTree(_)
+            | Task::GitPreview(_)
+            | Task::PreviewTemplate(..)
     ) {
         debug_assert!(worker.is_none());
         *worker = Some(

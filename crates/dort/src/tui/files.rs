@@ -330,9 +330,37 @@ pub(super) fn controls(app: &App) -> impl Iterator<Item = ui::ActionButton> {
     .collect::<Vec<_>>()
     .into_iter()
 }
+/// Actions an open generated details pane offers, with reading-order rank and
+/// the short label that keeps all of them inside the footer.
+fn details_action(target: &Target) -> Option<(usize, &'static str)> {
+    use super::shell::Action;
+    match target {
+        Target::Action(Action::PreviewGenerated) => Some((0, "Preview")),
+        Target::Action(Action::EditGenerated) => Some((1, "Edit")),
+        Target::Action(Action::LocalInputs) => Some((2, "Inputs")),
+        _ => None,
+    }
+}
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
-    for control in controls(app) {
-        app.hits.present(control);
+    let mut buttons: Vec<ui::ActionButton> = controls(app).collect();
+    if app.inventory.details && app.files_page == Page::Generated {
+        // The open details pane carries the template actions itself. New stays on
+        // the list, and every key keeps working.
+        buttons.retain(|button| {
+            !matches!(
+                button.target,
+                Target::Action(super::shell::Action::NewGenerated)
+            )
+        });
+        for button in &mut buttons {
+            if let Some((_, label)) = details_action(&button.target) {
+                button.label = label;
+            }
+        }
+        buttons.sort_by_key(|button| details_action(&button.target).map_or(3, |(rank, _)| rank));
+    }
+    for button in buttons {
+        app.hits.present(button);
     }
     let generated = app.files_page == Page::Generated;
     let sections = Layout::vertical([
@@ -407,15 +435,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 ratatui::crossterm::event::KeyModifiers::NONE,
             )),
         );
-    } else if app.template_selected() {
+    } else if app.template_selected() && !app.inventory.details {
+        // Enter previews from the list. The open details pane leads with the same actions.
         app.presented(
             Action::PreviewGenerated.label(),
             "Enter",
             Target::Action(Action::PreviewGenerated),
         );
-        if !app.inventory.details {
-            app.presented("Details", "F3", Target::Action(Action::Inspect));
-        }
+        app.presented("Details", "F3", Target::Action(Action::Inspect));
     } else if !nodes.is_empty() && !app.inventory.details && !app.content.focused {
         app.presented(
             "Details",

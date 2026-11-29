@@ -42,6 +42,11 @@ impl Fixture {
         fixture
     }
 
+    /// Passive reads never mark the app busy; the loop completes them directly.
+    fn passive(&mut self, task: Task) {
+        let output = perform(task, &self.host, Some(self.repo.clone()), |_| Ok(())).unwrap();
+        assert!(self.app.complete_task(Ok(output)).is_none());
+    }
     fn run(&mut self, task: Task) {
         self.app.start(matches!(&task, Task::Execute(_)));
         let follow =
@@ -260,4 +265,209 @@ fn template_files_delete_reviews_moves_the_file_and_leaves_read_only_rows_alone(
         "{screen}"
     );
     assert!(f.repo.join("templates/used.jinja").exists());
+}
+
+#[test]
+fn template_file_draft_edits_through_the_external_editor_and_keeps_the_repository_file() {
+    use crate::tui::template_editor::Edit;
+    for (w, h) in [(48, 14), (80, 24)] {
+        let mut f = Fixture::new("schema=1\n");
+        f.run_key(KeyCode::Char('5'));
+        f.press(KeyCode::Char('s'));
+        f.app.paste_generated("new.jinja", w, h);
+        // The path field owns the keys, so the editor control waits for the template field.
+        let screen = render(&f.app, w, h);
+        assert!(!screen.contains("Editor"), "{w}: {screen}");
+        f.press(KeyCode::Tab);
+        let label = if w < 80 {
+            "F5 Editor"
+        } else {
+            "F5 Open in editor"
+        };
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains(label), "{w}: {screen}");
+        assert!(f.app.key(key(KeyCode::F(5)), w, h).is_none());
+        assert!(std::mem::take(&mut f.app.shell.open_template_editor));
+        f.app
+            .finish_template_edit(Edit::with_config(None, None, "").and_then(Edit::run));
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("Set VISUAL or EDITOR"), "{w}: {screen}");
+        assert!(f.app.form_has_focus() && f.app.preview.is_none());
+        let result = Edit::with_config(
+            Some("/bin/sh -c 'printf \"edited = 1\\n\" > \"$1\"' editor".into()),
+            None,
+            "",
+        )
+        .and_then(Edit::run);
+        f.app.finish_template_edit(result);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("edited = 1"), "{w}: {screen}");
+        assert!(f.app.form_has_focus() && f.app.preview.is_none());
+        assert!(!f.repo.join("templates").exists());
+        assert_eq!(
+            fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+            "schema=1\n"
+        );
+        // The same control works by click, and the reviewed draft keeps the text.
+        assert!(click_label(&mut f.app, w, h, label).is_none());
+        assert!(std::mem::take(&mut f.app.shell.open_template_editor));
+        f.press(KeyCode::Esc);
+        f.run_key(KeyCode::Enter);
+        let screen = render(&f.app, w, h);
+        assert!(
+            screen.contains("Create template file: templates/new.jinja"),
+            "{w}: {screen}"
+        );
+        let review = f.app.preview.as_ref().expect("review opened").text.clone();
+        assert!(review.contains("|edited = 1\\n|"), "{w}: {review}");
+        f.press(KeyCode::Esc);
+        assert!(!f.repo.join("templates").exists());
+    }
+}
+
+#[test]
+fn template_source_pane_offers_edit_and_delete_at_narrow_and_wide_widths() {
+    let manifest = "schema=1\n[[files]]\nid='legacy'\nmode='template'\nsource='legacy.txt'\ntarget='~/.legacy'\n";
+    let mut f = Fixture::new(manifest);
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    fs::write(f.repo.join("templates/unused.jinja"), "unused-marker\n").unwrap();
+    fs::write(f.repo.join("legacy.txt"), "legacy-marker\n").unwrap();
+    f.run_key(KeyCode::Char('5'));
+    // Read only rows keep view only.
+    f.run_key(KeyCode::Enter);
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        f.app.resize(w, h);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("Template source"), "{w}: {screen}");
+        assert!(
+            !crate::tui::tests::has_action(&f.app, "Delete template file"),
+            "{w}: read only rows cannot delete"
+        );
+    }
+    f.press(KeyCode::Esc);
+    f.press(KeyCode::Down);
+    f.run_key(KeyCode::Enter);
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        f.app.resize(w, h);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("|unused-marker\\n|"), "{w}: {screen}");
+        assert!(
+            crate::tui::tests::has_action(&f.app, "Edit template file")
+                && crate::tui::tests::has_action(&f.app, "Delete template file"),
+            "{w}: source pane offers both actions"
+        );
+        if w >= 80 {
+            assert!(
+                screen.contains("Enter Edit template file")
+                    && screen.contains("d Delete template file"),
+                "{w}: {screen}"
+            );
+        }
+        // The keys the footer shows still work from the source pane.
+        f.press(KeyCode::Enter);
+        assert!(f.screen().contains("templates/unused.jinja"), "{w}");
+        f.press(KeyCode::Esc);
+        f.press(KeyCode::Esc);
+        f.run_key(KeyCode::Enter);
+        let task = f.key(KeyCode::Char('d')).expect("delete review");
+        f.run(task);
+        let screen = render(&f.app, w, h);
+        assert!(
+            screen.contains("Delete template file: templates/unused.jinja"),
+            "{w}: {screen}"
+        );
+        f.press(KeyCode::Esc);
+        assert!(f.repo.join("templates/unused.jinja").exists());
+    }
+}
+
+#[test]
+fn template_files_split_previews_the_selected_source_without_opening_it() {
+    let manifest = "schema=1\n[[files]]\nid='used'\nmode='template'\nsource='templates/used.jinja'\ntarget='~/.used'\n";
+    let mut f = Fixture::new(manifest);
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    fs::write(f.repo.join("templates/used.jinja"), "used-marker\n").unwrap();
+    fs::write(f.repo.join("templates/unused.jinja"), "unused-marker\n").unwrap();
+    f.run_key(KeyCode::Char('5'));
+    // Narrow terminals keep Enter-then-view.
+    f.app.resize(48, 14);
+    assert!(crate::tui::templates::next(&mut f.app).is_none());
+    let screen = render(&f.app, 48, 14);
+    assert!(
+        !screen.contains("unused-marker") && screen.contains("unused.j"),
+        "{screen}"
+    );
+    // Wide terminals read the selected template into the pane beside the list.
+    f.app.resize(120, 30);
+    let task = crate::tui::templates::next(&mut f.app).expect("split preview read");
+    f.passive(task);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("Template source") && screen.contains("|unused-marker\\n|"),
+        "{screen}"
+    );
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("templates/unused.jinja")
+                && line.contains("0 mappings")
+                && line.contains("0644")),
+        "{screen}"
+    );
+    assert!(screen.contains("used.j"), "{screen}");
+    // A different row loads its own text.
+    assert!(f.app.key(key(KeyCode::Down), 120, 30).is_none());
+    let task = crate::tui::templates::next(&mut f.app).expect("preview follows the selection");
+    f.passive(task);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("|used-marker\\n|") && !screen.contains("|unused-marker\\n|"),
+        "{screen}"
+    );
+    // Tab focuses the reading pane, which scrolls and hands focus back on Esc.
+    assert!(f.app.key(key(KeyCode::Tab), 120, 30).is_none());
+    assert!(f.app.inventory.details);
+    assert!(f.app.key(key(KeyCode::Down), 120, 30).is_none());
+    let scrolled = f.app.details_scroll;
+    assert!(scrolled > 0, "the reading pane scrolls");
+    assert_eq!(f.app.templates.selected_index(), 1);
+    assert!(f.app.key(key(KeyCode::Esc), 120, 30).is_none());
+    assert!(!f.app.inventory.details && f.app.details_scroll == 0);
+    // The reading pane is a real control: clicking it focuses.
+    render(&f.app, 120, 30);
+    let (column, row) = crate::tui::tests::target_position(&f.app, 120, 30, |target| {
+        matches!(
+            target,
+            crate::tui::input::Target::Workspace(
+                crate::tui::workspace::Scope::Files(crate::tui::inventory::Page::Templates),
+                crate::tui::workspace::Region::Details
+            )
+        )
+    });
+    assert!(
+        f.app
+            .mouse(
+                ratatui::crossterm::event::MouseEvent {
+                    kind: ratatui::crossterm::event::MouseEventKind::Down(
+                        ratatui::crossterm::event::MouseButton::Left
+                    ),
+                    column,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                },
+                120,
+                30
+            )
+            .is_none()
+    );
+    assert!(f.app.inventory.details);
+    // Enter still opens the full source view.
+    f.run_key(KeyCode::Enter);
+    let screen = render(&f.app, 120, 30);
+    assert!(
+        screen.contains("Template source") && screen.contains("|used-marker\\n|"),
+        "{screen}"
+    );
+    f.press(KeyCode::Esc);
+    assert!(render(&f.app, 120, 30).contains("used.j"));
 }

@@ -101,10 +101,10 @@ impl App {
             _ => (),
         }
         if self.tab == Tab::Files && (self.inventory.details || self.content.focused) {
-            return Some(if self.content.focused {
-                "Files / Selected content"
-            } else {
-                "Files / File details"
+            return Some(match self.files_page {
+                super::inventory::Page::Templates => "Files / Template source",
+                _ if self.content.focused => "Files / Selected content",
+                _ => "Files / File details",
             });
         }
         if self.tab == Tab::Recovery && self.history_region == super::workspace::Region::Details {

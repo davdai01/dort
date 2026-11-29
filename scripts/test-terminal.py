@@ -694,8 +694,7 @@ def run():
             session.wait(b'Filter files')
             session.navigate('Files', 'Ignored paths [3]')
             session.wait(b'Ignored paths [Active]')
-            assert b'Enter' in session.screen.text().splitlines()[-1]
-            session.send(b'\r')
+            session.send(b'u')
             session.wait(b'Unignore discovery path')
             session.ready_review()
             session.send(b'y')

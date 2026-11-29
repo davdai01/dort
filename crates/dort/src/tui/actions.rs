@@ -832,6 +832,7 @@ pub enum Task {
     ListDraftSources(PathBuf),
     ReadDraftSource(PathBuf, PathBuf),
     ShowTemplate(PathBuf, PathBuf),
+    PreviewTemplate(PathBuf, PathBuf),
     ReviewTemplate(PathBuf, Box<template_files::Change>, String),
     ReviewTemplateDelete(PathBuf, PathBuf),
     PreviewGenerated(String),
@@ -911,6 +912,10 @@ pub enum Output {
     DraftSources(Vec<template_files::Row>),
     DraftSource(PathBuf, Box<template_files::Source>),
     TemplateSource(Box<template_files::Source>),
+    TemplatePreview(
+        PathBuf,
+        std::result::Result<Box<template_files::Source>, String>,
+    ),
     TemplateWritten(
         template_files::Outcome,
         std::result::Result<Vec<template_files::Row>, String>,
@@ -1144,6 +1149,12 @@ pub fn perform_scoped_with_install_progress(
             .map(|source| Output::DraftSource(path, Box::new(source))),
         Task::ShowTemplate(root, path) => template_files::show(host, &root, &path)
             .map(|source| Output::TemplateSource(Box::new(source))),
+        Task::PreviewTemplate(root, path) => {
+            let read = template_files::show(host, &root, &path)
+                .map(Box::new)
+                .map_err(|error| error.to_string());
+            Ok(Output::TemplatePreview(path, read))
+        }
         Task::ReviewTemplate(root, change, text) => {
             template_files::Preview::prepare(host, &root, *change, text)
                 .map(|p| Output::Preview(Pending::TemplateFile(Box::new(p), root)))

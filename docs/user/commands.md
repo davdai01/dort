@@ -26,7 +26,7 @@ Run `dort` or `dort tui`.
 - `Esc`: back.
 - `q` / `Ctrl-C`: quit. Active work finishes first.
 
-Wide review lists show details for the selected row on the right. Use `Enter` for a full view, or `F3` in Ignored paths.
+Wide lists show details for the selected row on the right. Press `Enter` to read the details, `Tab` to move focus, and `Esc` to go back. `F3` also opens details in Ignored paths, Repositories and Profiles.
 In Files, Recovery, Git and Tools lists, `Ctrl-F` and `Ctrl-B` work like `PgDn` and `PgUp`. They move selection. Use `/` where a filter is offered.
 Named actions start checks, installs or reviews. Numbers switch collection tabs; in fields and filters they are text.
 
@@ -38,6 +38,7 @@ After a failure, `R` retries a read or asks for a fresh preview. It never replay
 Press `f` to open **1 Managed**. Use `2` for **Discover**, `3` for **Ignored paths**, `4` for **Generated**, and `5` for **Templates**. `g` opens Git.
 - **Managed:** `u` Unmanage keeps the local file; `U` Unmanage marked does the same for marked files. `m` Manual adopt opens an adoption draft. `a` Apply reviews all active files; `A` Apply marked reviews marked files only.
 - **Discover:** `a` Adopt opens a draft for the selected file; `A` Adopt marked opens a batch draft. `i` Ignore reviews excluding the selected path from discovery.
+- **Ignored paths:** `Enter` opens the details for the selected path. `u` Unignore reviews removing it. The path stays where it is.
 - In **Managed**, use **Add mapping** for a file already in the repository. Select a mapping and use **Edit file mapping** to change its declaration. Review and save before applying. Adoption also lets you choose active profiles.
 - In **Managed** and **Discover**, `Space` marks or unmarks. Hidden marks still count. In file lists, `Home` and `End` select the first and last rows.
 - **Delete link** and **Delete marked** are separate actions. Review the paths and confirm the exact mapping IDs before deleting links.
@@ -57,7 +58,7 @@ Choose **Review generated file** after entering inputs. Check the resolved value
 
 Select the saved file and open **Local inputs** (`l`). Select a name and press `Enter` to set its value. Blank sets an empty string. **Clear** (`F6`) makes a set value unset. Review the change, scroll to the end, then press `y` to save it only on this machine. Keep secrets out of local inputs. Preview again to see the new output before deployment.
 
-Select a saved template in **Generated**. Press `Enter` or `v` for **Preview generated file**. Scroll with the arrows or page keys. `End` jumps to the end of the output. `Esc` returns to the selected template. Press `e` for **Edit generated file**. Open **Files / Templates** to edit a repository template file.
+Select a saved template in **Generated**. Press `Enter` or `v` for **Preview generated file**. Scroll with the arrows or page keys. `End` jumps to the end of the output. `Esc` returns to the selected template. Press `e` for **Edit generated file**. Open **Files / Templates** to edit a repository template file. `F3` opens the details pane, which offers **Preview**, **Edit** and **Inputs** for the selected template.
 
 The preview shows the resolved inputs and their sources, the proposed output, and the file's status. **Update available** means the template output or permissions changed while the deployed file stayed the same. A local edit, permission change or deletion takes precedence. The preview leaves your local file alone.
 
@@ -71,13 +72,15 @@ For local edits or changed permissions, **Review replacement** (`R`) compares th
 
 #### Repository template files
 
-Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Press `Enter` to view the selected source without rendering it. **Read only** files can be viewed but not edited here.
+Press `5` in **Files** to open **Templates**. The list shows repository paths, mapping counts, and whether you can edit each path. Wide terminals read the selected source on the right; `Tab` moves focus, the arrow keys scroll, and `Esc` returns to the list. Press `Enter` to view the selected source full screen without rendering it. Narrow terminals show the source after `Enter`. **Read only** files can be viewed but not edited here.
 
 Press `s` for **New template file**, or press `Enter` in an editable source view. For a new file, enter a repository-relative path such as `templates/editor.jinja`. When `templates/` is missing, the review creates it first with mode `0755`. A subfolder you name must already exist. Dort edits only `.jinja` files under `templates/`.
 
-Press `d` on an editable row for **Delete template file**. Dort deletes the file only when no mapping uses it, and names every mapping that does. The review shows the text and the private path that keeps the file. The file moves there instead of being unlinked.
+Press `d` on an editable row for **Delete template file**. Dort deletes the file only when no mapping uses it, and names every mapping that does. The review shows the text and the private path that keeps the file. The file moves there instead of being unlinked. The source view offers **Edit template file** on `Enter` and **Delete template file** on `d` for editable files.
 
 Use `Tab` to move between fields. In **Template**, `Enter` adds a line. Press `Esc` to leave the field, then `Enter` to review. Read the escaped source and scroll to the end before pressing `y`. Saving leaves mappings and Home files unchanged. An edit shows the private paths where Dort kept the reviewed and replaced copies. Keep secrets out of template files.
+
+Choose **Open in editor** (`F5`) in the template field to edit the draft in `VISUAL` or `EDITOR`. The editor gets a temporary copy, and only the draft changes. Save and exit the editor to return to the field.
 
 ## Tools
 

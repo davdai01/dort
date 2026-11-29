@@ -381,17 +381,33 @@ impl Shell {
         };
     }
     pub fn finish_template_edit(&mut self, result: dort_core::Result<String>) {
-        let Some(draft) = self.generated.as_mut() else {
-            return;
-        };
-        draft.focus_template();
-        self.form_feedback = match result {
-            Ok(text) => {
-                draft.template.replace(text);
-                None
+        match self.overlay {
+            Some(Overlay::Form(Form::TemplateFile)) => {
+                let Some(draft) = self.template_file.as_mut().and_then(|s| s.draft_mut()) else {
+                    return;
+                };
+                self.form_feedback = match result {
+                    Ok(text) => {
+                        draft.replace(text);
+                        None
+                    }
+                    Err(error) => Some((Form::TemplateFile, error.to_string())),
+                };
             }
-            Err(error) => Some((Form::Generated, error.to_string())),
-        };
+            _ => {
+                let Some(draft) = self.generated.as_mut() else {
+                    return;
+                };
+                draft.focus_template();
+                self.form_feedback = match result {
+                    Ok(text) => {
+                        draft.template.replace(text);
+                        None
+                    }
+                    Err(error) => Some((Form::Generated, error.to_string())),
+                };
+            }
+        }
     }
     pub fn draft(&self, form: Form) -> &str {
         match form {
@@ -424,11 +440,18 @@ impl Shell {
                 None
             }
             Command::OpenTemplateEditor => {
-                self.open_template_editor = form == Form::Generated
-                    && self
+                self.open_template_editor = match form {
+                    Form::Generated => self
                         .generated
                         .as_ref()
-                        .is_some_and(|draft| !draft.entering_inputs() && !draft.content_is_file());
+                        .is_some_and(|draft| !draft.entering_inputs() && !draft.content_is_file()),
+                    Form::TemplateFile => self
+                        .template_file
+                        .as_ref()
+                        .and_then(|screen| screen.draft())
+                        .is_some_and(|draft| draft.editing_content()),
+                    _ => false,
+                };
                 None
             }
             Command::ToggleGeneratedInput if form == Form::Generated => {
@@ -474,6 +497,16 @@ impl Shell {
             }
         }
     }
+    /// Ignored picker keeps Unignore on its own key while details stay open.
+    fn unignore_key(&self, code: KeyCode) -> Option<Intent> {
+        let Some(Overlay::Ignored { paths, selected }) = &self.overlay else {
+            return None;
+        };
+        (code == KeyCode::Char('u'))
+            .then(|| paths.get(*selected))
+            .flatten()
+            .map(|path| Intent::Unignore(path.clone()))
+    }
     pub fn key(&mut self, key: KeyEvent, known_count: usize, focused: bool) -> Option<Intent> {
         if !self.form_details
             && matches!(self.overlay, Some(Overlay::Form(_)))
@@ -496,6 +529,8 @@ impl Shell {
             if self.picker_details {
                 if key.code == KeyCode::Esc {
                     self.picker_details = false;
+                } else if let Some(intent) = self.unignore_key(key.code) {
+                    return Some(intent);
                 } else {
                     ScrollKeys::DETAILS.apply(&mut self.scroll, key.code);
                 }
@@ -554,6 +589,11 @@ impl Shell {
                 KeyCode::Home => *selected = 0,
                 KeyCode::End => *selected = paths.len().saturating_sub(1),
                 KeyCode::Enter => {
+                    if paths.get(*selected).is_some() {
+                        self.picker_details = true;
+                    }
+                }
+                KeyCode::Char('u') => {
                     if let Some(path) = paths.get(*selected) {
                         return Some(Intent::Unignore(path.clone()));
                     }
