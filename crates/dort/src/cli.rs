@@ -1572,7 +1572,7 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                     report.selected_tools, report.selected_files
                 );
                 for capability in &report.unsupported_capabilities {
-                    println!("Not implemented: {capability}");
+                    println!("Not covered here: {capability}");
                 }
                 println!(
                     "Read-only structural check; live files and installed tools were not inspected."

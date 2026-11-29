@@ -1580,7 +1580,7 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
         report
             .unsupported_capabilities
             .iter()
-            .any(|s| s.contains("Template"))
+            .any(|s| s.contains("generated file") && s.contains("Files → Generated"))
     );
     assert!(
         report
@@ -1593,7 +1593,9 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
     app.complete(Ok(output));
     let screen = super::tests::render(&app, 160, 40);
     assert!(screen.contains("Declarations are valid"));
-    assert!(screen.contains("Template") && screen.contains("Secret"));
+    assert!(screen.contains("generated file"), "{screen}");
+    assert!(screen.contains("Generated"), "{screen}");
+    assert!(screen.contains("Secret"), "{screen}");
     assert!(!fixture.root.join("templates").exists() && !fixture.root.join("secrets").exists());
     assert!(!fixture.host.config_dir.exists() && !fixture.host.state_dir.exists());
 }
