@@ -97,12 +97,13 @@ overrides = { linux = "templates/linux" }
     assert_eq!(fs::read(&source).unwrap(), template.as_bytes());
     assert_eq!(fs::read_dir(&f.home.host.home).unwrap().count(), 0);
     let plan = planner::plan(planner::observe(&f.home.host, &f.repo, &[], Request::Apply).unwrap());
-    assert!(plan.has_blockers());
+    let row = &plan.files[0];
+    assert!(!plan.has_blockers(), "templates are not link blockers");
+    assert!(row.blockers.is_empty());
     assert!(
-        plan.files[0]
-            .blockers
-            .iter()
-            .any(|b| b.contains("Template deployment is unsupported"))
+        row.note
+            .is_some_and(|note| note.contains("Files → Generated")),
+        "{row:?}"
     );
 }
 
