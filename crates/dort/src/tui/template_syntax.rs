@@ -128,7 +128,7 @@ pub(super) fn display(grapheme: &str) -> Cow<'_, str> {
     }
 }
 
-/// One line at a time, in order. Runs cover the line and merge by class.
+/// One line at a time, in order. Each run is one token class.
 struct Runs<'a> {
     line: &'a str,
     pos: usize,
@@ -245,21 +245,36 @@ impl Iterator for Runs<'_> {
 }
 
 impl Tag {
+    /// Find the closer outside a quoted string. A comment has no strings.
     fn open(line: &str, at: usize, class: Token, closer: [u8; 2]) -> Self {
         let bytes = line.as_bytes();
-        let find = (at + 2..line.len().saturating_sub(1))
-            .find(|&index| bytes[index] == closer[0] && bytes[index + 1] == closer[1]);
-        match find {
-            Some(index) => Self {
-                class,
-                body_end: index,
-                closer_end: index + 2,
-            },
-            None => Self {
-                class,
-                body_end: line.len(),
-                closer_end: line.len(),
-            },
+        let mut index = at + 2;
+        let strings = class != Token::Comment;
+        let mut quote = 0;
+        while index + 1 < bytes.len() {
+            if quote == 0 {
+                if bytes[index] == closer[0] && bytes[index + 1] == closer[1] {
+                    return Self {
+                        class,
+                        body_end: index,
+                        closer_end: index + 2,
+                    };
+                }
+                match bytes[index] {
+                    byte @ (b'"' | b'\'') if strings => quote = byte,
+                    _ => (),
+                }
+            } else if bytes[index] == b'\\' {
+                index += 1;
+            } else if bytes[index] == quote {
+                quote = 0;
+            }
+            index += 1;
+        }
+        Self {
+            class,
+            body_end: line.len(),
+            closer_end: line.len(),
         }
     }
 }
@@ -363,6 +378,15 @@ mod tests {
         assert_eq!(text_of(&line(comment)), comment);
         assert_eq!(style_of(comment, "if"), Token::Comment.style());
         assert_eq!(style_of(comment, "'y'"), Token::Comment.style());
+
+        // A closer inside a string does not end the tag. A comment keeps its apostrophe.
+        let closed_in_string = "{% set x = \"%}\" %} tail";
+        assert_eq!(text_of(&line(closed_in_string)), closed_in_string);
+        assert_eq!(style_of(closed_in_string, "%}\""), Token::String.style());
+        assert_eq!(style_of(closed_in_string, "tail"), Token::Text.style());
+        let apostrophe = "{# don't touch #}";
+        assert_eq!(text_of(&line(apostrophe)), apostrophe);
+        assert_eq!(style_of(apostrophe, "don't"), Token::Comment.style());
     }
 
     #[test]
