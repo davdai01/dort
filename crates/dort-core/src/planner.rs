@@ -130,12 +130,6 @@ fn observe_inner(
             .map(|p| repository.join(p));
         let target_path = host.target_path(&mapping.target, Some(repository))?;
         let mut blockers = vec![];
-        if mapping.mode != FileMode::Link {
-            blockers.push(format!(
-                "{:?} deployment is unsupported; never treated as link",
-                mapping.mode
-            ));
-        }
         if !environment && !mapping.requires.is_empty() {
             blockers.push(format!(
                 "Requires {}. Choose Review environment in Files, or run dort environment plan.",
@@ -294,6 +288,9 @@ pub struct FilePlan {
     pub outcome: Outcome,
     pub effects: Vec<Effect>,
     pub blockers: Vec<String>,
+    /// Where the user handles this mapping when it is not link work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
     pub destructive: bool,
     pub requires_removal_acknowledgement: bool,
 }
@@ -354,16 +351,29 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
     let mut files = vec![];
     let manifest = snapshot.manifest.path.clone();
     for file in &snapshot.files {
+        let generated = file.mapping.mode != FileMode::Link;
         let mut result = FilePlan {
             id: file.mapping.id.clone(),
-            outcome: Outcome::Change,
+            outcome: if generated {
+                Outcome::NoOp
+            } else {
+                Outcome::Change
+            },
             effects: vec![],
-            blockers: file.blockers.clone(),
+            blockers: if generated {
+                Vec::new()
+            } else {
+                file.blockers.clone()
+            },
+            note: generated.then_some(
+                "Deploy from Files → Generated. Apply and environment runs do not touch this mapping.",
+            ),
             destructive: false,
             requires_removal_acknowledgement: false,
         };
-        if file.mapping.mode != FileMode::Link {
-            result.blockers.push("only link mode is supported".into());
+        if generated {
+            files.push(result);
+            continue;
         }
         if !environment && !file.mapping.requires.is_empty() {
             result
@@ -555,6 +565,9 @@ impl Plan {
                         .filter(|e| e.fingerprint.is_some())
                         .map_or("absent/unknown".into(), permissions)
                 );
+            }
+            if let Some(note) = file.note {
+                let _ = writeln!(text, "  {note}");
             }
             for blocker in &file.blockers {
                 let _ = writeln!(text, "  BLOCKED: {blocker}");

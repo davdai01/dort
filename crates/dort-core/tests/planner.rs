@@ -285,7 +285,7 @@ fn unmanage_keep_materializes_and_remove_requires_distinct_acknowledgement() {
 }
 
 #[test]
-fn unsupported_modes_and_unverified_requirements_block_before_content_reads() {
+fn generated_modes_stay_out_of_the_link_plan_and_requirements_block_before_content_reads() {
     let home = TestHome::new();
     let repo = home.repository("repo");
     fs::write(repo.join("source"), "SENTINEL").unwrap();
@@ -298,8 +298,15 @@ fn unsupported_modes_and_unverified_requirements_block_before_content_reads() {
         )
         .unwrap();
         let snapshot = planner::observe(&home.host, &repo, &[], Request::Apply).unwrap();
-        assert!(snapshot.files[0].source.as_ref().unwrap().sha256.is_none());
-        assert!(planner::plan(snapshot).has_blockers());
+        let plan = planner::plan(snapshot);
+        assert!(!plan.has_blockers(), "{mode} is not link work");
+        assert!(matches!(plan.files[0].outcome, planner::Outcome::NoOp));
+        assert!(
+            plan.files[0]
+                .note
+                .is_some_and(|note| note.contains("Files → Generated")),
+            "{mode}"
+        );
     }
     fs::write(repo.join("dort.toml"), "schema=1\n[[tools]]\nid='git'\nbinary='git'\n[tools.install]\nprovider='brew'\npackage='git'\n[[files]]\nid='file'\nsource='source'\ntarget='~/.file'\nmode='link'\nrequires=['git']\n").unwrap();
     let snapshot = planner::observe(&home.host, &repo, &[], Request::Apply).unwrap();

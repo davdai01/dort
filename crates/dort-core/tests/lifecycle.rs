@@ -727,14 +727,23 @@ fn profile_and_platform_sources_are_resolved_before_execution_and_retained() {
 
 #[test]
 fn unsupported_sensitive_and_unsafe_inputs_never_reach_approval() {
-    for condition in ["template", "sensitive", "hardlink", "foreign-link"] {
+    // Templates are supported elsewhere, so they are not link work at all.
+    {
+        let f = Fixture::new(None);
+        fs::write(
+            f.repo.join("dort.toml"),
+            ORIGINAL.replace("mode = \"link\"", "mode = \"template\""),
+        )
+        .unwrap();
+        let plan =
+            planner::plan(planner::observe(&f.home.host, &f.repo, &[], Request::Apply).unwrap());
+        assert!(!plan.has_blockers());
+        assert!(plan.files[0].effects.is_empty());
+        assert!(plan.files[0].note.is_some());
+    }
+    for condition in ["sensitive", "hardlink", "foreign-link"] {
         let f = Fixture::new(None);
         match condition {
-            "template" => fs::write(
-                f.repo.join("dort.toml"),
-                ORIGINAL.replace("mode = \"link\"", "mode = \"template\""),
-            )
-            .unwrap(),
             "sensitive" => {
                 fs::write(f.repo.join("files/b"), "password=not-a-real-password\n").unwrap()
             }
