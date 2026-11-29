@@ -227,13 +227,15 @@ Dort manages local dotfiles and tools from the terminal or command line.
 
 ## What's new
 
-- Create and edit templates in **Files → Generated**, or open a draft in your editor.
-- Write Jinja templates with conditions, loops, and filters. Use manifest inputs, explicit host values, and private machine-local values.
-- Review the exact output before deployment. Dort distinguishes template updates from local changes and keeps the previous file when you approve a replacement.
+- Create and edit generated files in **Files / Generated**, or start from a template file in **Files / Templates**.
+- One Jinja template language, with manifest inputs, private machine-local values, and six host values read from this computer: os, arch, user, hostname, home and config_home.
+- Preview the exact output, deploy a missing file, and review updates. Dort tells a template change apart from a local edit, keeps the displaced file, and refuses to overwrite anything it did not write.
+- Convert an existing managed link into a generated file, or delete a generated entry while keeping the Home and template files.
+- Escape leaves a field and Enter continues. Leaving a changed draft asks before discarding it.
 
-## Upgrade from v0.1.0
+## Upgrade notes
 
-Update platform keys and tool declarations before applying changes. APT and mise declarations are no longer supported. See the [migration guide](https://github.com/katesongsy/dort/blob/{tag}/docs/user/manifest.md#upgrade-from-v010).
+Generated templates now always use Jinja. A template that previously relied on literal text containing Jinja delimiters can render differently; check its preview before deploying. The old `syntax` and `host_inputs` keys are accepted and ignored. Secrets, Git writes and sync remain outside the app.
 
 ## Installation
 Choose the archive matching your CPU and OS. Linux binaries require Ubuntu 24.04+ (glibc 2.39+); macOS binaries require macOS 15+. Verify its SHA-256 against `SHA256SUMS`, extract into an empty directory and run `./dort --version`. Checksums detect corruption, not an independent publisher signature. Each archive includes the MIT license, third-party dependency and Rust standard-library notices, and build provenance.

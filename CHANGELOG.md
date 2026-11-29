@@ -3,41 +3,105 @@
 Generated with git-cliff from committed Git history. Do not edit entries by hand.
 Uncommitted changes are not included. Untagged history appears under Unreleased.
 
-## Unreleased
+## v0.4.0 — 2026-11-29
 
 ### Documentation
 
-- **files:** show the draft focus and discard flow ([2495ee7](https://github.com/katesongsy/dort/commit/2495ee73f3428186676bfb36126507987e60e9aa))
+- **user:** name the template highlighting ([5365df2](https://github.com/katesongsy/dort/commit/5365df292e5295efb3a60a16341d6c61e0d29e7f))
 
-- **files:** explain the single Jinja template syntax ([dd6f79b](https://github.com/katesongsy/dort/commit/dd6f79b3a36afcad8218282b1ff5155cec6af392))
+- **user:** describe deleting a generated mapping ([21b8063](https://github.com/katesongsy/dort/commit/21b8063865208770eca213863f185e977b9bb144))
+
+- **files:** name the content choice that creates a template file ([0d1996a](https://github.com/katesongsy/dort/commit/0d1996ae8e01f3981c889dd5fd3aa2d8e682354e))
+
+- **files:** name the manual folder race step in the proof ([e29ba27](https://github.com/katesongsy/dort/commit/e29ba27e26c0eb9cff767b0f9e6f18fff6e0e991))
+
+- **files:** show the templates folder effect and template file delete ([e5c6c5e](https://github.com/katesongsy/dort/commit/e5c6c5e2915c01d8fbe63850e5153cf634b819a6))
+
+- **tui:** explain the template file choice ([a3b28fe](https://github.com/katesongsy/dort/commit/a3b28fe8758a9c3cec24edfb0828eb5a82e08e7d))
+
+- **files:** show the draft focus and discard flow ([35db269](https://github.com/katesongsy/dort/commit/35db26997be0933da1add2dc0e8c9c11035c5192))
+
+- **files:** explain the single Jinja template syntax ([a748ddd](https://github.com/katesongsy/dort/commit/a748dddc36c96ddb52193695d297d682bcd530c5))
 
 - **release:** include Homebrew and Cargo by default ([97c9d0b](https://github.com/katesongsy/dort/commit/97c9d0bf79ab5bb566c9bad44c0cc66477bd756c))
 
 ### Features
 
-- **files:** manage named local template inputs ([6ea4b9c](https://github.com/katesongsy/dort/commit/6ea4b9c16f1fff1bbbe96cd09aea00389cead2c0))
+- **tui:** read every host value from Files / Generated ([7609e9d](https://github.com/katesongsy/dort/commit/7609e9dc2d659b9b44d76d45a84831d1307590ee))
 
-- **core:** support machine-local template inputs ([dac58cf](https://github.com/katesongsy/dort/commit/dac58cf0d15bfed77ff302bb702dafa023cded35))
+- **core:** list every host value with its text or its reason ([92c0e18](https://github.com/katesongsy/dort/commit/92c0e18f7cac0d43c60366fe52e72c422b63cd0f))
 
-- **files:** opt in to Jinja and explicit host inputs ([6b157e2](https://github.com/katesongsy/dort/commit/6b157e2286aff6f6411b30b0700922a9af34b3a4))
+- **tui:** drop the host value toggles from the generated draft ([116297e](https://github.com/katesongsy/dort/commit/116297e242a1babc414fd6e4c301731399fc430c))
 
-- **core:** resolve explicit generated template inputs ([02ebd32](https://github.com/katesongsy/dort/commit/02ebd32c0ee2d8fa74cab02d3e175a835c30acfb))
+- **core:** always resolve every host value ([27933e7](https://github.com/katesongsy/dort/commit/27933e7033cb6ad3c2c3ec1746c097bf57b45ec3))
 
-- **core:** add bounded template rendering ([343c91d](https://github.com/katesongsy/dort/commit/343c91d0bd50b8cc340e1ee191a144a2e9a97858))
+- **tui:** explain template value sources and style the content choice ([b8ad502](https://github.com/katesongsy/dort/commit/b8ad50240c1e7e70b162793bc549e5ce6c8c9774))
 
-- **files:** review and resolve tracked generated file drift ([2e3b794](https://github.com/katesongsy/dort/commit/2e3b7945300363331d3c95b23459de179327b364))
+- **tui:** highlight Jinja tags in template text views ([4e71bd3](https://github.com/katesongsy/dort/commit/4e71bd3a44568bfd51b753e2fe1f1ff69f085214))
 
-- **files:** review tracked generated updates and recover explicitly ([baf026e](https://github.com/katesongsy/dort/commit/baf026e767a0e236adb87439421e86298ccb599f))
+- **templates:** preview the selected source beside the list on wide terminals ([b6c5eaa](https://github.com/katesongsy/dort/commit/b6c5eaa0279e6d33491d8245ef57cd28f51f3c4f))
 
-- **core:** guard reviewed generated file updates ([9ee4bb1](https://github.com/katesongsy/dort/commit/9ee4bb1ab3c8d84ffe2585948677d86b4eb2e187))
+- **details:** offer template actions in the details and source panes ([4403f43](https://github.com/katesongsy/dort/commit/4403f430289cd7cf5fb7525c96cbb2339f576465))
 
-- **tui:** give generated files a dedicated page ([92b7d09](https://github.com/katesongsy/dort/commit/92b7d09e6675dbce55a3fd837c267756c8a9bf38))
+- **templates:** edit a template file draft in VISUAL or EDITOR with F5 ([77bf98e](https://github.com/katesongsy/dort/commit/77bf98ed11401decd997187cd8689e2da4474f76))
 
-- **files:** record generated deployments and show drift ([73e31f7](https://github.com/katesongsy/dort/commit/73e31f759702b4a0d8b4f179fa77a3eea59d338f))
+- **ignored:** open path details on Enter and unignore with u ([666327c](https://github.com/katesongsy/dort/commit/666327c2bfdfcc744ded02be7e2c49d553aa74db))
 
-- **files:** review generated deployment in TUI and CLI ([3593aec](https://github.com/katesongsy/dort/commit/3593aecbeba57e8da5f90a7013d96ae92ea95808))
+- **tui:** delete a generated file mapping from the Generated page ([db88ac6](https://github.com/katesongsy/dort/commit/db88ac6f1dd366a58c70b7321ab12760115ab352))
 
-- **files:** guard first generated deployment ([d4e0348](https://github.com/katesongsy/dort/commit/d4e03481098fc2f4325ad0912d94ac680527790c))
+- **cli:** review and remove one generated mapping ([5a2b8c0](https://github.com/katesongsy/dort/commit/5a2b8c096a5b6dd111d23eb3315a7f00adc7c3c3))
+
+- **core:** review removing one generated file mapping ([79fd672](https://github.com/katesongsy/dort/commit/79fd672f6a7ee3308bdd6c710c9a01ff8db1566b))
+
+- **tui:** open an explicit Template content list ([1dd2fb1](https://github.com/katesongsy/dort/commit/1dd2fb167d89c488b6991b52a50615d539cf60a3))
+
+- **files:** review and finish a link conversion from the TUI and CLI ([d4e693a](https://github.com/katesongsy/dort/commit/d4e693aa9c90b6111e54ae9c49523a92e7226485))
+
+- **generated:** convert one link mapping into a generated file ([4845fe5](https://github.com/katesongsy/dort/commit/4845fe51187c67bc03c4d54e628359de55826e43))
+
+- **tui:** create a template file and its mapping in one draft ([71569de](https://github.com/katesongsy/dort/commit/71569de515e356dc6cb193072fbff6db95ccf444))
+
+- **core:** create a template file and its mapping in one request ([26ab8d3](https://github.com/katesongsy/dort/commit/26ab8d3a1379ddbb3c9b2028baadc7dd32b2e3e2))
+
+- **files:** create templates/ and delete unreferenced template files ([c04f834](https://github.com/katesongsy/dort/commit/c04f834f6f903a65392d93f1709fc8958e101531))
+
+- **tui:** pick a repository template file in the generated draft ([d9592a1](https://github.com/katesongsy/dort/commit/d9592a1c2b6725648bdc58d36158f50dde9aa53b))
+
+- **tui:** draft a generated file from a repository template file ([e98b9c8](https://github.com/katesongsy/dort/commit/e98b9c8180bf847442fde66290bce6395849d0c0))
+
+- **core:** review template file mappings and recheck the source at approval ([7adb82b](https://github.com/katesongsy/dort/commit/7adb82bd75d6c2a4ea344addd14be223eef6dd36))
+
+- **tui:** browse and edit repository template files ([17fe5b5](https://github.com/katesongsy/dort/commit/17fe5b5c5c4bcac58e52b7cfe14a0123f37c6e25))
+
+- **files:** add reviewed template file commands ([ba2608b](https://github.com/katesongsy/dort/commit/ba2608ba5d3d93da8dca32139f05100969414b8b))
+
+- **services:** format template reviews and outcomes ([d8b34df](https://github.com/katesongsy/dort/commit/d8b34dfe707cb5b5b24349acd887e38e608c3a0f))
+
+- **core:** review and publish template file changes ([907326c](https://github.com/katesongsy/dort/commit/907326cabf4b94a40e4bbb0338e984a8ddd79a64))
+
+- **files:** manage named local template inputs ([9445f71](https://github.com/katesongsy/dort/commit/9445f717d26cd4c0a7fd89604dc5794d2dce3aab))
+
+- **core:** support machine-local template inputs ([18e01bf](https://github.com/katesongsy/dort/commit/18e01bf966615ea7530065dd157135a145684a82))
+
+- **files:** opt in to Jinja and explicit host inputs ([45e07af](https://github.com/katesongsy/dort/commit/45e07afa5487933678bfbe2830c53421fb63f2e5))
+
+- **core:** resolve explicit generated template inputs ([028bcdd](https://github.com/katesongsy/dort/commit/028bcdd2a6508348d7c9b870a0e8e993b3e4f547))
+
+- **core:** add bounded template rendering ([fbdf1c2](https://github.com/katesongsy/dort/commit/fbdf1c2a697c90f24a49559e4eb62a3dafb26b4d))
+
+- **files:** review and resolve tracked generated file drift ([f6a6cba](https://github.com/katesongsy/dort/commit/f6a6cba1b087b45f3b7ff628712124567fb77603))
+
+- **files:** review tracked generated updates and recover explicitly ([1abdc2e](https://github.com/katesongsy/dort/commit/1abdc2eed8f7cdfb511ae90feb0a234f4d0e4749))
+
+- **core:** guard reviewed generated file updates ([54fe378](https://github.com/katesongsy/dort/commit/54fe37800788a3cf904bd73e37f812fe41b345fe))
+
+- **tui:** give generated files a dedicated page ([cede2f2](https://github.com/katesongsy/dort/commit/cede2f237055753aa280d031fedfc78c162e4815))
+
+- **files:** record generated deployments and show drift ([b5e27e0](https://github.com/katesongsy/dort/commit/b5e27e01a5ad21e345b3727d003c40181ac9feb9))
+
+- **files:** review generated deployment in TUI and CLI ([eafdb2e](https://github.com/katesongsy/dort/commit/eafdb2e746ed811ca240c23eac566cb968b2b8db))
+
+- **files:** guard first generated deployment ([5647527](https://github.com/katesongsy/dort/commit/56475277d0964bdcbaa98530eb4132018adca41d))
 
 - **files:** edit generated templates as multiline text ([c62a445](https://github.com/katesongsy/dort/commit/c62a445aa6308c4f8a5aaa6e9b3717327f513a23))
 
@@ -47,19 +111,45 @@ Uncommitted changes are not included. Untagged history appears under Unreleased.
 
 ### Fixes
 
-- **tui:** preserve generated drafts until discard ([a513bb2](https://github.com/katesongsy/dort/commit/a513bb22595b10da197346ae8346b65d308036e5))
+- use plain ASCII for the Generated page path in messages ([53c6b01](https://github.com/katesongsy/dort/commit/53c6b01bf7e2c92e5ef1a30fdc082c9fc2e0481e))
 
-- **tui:** use shared local input list controls ([a2aa43f](https://github.com/katesongsy/dort/commit/a2aa43f939e1900695e5587d84261c549af4abdd))
+- **checks:** say where generated files deploy ([742bcc0](https://github.com/katesongsy/dort/commit/742bcc05e90a3d1611328daba3b4727233f9026d))
 
-- **app:** initialize template settings on file mappings ([35e09b8](https://github.com/katesongsy/dort/commit/35e09b810b23e3e0181189feec4c6ee26f5cb680))
+- **core:** keep generated mappings out of link plan work ([eac9702](https://github.com/katesongsy/dort/commit/eac970205b4461289bcda943425f7e0893618875))
 
-- **core:** block unrelated writes during generated recovery ([8cee003](https://github.com/katesongsy/dort/commit/8cee0038081675a210e699de992d54283e517a3c))
+- **core:** stop reporting generated files as unsupported link work ([12b246b](https://github.com/katesongsy/dort/commit/12b246b25941951a16e6f482a4aa8f8fb5c001ec))
 
-- **core:** bind generated recovery to reviewed pending update ([b64d437](https://github.com/katesongsy/dort/commit/b64d437d4936bef5098f0910e628b9aa58502cf9))
+- **tui:** name the missing template value and drop the jargon ([d3e8ab4](https://github.com/katesongsy/dort/commit/d3e8ab471ece52e1667f48512f0ee42dde9ab1a0))
 
-- **tui:** guide generated files to deployment review ([53ad057](https://github.com/katesongsy/dort/commit/53ad057d4b36639eb25963af12183e3567c40b53))
+- **tui:** compare highlighting styles without raw colors ([0809750](https://github.com/katesongsy/dort/commit/080975020691a49463e2393ab386dae1395957c8))
 
-- **files:** enforce destination trust before publishing ([0671013](https://github.com/katesongsy/dort/commit/067101376be178d54c620ae4638a4285ababa411))
+- **tui:** keep highlighting inside the design roles ([4aa7a4d](https://github.com/katesongsy/dort/commit/4aa7a4dfaa46477a08fb3f9e5e4621c76edd9d81))
+
+- **tui:** end a Jinja tag only outside a quoted string ([86aca62](https://github.com/katesongsy/dort/commit/86aca62a7c91218f258b420cd41d10cf53036a60))
+
+- **tui:** name the template source page ([72f5003](https://github.com/katesongsy/dort/commit/72f5003048cde910366d1781900b30f672042bd8))
+
+- **tui:** sanitize the generated deletion review text ([5704d4b](https://github.com/katesongsy/dort/commit/5704d4b9813609915f8ab1a266caa3a8e2f48bff))
+
+- **tui:** style generated reviews and refresh after conversion ([45cb801](https://github.com/katesongsy/dort/commit/45cb801eb521566b11cb633e7472b59570c0ecdd))
+
+- **tui:** show the discard key in the draft prompt ([4238446](https://github.com/katesongsy/dort/commit/42384467881d32738b72823a89b7d8e195baff6b))
+
+- **tui:** keep the compact Files rail to two rows ([e9ec622](https://github.com/katesongsy/dort/commit/e9ec622ff91bd1a2131f30bec78dee04f57ba25b))
+
+- **tui:** preserve generated drafts until discard ([c24f5a5](https://github.com/katesongsy/dort/commit/c24f5a5272e8907419b49cf32643aeb331a23c3c))
+
+- **tui:** use shared local input list controls ([b4873b8](https://github.com/katesongsy/dort/commit/b4873b807f6879545a01fc845ca0ee3f148a4bdb))
+
+- **app:** initialize template settings on file mappings ([39c0e94](https://github.com/katesongsy/dort/commit/39c0e947644a88ec53a9d095f20dea432dc9cc8e))
+
+- **core:** block unrelated writes during generated recovery ([21890be](https://github.com/katesongsy/dort/commit/21890beff14deb2fc425282c018b2f65eb99f654))
+
+- **core:** bind generated recovery to reviewed pending update ([992eb80](https://github.com/katesongsy/dort/commit/992eb808093695b4537b66cfc56241e73d30f521))
+
+- **tui:** guide generated files to deployment review ([a284a5a](https://github.com/katesongsy/dort/commit/a284a5a67b83e4cf67ee9c1184b878c0f18ecbe1))
+
+- **files:** enforce destination trust before publishing ([c949b92](https://github.com/katesongsy/dort/commit/c949b9263df957bc5f70603a6f27c370d715214a))
 
 - **tui:** redraw after closing the external editor ([b6627b6](https://github.com/katesongsy/dort/commit/b6627b600beda55d6edfee1a21afc57fb6416f2e))
 
@@ -73,21 +163,89 @@ Uncommitted changes are not included. Untagged history appears under Unreleased.
 
 ### Maintenance
 
-- **core:** make Jinja the only template language ([724ca61](https://github.com/katesongsy/dort/commit/724ca61c0c782b39659fb2d0c1127b438c8af173))
+- Merge pull request #36 from katesongsy/fix/ascii-generated-path ([c261665](https://github.com/katesongsy/dort/commit/c261665114842646734e0ada9c5be35583e4bfbd))
+
+- Merge pull request #35 from katesongsy/feat/host-values-view ([0feaf01](https://github.com/katesongsy/dort/commit/0feaf01b10af4dc08bf031cfbca1fecdcd387953))
+
+- Merge pull request #34 from katesongsy/fix/check-generated-note ([41ffc2a](https://github.com/katesongsy/dort/commit/41ffc2ab86b48b0702bc25cf51c6479d21d39c2c))
+
+- Merge pull request #33 from katesongsy/feat/host-values-always ([dc07f81](https://github.com/katesongsy/dort/commit/dc07f819c14cc7950a26e85fc382f2769a5bb1e2))
+
+- Merge pull request #32 from katesongsy/fix/plan-generated-note ([ae5098d](https://github.com/katesongsy/dort/commit/ae5098dc010aedeb6bf15a351c1dc398434d67d7))
+
+- Merge pull request #31 from katesongsy/fix/missing-input-message ([63595c0](https://github.com/katesongsy/dort/commit/63595c0989288fe2f19247af6249271088ac6849))
+
+- Merge pull request #30 from katesongsy/feat/jinja-highlight ([723401c](https://github.com/katesongsy/dort/commit/723401ceda222c40b05461af468e3f324181f890))
+
+- Merge pull request #29 from katesongsy/feat/page-polish ([f88fd18](https://github.com/katesongsy/dort/commit/f88fd188d804222ea7bc974dd60d9a24bcb27004))
+
+- Merge pull request #28 from katesongsy/feat/delete-mapping ([b2e2e37](https://github.com/katesongsy/dort/commit/b2e2e372e85afa23a392ff83f3d9724a46917638))
+
+- Merge pull request #27 from katesongsy/feat/content-choices ([11083fa](https://github.com/katesongsy/dort/commit/11083fac38266d023b9c95ba83d33f4f4a3eecd3))
+
+- Merge pull request #26 from katesongsy/feat/convert-link ([48a326a](https://github.com/katesongsy/dort/commit/48a326aeec0815d4bdff4d7700309b6b016f98b3))
+
+- Merge pull request #25 from katesongsy/feat/template-folder-delete ([d87bd05](https://github.com/katesongsy/dort/commit/d87bd05052d934715ca9d712cbe60c50708f72d2))
+
+- Merge pull request #24 from katesongsy/feat/compose-generated ([b8a7bf3](https://github.com/katesongsy/dort/commit/b8a7bf381d18811303311cb3d5e861cbb17dacfd))
+
+- **core:** make Jinja the only template language ([8f5d688](https://github.com/katesongsy/dort/commit/8f5d6881d2ac1854b492783b849680d82d654956))
+
+- Merge pull request #15 from katesongsy/feat/generated-configuration-update ([da5ec5a](https://github.com/katesongsy/dort/commit/da5ec5ab4bb142c0efeafbc78f77ffc0333adf79))
+
+- Merge pull request #14 from katesongsy/feat/generated-configuration-page ([88456e3](https://github.com/katesongsy/dort/commit/88456e3c4f0b548378e6caa9e422e5f1766bb221))
+
+- Merge pull request #13 from katesongsy/feat/generated-configuration-drift ([767e38e](https://github.com/katesongsy/dort/commit/767e38ed1ad5d4543fde3f79c521a1adc76c6133))
+
+- Merge pull request #12 from katesongsy/feat/generated-configuration-deploy ([b2ddaa2](https://github.com/katesongsy/dort/commit/b2ddaa21341857b0b7aab0d7e9782fe4c7bc3643))
+
+- Merge pull request #11 from katesongsy/feat/generated-configuration-setup ([4d50886](https://github.com/katesongsy/dort/commit/4d508866f0fe1886304f6ac5da7e393e92e544a8))
+
+- Merge pull request #10 from katesongsy/feat/generated-configuration-preview ([3894655](https://github.com/katesongsy/dort/commit/38946551c33ebd66b14d6b322badd8eded9b9ef8))
+
+### Refactoring
+
+- **core:** name the unreadable host value list for what it holds ([01a233d](https://github.com/katesongsy/dort/commit/01a233d37f87329bd0928169e098c7d9d5fa4ba0))
+
+- **core:** name the folder durability flag for what it means ([1795527](https://github.com/katesongsy/dort/commit/1795527cb9ce20415feb523cce3bdaca837a117e))
 
 ### Tests
 
-- **files:** document live machine-local inputs proof ([0d4df15](https://github.com/katesongsy/dort/commit/0d4df15958f9d69d0b359ec60f3b000b1a7439ef))
+- **core:** match the clarified missing-value wording ([7147928](https://github.com/katesongsy/dort/commit/7147928b4db8244f85b70200abb53965f79d489f))
 
-- **files:** document live Jinja and host input proof ([f72dc19](https://github.com/katesongsy/dort/commit/f72dc195d6407884125980b6a9d9dd6c729fd621))
+- **tui:** unignore with u in the terminal gate ([00df553](https://github.com/katesongsy/dort/commit/00df5533bb8ad0c913afffefd965d3ff82ce610f))
 
-- **files:** document local replacement and recreation proofs ([5afca31](https://github.com/katesongsy/dort/commit/5afca31a18f578bc0b50b4e78ecc09ecc1e5bdb9))
+- **details:** use contains for the list action check ([dfc0ba2](https://github.com/katesongsy/dort/commit/dfc0ba2de2c1a302f19d989baecbb66fa1b4172d))
 
-- **files:** document live generated update proof ([fb0a3ff](https://github.com/katesongsy/dort/commit/fb0a3ff3cb05074a1dfaae1ad0220b491742410f))
+- **files:** document the live link conversion proof ([d3aa5e7](https://github.com/katesongsy/dort/commit/d3aa5e715cd48653729ede453dd9ba7085ca353d))
 
-- **tui:** drive the Generated page in live proofs ([94d42dd](https://github.com/katesongsy/dort/commit/94d42dd5bcd07d12cb4cbbe9a6fbe6cec29876ee))
+- **files:** prove link conversion, cancel, refusal, recovery and narrow layout ([c6c5cf1](https://github.com/katesongsy/dort/commit/c6c5cf1272188c6e8c2ae484c305069e41414990))
 
-- **files:** document live generated drift proof ([a6d32e6](https://github.com/katesongsy/dort/commit/a6d32e6ff7e0bdf474022b780db7172bb3d02881))
+- **generated:** prove a conversion keeps every other mapping ([ed9bfb8](https://github.com/katesongsy/dort/commit/ed9bfb8ce35061d8ea8499210b20665137410da7))
+
+- **generated:** keep the temp folder alive and stabilise the reviewed source ([b7f15c2](https://github.com/katesongsy/dort/commit/b7f15c22e86b0a8ea56e106ee2f53cb2af85063a))
+
+- **files:** document the combined template creation proof ([f31443c](https://github.com/katesongsy/dort/commit/f31443c6d424a69fd83110a140fa964a87960b8f))
+
+- **tui:** cover the new template file draft ([67f648c](https://github.com/katesongsy/dort/commit/67f648cdd409244d29effeffdc3da0d5cc5f5b3a))
+
+- **files:** document live template source picker proof ([05be026](https://github.com/katesongsy/dort/commit/05be026d29ce1ae2166670cc932fca33b2a29a3b))
+
+- **files:** document live repository template proofs ([d982f34](https://github.com/katesongsy/dort/commit/d982f343c5715d5e2a6777b2a416d60331c06a69))
+
+- **tui:** show the edit action in the proof viewport ([1c147e7](https://github.com/katesongsy/dort/commit/1c147e7f6815f5cf60f74ddf17fbb2c97f01e11e))
+
+- **files:** document live machine-local inputs proof ([ed73a56](https://github.com/katesongsy/dort/commit/ed73a56b6d033b89a4e1100aa1f9ea6df1753e52))
+
+- **files:** document live Jinja and host input proof ([d9cde50](https://github.com/katesongsy/dort/commit/d9cde50e11b5bc078f6027778c6df1dea9414775))
+
+- **files:** document local replacement and recreation proofs ([431ce60](https://github.com/katesongsy/dort/commit/431ce60ca4d163bb2352c8c366053348a44ddb30))
+
+- **files:** document live generated update proof ([5cb2b3d](https://github.com/katesongsy/dort/commit/5cb2b3d92564664c09f25523da948a82e85ffa4e))
+
+- **tui:** drive the Generated page in live proofs ([19072d8](https://github.com/katesongsy/dort/commit/19072d8776705a64037f1c60481ea21c2289f164))
+
+- **files:** document live generated drift proof ([52cb85d](https://github.com/katesongsy/dort/commit/52cb85dd4e7b4edb9f2a7f4a477bd82202e91011))
 
 - **files:** document live generated setup proof ([5ae5d11](https://github.com/katesongsy/dort/commit/5ae5d11acf88fdfa2c3f9a2818bf553491ad0dab))
 
