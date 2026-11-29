@@ -392,7 +392,7 @@ impl Pending {
             Self::GeneratedUpdate(p) => generated_update::review(&p.review())?,
             Self::GeneratedRecovery(location) => generated_update::recovery_review(location),
             Self::Conversion(p) => crate::services::generated_convert::review(&p.review())?,
-            Self::GeneratedDelete(p) => p.human(),
+            Self::GeneratedDelete(p) => crate::services::presentation::safe(&p.human()),
             Self::ConversionRecovery(location) => {
                 crate::services::generated_convert::recovery_review(location)
             }
