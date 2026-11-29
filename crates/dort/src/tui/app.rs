@@ -462,6 +462,7 @@ impl App {
                 generated_recovery,
             }) => self.accept_history(rows, error, generated_recovery),
             Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report),
+            Ok(Output::HostValues(values)) => self.accept_host_values(values),
             Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),
             Ok(Output::ToolClosePreview(preview)) => self.accept_tool_close_preview(preview),
             Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result),
@@ -1814,6 +1815,18 @@ impl App {
             }
             return None;
         }
+        if let Some(Overlay::HostValues(page)) = &self.shell.overlay {
+            if key.code == KeyCode::Esc {
+                self.shell.back();
+            } else {
+                page.scroll.key(
+                    &self.hits,
+                    super::components::reader::ReviewStage::HostValues,
+                    key.code,
+                );
+            }
+            return None;
+        }
         if matches!(self.shell.overlay, Some(Overlay::Form(Form::TemplateFile))) {
             if key.code == KeyCode::Esc {
                 self.leave_template_form();
@@ -2641,6 +2654,7 @@ impl App {
             Action::PreviewGenerated => {
                 return Some(Task::PreviewGenerated(self.selected_mapping()?.id.clone()));
             }
+            Action::HostValues => return Some(Task::HostValues),
             Action::ConvertGenerated => {
                 return Some(Task::ReviewConversion(self.selected_mapping()?.id.clone()));
             }
@@ -3602,6 +3616,7 @@ impl App {
             | Action::DeleteGenerated
             | Action::PreviewGenerated
             | Action::LocalInputs
+            | Action::HostValues
                 if self.tab != Tab::Files || self.files_page != FilesPage::Generated =>
             {
                 Some("Open Files / Generated.")

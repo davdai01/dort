@@ -114,6 +114,7 @@ pub enum Overlay {
     About,
     DraftAbout(Form),
     Generated(Box<super::generated::Report>),
+    HostValues(Box<super::host_values::Page>),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -141,6 +142,7 @@ pub enum Action {
     AdoptSelected,
     BatchAdopt,
     PreviewGenerated,
+    HostValues,
     LocalInputs,
     NewGenerated,
     EditGenerated,
@@ -215,6 +217,7 @@ impl Action {
             Self::AdoptSelected => "Adopt selected eligible file (editable draft)",
             Self::BatchAdopt => "Adopt marked files (combined editable batch)",
             Self::PreviewGenerated => "Preview generated file",
+            Self::HostValues => "Host values",
             Self::ConvertGenerated => "Convert to generated file",
             Self::LocalInputs => "Local inputs",
             Self::NewGenerated => "New generated file",
@@ -600,7 +603,9 @@ impl Shell {
                 }
                 _ => (),
             },
-            Overlay::Generated(_) | Overlay::DraftAbout(_) => unreachable!(),
+            Overlay::Generated(_) | Overlay::DraftAbout(_) | Overlay::HostValues(_) => {
+                unreachable!()
+            }
             Overlay::About => {
                 if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?')) {
                     self.overlay = None;

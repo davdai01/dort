@@ -142,6 +142,7 @@ impl Activity {
             Task::Refresh => "Refresh data",
             Task::History => "Inspect Recovery",
             Task::Diagnostics => "Read Diagnostics",
+            Task::HostValues => "Read host values",
             Task::Discover => "Discover files",
             Task::Check { .. } => "Check manifest",
             Task::Profile(..) => "Review profile choice",

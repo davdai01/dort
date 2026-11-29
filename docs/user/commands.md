@@ -62,6 +62,8 @@ Select a saved template in **Generated**. Press `Enter` or `v` for **Preview gen
 
 The preview shows the resolved inputs and their sources, the proposed output, and the file's status. **Update available** means the template output or permissions changed while the deployed file stayed the same. A local edit, permission change or deletion takes precedence. The preview leaves your local file alone.
 
+Press `h` in **Generated** for **Host values**. The page lists `host.os`, `host.arch`, `host.user`, `host.hostname`, `host.home` and `host.config_home` with the text this computer supplies. Values are read when you open the page, and nothing needs enabling. A value this computer cannot read shows the reason instead. `Esc` returns to **Generated**.
+
 For a new file, choose **Review deployment** (`R`). Read the destination, permissions and escaped output. Scroll to the end, then press `y` when **Deploy generated file** appears. `Esc` cancels the review.
 
 When the preview says **Update available**, choose **Review update** (`R`). Read the permission change and the exact lines marked `OLD` and `NEW`. Scroll to the end, then press `y` when **Update generated file** appears.

@@ -846,6 +846,7 @@ pub enum Task {
     DiscoverContent(super::discover_content::Read),
     History,
     Diagnostics,
+    HostValues,
     Git(super::git::Read),
     GitPreview(super::git::PreviewRead),
     ToolsSettingsDetect {
@@ -935,6 +936,7 @@ pub enum Output {
         generated_recovery: GeneratedRecovery,
     },
     Diagnostics(Diagnostics),
+    HostValues(Vec<dort_core::generated::HostValue>),
     Git(super::git::Metadata),
     GitPreview(super::git::PreviewReport),
     ToolsSettingsDetected(crate::services::inspection_defaults::SettingsEditor),
@@ -1239,6 +1241,7 @@ pub fn perform_scoped_with_install_progress(
                 })
                 .map_err(|e| diagnostic(&e)),
         })),
+        Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
         Task::Git(read) => read.perform().map(Output::Git),
         Task::GitPreview(read) => Ok(Output::GitPreview(read.perform())),
         Task::Refresh => load_scoped(host, repository.as_deref(), requested).map(Output::Data),
