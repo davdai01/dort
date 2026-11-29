@@ -823,7 +823,6 @@ impl Intent {
         mapping.template = None;
         mapping.overrides = Default::default();
         mapping.inputs = Default::default();
-        mapping.host_inputs = None;
         mapping.local_inputs = None;
         mapping.permissions = Some(permissions);
         let preview = manifest_edit::Preview::prepare_converted(host, &self.repository, &mapping)?;

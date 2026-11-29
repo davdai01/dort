@@ -604,7 +604,7 @@ fn update_rejects_changed_host_input_with_the_same_output() {
     fs::write(
         &manifest,
         format!(
-            "{}syntax = 'jinja'\nhost_inputs = ['arch']\n",
+            "{}syntax = 'jinja'\n",
             fs::read_to_string(&manifest).unwrap()
         ),
     )
@@ -628,7 +628,7 @@ fn recovery_keeps_the_approved_render_after_context_and_source_change() {
     fs::write(
         &manifest,
         format!(
-            "{}syntax = 'jinja'\nhost_inputs = ['arch']\nlocal_inputs = ['editor']\n",
+            "{}syntax = 'jinja'\nlocal_inputs = ['editor']\n",
             fs::read_to_string(&manifest).unwrap()
         ),
     )

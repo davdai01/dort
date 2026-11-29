@@ -96,7 +96,7 @@ fn only_declared_names_resolve_in_the_exact_registered_repository_and_mapping() 
     );
     let path = f.repo.join("dort.toml");
     let text = format!(
-        "{}inputs = {{ editor = 'common' }}\nhost_inputs = ['os']\n{}",
+        "{}inputs = {{ editor = 'common' }}\n{}",
         fs::read_to_string(&path).unwrap(),
         file("other", TEMPLATE, "'editor'")
     );
@@ -382,7 +382,7 @@ fn combined_host_manifest_and_local_context_is_bounded() {
     let f = Fixture::new(TEMPLATE, "'editor'");
     let path = f.repo.join("dort.toml");
     let mut text = fs::read_to_string(&path).unwrap();
-    text.push_str("host_inputs = ['os']\n[files.inputs]\n");
+    text.push_str("[files.inputs]\n");
     let max = "x".repeat(VALUE_LIMIT);
     for i in 0..15 {
         text.push_str(&format!("i{i} = '{max}'\n"));

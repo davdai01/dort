@@ -301,7 +301,7 @@ impl ContextBudget {
     }
 }
 
-/// Root names and the `inputs` namespace hold the same values. `host` and `local` stay opt-in.
+/// Root names and the `inputs` namespace hold the same values. `local` stays opt-in.
 fn jinja_context(context: &Context) -> Value {
     let mut root = BTreeMap::new();
     let mut inputs = BTreeMap::new();

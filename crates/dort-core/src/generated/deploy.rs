@@ -529,7 +529,6 @@ mode = "template"
 template = "unchanged"
 target = "~/.editor"
 syntax = "jinja"
-host_inputs = ["arch"]
 "#,
         )
         .unwrap();

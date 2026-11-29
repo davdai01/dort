@@ -6,7 +6,7 @@ mod inputs;
 pub mod local_inputs;
 mod record;
 mod update;
-pub use crate::model::{HostInput, HostInputs};
+pub use crate::model::HostInput;
 use crate::{
     Error, Manifest, Result,
     context::HostContext,
@@ -182,7 +182,7 @@ impl Preview {
         let (manifest, _) = observation::read_manifest(&repository.join("dort.toml")).map_err(
             |error| match error {
                 Error::Parse(_) => Error::Invalid(
-                    "Invalid dort.toml. Use literal strings for generated inputs. Check syntax, host_inputs and local_inputs.".into(),
+                    "Invalid dort.toml. Use literal strings for generated inputs. Check inputs and local_inputs.".into(),
                 ),
                 other => other,
             },
@@ -264,7 +264,7 @@ impl Preview {
         let rendered = match template.render(&context) {
             Ok(rendered) => rendered,
             Err(error) if error.issue == Issue::MissingInput => {
-                let setup = missing_jinja_inputs(file, &template, &resolved_inputs, error)?;
+                let setup = missing_jinja_inputs(file, host, &template, &resolved_inputs, error)?;
                 return Ok((Err(setup), source));
             }
             Err(error) => return Err(renderer_error(error)),
@@ -441,10 +441,6 @@ pub(crate) fn input_issues(file: &ManagedFile) -> impl Iterator<Item = String> {
         for (present, message) in [
             (!file.inputs.is_empty(), "inputs require template mode"),
             (
-                file.host_inputs.is_some(),
-                "host_inputs requires template mode",
-            ),
-            (
                 file.local_inputs.is_some(),
                 "local_inputs requires template mode",
             ),
@@ -604,6 +600,7 @@ fn compile(id: &str, text: &str) -> Result<Template> {
 
 fn missing_jinja_inputs(
     file: &ManagedFile,
+    host: &HostContext,
     template: &Template,
     resolved: &ResolvedInputs,
     error: TemplateError,
@@ -628,21 +625,22 @@ fn missing_jinja_inputs(
             Some(("local", key)) if declared.contains(key) => unset.push(key.to_owned()),
             Some(("local", key)) => undeclared.push(key),
             Some(("inputs", key)) => missing.push(key.to_owned()),
-            Some(("host", key)) => hosts.push(key.to_owned()),
+            Some(("host", key)) => match inputs::unreadable(host, key) {
+                Some(reason) => hosts.push(reason.to_string()),
+                None => other = true,
+            },
             Some(_) => other = true,
             None => missing.push(name.clone()),
         }
     }
     let mut message = error.to_string();
-    if !hosts.is_empty() {
-        message.push_str(&format!(
-            " This template needs host values that are not enabled: {}. Enable them in the generated file editor under host values, or remove the reference.",
-            hosts.join(", ")
-        ));
+    let mut unreadable = false;
+    for reason in hosts {
+        unreadable = true;
+        message.push(' ');
+        message.push_str(&reason);
     }
-    if other
-        || (unset.is_empty() && undeclared.is_empty() && missing.is_empty() && hosts.is_empty())
-    {
+    if other || (unset.is_empty() && undeclared.is_empty() && missing.is_empty() && !unreadable) {
         message.push_str(" Check the names the template uses.");
     }
     if !missing.is_empty() {
@@ -683,7 +681,7 @@ fn resolved_name(name: &str) -> Cow<'_, str> {
 fn renderer_error(error: TemplateError) -> Error {
     let mut message = error.to_string();
     if error.issue == Issue::MissingInput {
-        message.push_str(" Declare manifest inputs in inputs and host inputs in host_inputs.");
+        message.push_str(" Declare manifest inputs in inputs in dort.toml.");
     }
     Error::Invalid(message)
 }
