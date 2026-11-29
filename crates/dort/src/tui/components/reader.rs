@@ -89,7 +89,7 @@ pub fn review_text(body: &str) -> Text<'static> {
     Text::from(lines.collect::<Vec<_>>())
 }
 
-fn review_line(index: usize, line: &str) -> Line<'static> {
+pub(crate) fn review_line(index: usize, line: &str) -> Line<'static> {
     let trimmed = line.trim_start_matches(' ');
     if let Some((label, value)) = line.split_once(" | ")
         && matches!(label.trim(), "OLD" | "NEW" | "SAME")

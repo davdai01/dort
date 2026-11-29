@@ -2,6 +2,7 @@ use super::{click_label, key, render};
 use crate::tui::{
     actions::{Task, perform},
     app::App,
+    views,
 };
 use dort_core::{
     context::HostContext,
@@ -9,8 +10,32 @@ use dort_core::{
     platform::{Architecture, Platform},
     state::WriterLock,
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    buffer::Buffer,
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    style::{Color, Modifier},
+};
 use std::{fs, path::PathBuf};
+
+fn buffer(app: &App, width: u16, height: u16) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| views::draw(frame, app)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+fn locate(buffer: &Buffer, needle: &str) -> (u16, u16) {
+    for y in 0..buffer.area.height {
+        let row: String = (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        if let Some(byte) = row.find(needle) {
+            return (row[..byte].chars().count() as u16, y);
+        }
+    }
+    panic!("missing {needle}");
+}
 
 struct Fixture {
     _temp: tempfile::TempDir,
@@ -470,4 +495,34 @@ fn template_files_split_previews_the_selected_source_without_opening_it() {
     );
     f.press(KeyCode::Esc);
     assert!(render(&f.app, 120, 30).contains("used.j"));
+}
+
+#[test]
+fn template_source_view_highlights_jinja_tags() {
+    let manifest = "schema=1\n[[files]]\nid='editor'\nmode='template'\nsource='templates/editor.jinja'\ntarget='~/.editor'\n";
+    let mut f = Fixture::new(manifest);
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    fs::write(
+        f.repo.join("templates/editor.jinja"),
+        "hi {{ user.name }}\n{% if x %}y{% endif %}\n{# note #}\n",
+    )
+    .unwrap();
+    f.run(Task::Refresh);
+    f.run_key(KeyCode::Char('5'));
+    f.run_key(KeyCode::Enter);
+    let screen = f.screen();
+    // Contents lines keep their frame and escape the line ending.
+    assert!(screen.contains("|hi {{ user.name }}\\n|"), "{screen}");
+    let buffer = buffer(&f.app, 80, 24);
+    let (x, y) = locate(&buffer, "hi {{ user.name }}");
+    assert_eq!(buffer[(x, y)].fg, Color::Reset);
+    assert_eq!(buffer[(x, y)].modifier, Modifier::empty());
+    assert_eq!(
+        buffer[(locate(&buffer, "{{ user.name }}").0, y)].modifier,
+        Modifier::BOLD
+    );
+    let (x, y) = locate(&buffer, "{% if x %}");
+    assert_eq!(buffer[(x, y)].fg, Color::Cyan);
+    assert_eq!(buffer[(locate(&buffer, "if x %}").0, y)].fg, Color::Yellow);
+    assert_eq!(buffer[locate(&buffer, "# note #")].fg, Color::DarkGray);
 }

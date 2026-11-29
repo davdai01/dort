@@ -1,10 +1,9 @@
-use super::components as ui;
+use super::{components as ui, template_syntax};
 use dort_core::{Error, Result, generated::TEMPLATE_LIMIT};
 use ratatui::{
     Frame,
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     layout::Rect,
-    text::Line,
     widgets::Paragraph,
 };
 use std::{borrow::Cow, cell::Cell};
@@ -112,7 +111,7 @@ impl TemplateBuffer {
             .or_else(|| line.strip_suffix('\n'))
             .unwrap_or(line);
         for g in line.graphemes(true) {
-            x += display(g).width();
+            x += template_syntax::display(g).width();
             if x > column {
                 break;
             }
@@ -226,7 +225,7 @@ impl TemplateBuffer {
                 } else {
                     line
                 };
-                Line::raw(visible_cells(line, left, width))
+                template_syntax::visible(line, left, width)
             })
             .collect();
         frame.render_widget(Paragraph::new(lines).style(ui::muted()), area);
@@ -243,41 +242,10 @@ fn keep_visible(origin: usize, index: usize, extent: usize) -> usize {
     origin.clamp(index.saturating_sub(extent - 1), index)
 }
 
-fn display(grapheme: &str) -> Cow<'_, str> {
-    if grapheme == "\t" {
-        "    ".into()
-    } else if grapheme.chars().any(|c| {
-        c.is_control() || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    }) {
-        ui::inline(grapheme).into()
-    } else {
-        grapheme.into()
-    }
-}
-
 fn cells(line: &str) -> usize {
-    line.graphemes(true).map(|g| display(g).width()).sum()
-}
-
-fn visible_cells(line: &str, left: usize, width: usize) -> String {
-    let mut shown = String::new();
-    let mut start = 0;
-    for g in line.graphemes(true) {
-        let g = display(g);
-        let end = start + g.width();
-        if end > left {
-            if end > left + width {
-                break;
-            }
-            if start >= left {
-                shown.push_str(&g);
-            } else {
-                shown.push_str(&" ".repeat(end - left));
-            }
-        }
-        start = end;
-    }
-    shown
+    line.graphemes(true)
+        .map(|g| template_syntax::display(g).width())
+        .sum()
 }
 
 #[cfg(test)]
@@ -287,6 +255,7 @@ mod tests {
         Terminal,
         backend::{Backend, TestBackend},
         layout::Position,
+        style::{Color, Modifier},
     };
 
     fn key(editor: &mut TemplateBuffer, key: KeyCode) {
@@ -360,5 +329,55 @@ mod tests {
         key(&mut editor, KeyCode::End);
         key(&mut editor, KeyCode::Delete);
         assert!(editor.text().starts_with("headsecond\n"));
+    }
+
+    #[test]
+    fn jinja_tags_are_styled_without_moving_the_caret_or_the_window() {
+        let editor = TemplateBuffer::new("{{ a }}{% if x %}t".into());
+        let mut terminal = Terminal::new(TestBackend::new(20, 1)).unwrap();
+        terminal
+            .draw(|frame| editor.draw(frame, frame.area(), true))
+            .unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let row: String = (0..20).map(|x| buffer[(x, 0)].symbol()).collect();
+        assert_eq!(row, format!("{:<20}", "{{ a }}{% if x %}t"));
+        assert_eq!(
+            terminal.backend_mut().get_cursor_position().unwrap(),
+            Position::new(18, 0)
+        );
+        let style = |x: u16| (buffer[(x, 0)].fg, buffer[(x, 0)].modifier);
+        assert_eq!(style(0), (Color::Reset, Modifier::BOLD));
+        assert_eq!(style(7), (Color::Cyan, Modifier::BOLD));
+        assert_eq!(style(10), (Color::Yellow, Modifier::BOLD));
+        assert_eq!(style(17), (Color::Reset, Modifier::empty()));
+
+        // The same line scrolled to its end keeps the caret inside the area.
+        let mut narrow = TemplateBuffer::new("{{ a }}{% if x %}t".into());
+        let mut terminal = Terminal::new(TestBackend::new(6, 1)).unwrap();
+        terminal
+            .draw(|frame| narrow.draw(frame, frame.area(), true))
+            .unwrap();
+        let row: String = (0..6)
+            .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+            .collect();
+        assert_eq!(row, "x %}t ");
+        assert_eq!(
+            terminal.backend_mut().get_cursor_position().unwrap(),
+            Position::new(5, 0)
+        );
+        narrow
+            .key(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL))
+            .unwrap();
+        terminal
+            .draw(|frame| narrow.draw(frame, frame.area(), true))
+            .unwrap();
+        let row: String = (0..6)
+            .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+            .collect();
+        assert_eq!(row, "{{ a }");
+        assert_eq!(
+            terminal.backend_mut().get_cursor_position().unwrap(),
+            Position::new(0, 0)
+        );
     }
 }
