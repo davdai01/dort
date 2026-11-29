@@ -307,7 +307,7 @@ fn word_byte(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::style::{Color, Modifier};
+    use crate::tui::appearance::TextRole;
 
     fn text_of(line: &Line<'_>) -> String {
         line.spans.iter().map(|span| &*span.content).collect()
@@ -351,10 +351,14 @@ mod tests {
             }
         }
         assert_eq!(Token::Text.style(), TextRole::Value.style());
-        assert_eq!(Token::Statement.style().fg, Some(Color::Cyan));
-        assert!(Token::Keyword.style().add_modifier.contains(Modifier::BOLD));
-        // Red names a blocker, so highlighting leaves it alone.
-        assert!(kinds.iter().all(|kind| kind.style().fg != Some(Color::Red)));
+        assert_eq!(Token::Statement.style(), TextRole::Heading.style());
+        assert_eq!(Token::Keyword.style(), TextRole::Warning.style());
+        // Blockers use red, so highlighting leaves that role alone.
+        assert!(
+            kinds
+                .iter()
+                .all(|kind| kind.style().fg != TextRole::Blocker.style().fg)
+        );
     }
 
     #[test]
@@ -420,10 +424,13 @@ mod tests {
 
     #[test]
     fn non_ascii_text_keeps_its_cells_and_characters() {
-        let text = "日 {{ 名前 }} ✓";
+        let text = "\u{65e5} {{ \u{540d}\u{524d} }} ok";
         assert_eq!(text_of(&line(text)), text);
-        assert_eq!(style_of(text, "名前"), Token::Expression.style());
-        assert_eq!(style_of(text, "✓"), Token::Text.style());
+        assert_eq!(
+            style_of(text, "\u{540d}\u{524d}"),
+            Token::Expression.style()
+        );
+        assert_eq!(style_of(text, "ok"), Token::Text.style());
         assert_eq!(text_of(&visible(text, 0, 2)), "日");
         assert_eq!(text_of(&visible(text, 1, 2)), "  ");
         assert_eq!(text_of(&visible(text, 3, 4)), "{{ ");

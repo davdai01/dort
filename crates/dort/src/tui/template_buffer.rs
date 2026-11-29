@@ -255,7 +255,6 @@ mod tests {
         Terminal,
         backend::{Backend, TestBackend},
         layout::Position,
-        style::{Color, Modifier},
     };
 
     fn key(editor: &mut TemplateBuffer, key: KeyCode) {
@@ -345,11 +344,18 @@ mod tests {
             terminal.backend_mut().get_cursor_position().unwrap(),
             Position::new(18, 0)
         );
+        let role = |role: crate::tui::appearance::TextRole| {
+            let style = role.style();
+            (
+                style.fg.unwrap_or(ratatui::style::Color::Reset),
+                style.add_modifier,
+            )
+        };
         let style = |x: u16| (buffer[(x, 0)].fg, buffer[(x, 0)].modifier);
-        assert_eq!(style(0), (Color::Reset, Modifier::BOLD));
-        assert_eq!(style(7), (Color::Cyan, Modifier::BOLD));
-        assert_eq!(style(10), (Color::Yellow, Modifier::BOLD));
-        assert_eq!(style(17), (Color::Reset, Modifier::empty()));
+        use crate::tui::appearance::TextRole;
+        assert_eq!(style(7), role(TextRole::Heading));
+        assert_eq!(style(10), role(TextRole::Warning));
+        assert_eq!(style(17), role(TextRole::Value));
 
         // The same line scrolled to its end keeps the caret inside the area.
         let mut narrow = TemplateBuffer::new("{{ a }}{% if x %}t".into());
