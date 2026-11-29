@@ -76,7 +76,15 @@ Limits: 64 KiB per UTF-8 template, 16 KiB per input value, and 128 KiB of render
 
 #### Jinja templates
 
-Use `inputs.name` or `name` for a value from the manifest. Use `host.hostname` for the OS hostname. List each host field you want to allow in `host_inputs`. For a value set on each machine, use `local.name` and list `name` in `local_inputs`. Store only names in the manifest. Set non-secret values in [Files / Generated](commands.md#generated-files).
+A template reads three kinds of value:
+
+| Write | Source | Stored in |
+| --- | --- | --- |
+| `{{ name }}` or `{{ inputs.name }}` | `inputs` in `dort.toml` | Git, shared by every machine |
+| `{{ host.os }}` | This computer, after you list it in `host_inputs` | Nothing, read at review time |
+| `{{ local.name }}` | Private settings for this machine, after you list `name` in `local_inputs` | Dort's local state only, never Git |
+
+`{{ name }}` is a shorthand for `{{ inputs.name }}`. Host values are `os`, `arch`, `user`, `hostname`, `home` and `config_home`. Store only local names in the manifest. Set non-secret values in [Files / Generated](commands.md#generated-files).
 
 ```toml
 [[files]]

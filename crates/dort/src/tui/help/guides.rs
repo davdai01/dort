@@ -97,6 +97,7 @@ impl Topic {
                 guide!("Generated file draft", "Set the Home destination and template. Tab moves between fields. In Template, Enter adds a line. Paste several lines at once.";
                     "Template content" => "Press Space or Enter to open Template content. Choose In dort.toml, Existing template file, or New template file. Arrows or a click select, Enter applies, and Esc keeps the draft unchanged.",
                     "Continue" => "Press Esc to leave the field, then Enter. You can also click Continue or Review. Tab or click a field to edit again.",
+                    "Value sources" => "Three kinds of value. {{ name }} is shorthand for inputs.name, set in inputs in dort.toml, shared through Git. {{ host.os }} is a host value such as os, arch, user, hostname, home or config_home, read from this computer after you enable it. {{ local.name }} is a private value on this machine, declared here and set in Local inputs, never stored in Git.",
                     "Enter inputs" => "Use Space or click to allow host fields. Use F6 to set an empty string or unset a value. Never enter secrets.",
                     "Open in editor" => "Press F5 to use VISUAL or EDITOR. Save and exit the editor to return to the draft. It edits dort.toml text only, so it is unavailable for a template file.",
                     "Declare local inputs" => "Use local.name. On the inputs step, use Space or click to declare a name. Choose Save declaration only if a value is still needed.",
