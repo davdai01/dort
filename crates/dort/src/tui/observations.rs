@@ -372,7 +372,7 @@ pub fn checks(frame: &mut Frame, area: Rect, app: &App) {
             ));
         } else {
             for capability in &report.unsupported_capabilities {
-                lines.push(field("Unavailable", capability, Tone::Attention));
+                lines.push(field("Not covered here", capability, Tone::Attention));
             }
         }
 

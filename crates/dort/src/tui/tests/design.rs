@@ -406,7 +406,7 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
             "Extra profiles:",
             "first-tool",
             "second-tool",
-            "Unavailable:",
+            "Not covered here:",
             "tool inventory",
         ] {
             assert!(details.contains(value), "inspectable {value} at {w}x{h}");
@@ -428,7 +428,7 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
         Modifier::BOLD,
     );
     assert!(locate(&b, "Scope:").1 < locate(&b, "Manifest and profiles").1);
-    assert!(locate(&b, "Unavailable:").1 < locate(&b, "Format:").1);
+    assert!(locate(&b, "Not covered here:").1 < locate(&b, "Format:").1);
     app.complete(Ok(Output::Diagnostics(super::actions::Diagnostics {
         host: synthetic_host(),
         registry: Err("unavailable".into()),

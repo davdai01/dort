@@ -484,7 +484,7 @@ impl Topic {
             }
             Self::About => {
                 guide!("About Dort", "Find the version and supported hosts here. Start in Overview to choose a repository, or use Files and Discover to see what Dort can manage.";
-                    "Limits" => "Dort handles regular-file links, Homebrew and npm tools, and read-only Git inspection. Git writes, secrets, templates and sync are outside this app.",
+                    "Limits" => "Dort handles regular-file links, generated files, Homebrew and npm tools, and read-only Git inspection. Git writes, secrets and sync are outside this app. Deploy generated files from Files → Generated.",
                 )
             }
             Self::Batch => {

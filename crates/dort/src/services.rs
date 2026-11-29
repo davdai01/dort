@@ -206,7 +206,12 @@ fn manifest_report(
         unsupported.push(TOOL_CHECK_LIMIT.into());
     }
     for file in &files {
-        if file.mode != FileMode::Link {
+        if file.mode == FileMode::Template {
+            unsupported.push(format!(
+                "{}: generated file. Preview and deploy it in Files → Generated",
+                file.id
+            ));
+        } else if file.mode != FileMode::Link {
             unsupported.push(format!("{}: {:?} deployment", file.id, file.mode));
         }
         if !file.requires.is_empty() {
