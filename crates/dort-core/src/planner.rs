@@ -371,6 +371,10 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
             destructive: false,
             requires_removal_acknowledgement: false,
         };
+        if generated {
+            files.push(result);
+            continue;
+        }
         if !environment && !file.mapping.requires.is_empty() {
             result
                 .blockers
