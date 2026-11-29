@@ -46,7 +46,7 @@ impl HostInput {
                 Self::Home | Self::ConfigHome => "Use a UTF-8 directory path.",
                 Self::Os | Self::Arch => unreachable!("resolved host platform and architecture"),
             };
-            Error::Invalid(format!("Cannot read host.{} as text. {action}", self.key(),))
+            Error::Invalid(format!("Cannot read host.{} as text. {action}", self.key()))
         })
     }
 }

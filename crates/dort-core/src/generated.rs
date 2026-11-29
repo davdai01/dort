@@ -614,7 +614,7 @@ fn missing_jinja_inputs(
     let mut unset = Vec::new();
     let mut undeclared = Vec::new();
     let mut missing = Vec::new();
-    let mut hosts = Vec::new();
+    let mut unreadable_host = Vec::new();
     let mut other = false;
     for name in template
         .input_names()
@@ -626,7 +626,7 @@ fn missing_jinja_inputs(
             Some(("local", key)) => undeclared.push(key),
             Some(("inputs", key)) => missing.push(key.to_owned()),
             Some(("host", key)) => match inputs::unreadable(host, key) {
-                Some(reason) => hosts.push(reason.to_string()),
+                Some(reason) => unreadable_host.push(reason.to_string()),
                 None => other = true,
             },
             Some(_) => other = true,
@@ -634,9 +634,8 @@ fn missing_jinja_inputs(
         }
     }
     let mut message = error.to_string();
-    let mut unreadable = false;
-    for reason in hosts {
-        unreadable = true;
+    let unreadable = !unreadable_host.is_empty();
+    for reason in unreadable_host {
         message.push(' ');
         message.push_str(&reason);
     }
