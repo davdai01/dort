@@ -319,3 +319,59 @@ fn template_file_draft_edits_through_the_external_editor_and_keeps_the_repositor
         assert!(!f.repo.join("templates").exists());
     }
 }
+
+#[test]
+fn template_source_pane_offers_edit_and_delete_at_narrow_and_wide_widths() {
+    let manifest = "schema=1\n[[files]]\nid='legacy'\nmode='template'\nsource='legacy.txt'\ntarget='~/.legacy'\n";
+    let mut f = Fixture::new(manifest);
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    fs::write(f.repo.join("templates/unused.jinja"), "unused-marker\n").unwrap();
+    fs::write(f.repo.join("legacy.txt"), "legacy-marker\n").unwrap();
+    f.run_key(KeyCode::Char('5'));
+    // Read only rows keep view only.
+    f.run_key(KeyCode::Enter);
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        f.app.resize(w, h);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("Template source"), "{w}: {screen}");
+        assert!(
+            !crate::tui::tests::has_action(&f.app, "Delete template file"),
+            "{w}: read only rows cannot delete"
+        );
+    }
+    f.press(KeyCode::Esc);
+    f.press(KeyCode::Down);
+    f.run_key(KeyCode::Enter);
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        f.app.resize(w, h);
+        let screen = render(&f.app, w, h);
+        assert!(screen.contains("|unused-marker\\n|"), "{w}: {screen}");
+        assert!(
+            crate::tui::tests::has_action(&f.app, "Edit template file")
+                && crate::tui::tests::has_action(&f.app, "Delete template file"),
+            "{w}: source pane offers both actions"
+        );
+        if w >= 80 {
+            assert!(
+                screen.contains("Enter Edit template file")
+                    && screen.contains("d Delete template file"),
+                "{w}: {screen}"
+            );
+        }
+        // The keys the footer shows still work from the source pane.
+        f.press(KeyCode::Enter);
+        assert!(f.screen().contains("templates/unused.jinja"), "{w}");
+        f.press(KeyCode::Esc);
+        f.press(KeyCode::Esc);
+        f.run_key(KeyCode::Enter);
+        let task = f.key(KeyCode::Char('d')).expect("delete review");
+        f.run(task);
+        let screen = render(&f.app, w, h);
+        assert!(
+            screen.contains("Delete template file: templates/unused.jinja"),
+            "{w}: {screen}"
+        );
+        f.press(KeyCode::Esc);
+        assert!(f.repo.join("templates/unused.jinja").exists());
+    }
+}

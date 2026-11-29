@@ -2176,3 +2176,100 @@ fn delete_generated_reviews_from_the_details_pane_and_leaves_an_empty_page() {
     let screen = w.screen();
     assert!(screen.contains("No generated files."), "{screen}");
 }
+
+#[test]
+fn generated_details_pane_offers_the_template_actions_at_narrow_and_wide_widths() {
+    for (width, height) in [(48, 14), (80, 24), (140, 40)] {
+        let mut w = Workshop::new(width, height);
+        fs::create_dir(w.repo.join("templates")).unwrap();
+        fs::write(w.repo.join("templates/prefs.jinja"), "theme = \"dark\"\n").unwrap();
+        fs::write(
+            w.repo.join("dort.toml"),
+            r#"schema = 1
+[[files]]
+id = "prefs"
+mode = "template"
+source = "templates/prefs.jinja"
+target = "~/settings"
+local_inputs = ["token"]
+"#,
+        )
+        .unwrap();
+        w.run(Task::Refresh);
+        for label in [
+            "Preview generated file",
+            "Edit generated file",
+            "Local inputs",
+        ] {
+            assert!(
+                super::tests::has_action(&w.app, label),
+                "{width}: {label} missing"
+            );
+        }
+        // The list keeps its own order until details open.
+        let listed: Vec<_> = super::workbench::actions(&w.app)
+            .into_iter()
+            .map(|action| action.label)
+            .collect();
+        let details = {
+            w.press(KeyCode::F(3));
+            assert!(w.app.inventory.details, "{width}");
+            let screen = w.screen();
+            assert!(screen.contains("Selected item"), "{width}: {screen}");
+            super::workbench::actions(&w.app)
+                .into_iter()
+                .filter(|action| {
+                    matches!(
+                        action.target,
+                        Target::Action(
+                            super::shell::Action::PreviewGenerated
+                                | super::shell::Action::EditGenerated
+                                | super::shell::Action::LocalInputs
+                        )
+                    )
+                })
+                .map(|action| action.label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            details,
+            vec!["Preview", "Edit", "Inputs"],
+            "{width}: details pane leads with its own actions"
+        );
+        assert!(
+            listed.iter().any(|label| *label == "New generated file"),
+            "{width}: list keeps New generated file"
+        );
+        let footer = w.screen().lines().last().unwrap().to_owned();
+        assert!(footer.contains("v Preview"), "{width}: {footer}");
+        if width >= 80 {
+            assert!(
+                footer.contains("e Edit") && footer.contains("l Inputs"),
+                "{width}: {footer}"
+            );
+        }
+        // Each offered action still opens from the details pane.
+        let task = w.app.key(key(KeyCode::Char('l')), width, height).unwrap();
+        assert!(matches!(task, Task::InspectLocalInputs(_)), "{width}");
+        w.run(task);
+        assert!(matches!(
+            w.app.shell.overlay,
+            Some(super::shell::Overlay::Form(super::shell::Form::LocalInputs))
+        ));
+        w.press(KeyCode::Esc);
+        w.press(KeyCode::Esc);
+        w.press(KeyCode::Char('e'));
+        assert_eq!(w.app.form_page(), Some("generated file"), "{width}");
+        w.press(KeyCode::Esc);
+        w.press(KeyCode::Esc);
+        let task = w.app.key(key(KeyCode::Enter), width, height).unwrap();
+        assert!(matches!(task, Task::PreviewGenerated(_)), "{width}");
+        w.run(task);
+        let screen = w.screen();
+        assert!(
+            screen.contains("Generated file preview"),
+            "{width}: {screen}"
+        );
+        w.press(KeyCode::Esc);
+    }
+}

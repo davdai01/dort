@@ -1820,6 +1820,18 @@ impl App {
                     .form_action(super::forms::Command::OpenTemplateEditor);
                 return None;
             }
+            if key.code == KeyCode::Char('d') && key.modifiers.is_empty() {
+                let deletable = self
+                    .shell
+                    .template_file
+                    .as_ref()
+                    .and_then(|screen| screen.source())
+                    .filter(|source| source.row().editable)
+                    .map(|source| source.row().path.clone());
+                if let (Some(path), Some(root)) = (deletable, self.template_repository()) {
+                    return Some(Task::ReviewTemplateDelete(root, path));
+                }
+            }
             let focused = self.form_has_focus();
             if let Err(error) = self
                 .shell

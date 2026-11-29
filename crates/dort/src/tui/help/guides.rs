@@ -79,6 +79,7 @@ impl Topic {
                 guide!("Template files", "Browse repository template paths and mapping counts. Enter reads the selected source without rendering it. Wide terminals show the same source beside the list.";
                     "Create or edit" => "Press s for a new file. In a source view, press Enter to edit an editable .jinja file under templates/. Create any missing folders in the repository first.",
                     "Open in editor" => "In the template field of a draft, press F5 to use VISUAL or EDITOR. The editor gets a temporary copy. Save and exit to return to the draft; the repository file stays unchanged until you review and save.",
+                    "Source pane" => "A source view offers Edit template file on Enter and Delete template file on d for editable files. Read only files are view only.",
                     "Review and save" => "Tab moves between fields. Enter in the template adds a line. Press Esc to leave the field, then Enter to review. Scroll to the end and press y to save. Home files and mappings stay unchanged.",
                 )
             }
@@ -88,7 +89,7 @@ impl Topic {
                     "Edit" => "Press e to edit the template in dort.toml or its inputs. Open Files / Templates to edit a template file.",
                     "Local inputs" => "Press l on a file with declared local inputs. Review a value change or clear it. Settings stay on this machine.",
                     "Delete" => "Press d on a saved generated file. The review names the Home file and the template file; both stay in place. Only the mapping leaves dort.toml.",
-                    "Inspect" => "Press F3 for details. Esc returns to the selected row.",
+                    "Inspect" => "Press F3 for details. The details pane offers Preview, Edit, Delete and Inputs. Esc returns to the selected row.",
                 )
             }
             Self::GeneratedDraft => {

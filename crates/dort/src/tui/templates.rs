@@ -190,6 +190,13 @@ impl Screen {
         }
     }
 
+    pub fn source(&self) -> Option<&Source> {
+        match self {
+            Self::Source { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+
     pub fn submit(&mut self, root: PathBuf) -> Option<Task> {
         match self {
             Self::Source { source, .. } if source.row().editable => {
@@ -251,6 +258,7 @@ impl Screen {
                         "Enter",
                         Target::FormAction(Command::Submit),
                     );
+                    app.presented("Delete template file", "d", key_target(KeyCode::Char('d')));
                 }
                 Reader::new(&app.hits).with_wheel(Wheel::Overlay).review(
                     frame,
