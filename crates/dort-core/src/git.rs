@@ -2,7 +2,8 @@
 use crate::{Error, Result};
 use serde::Serialize;
 use std::{
-    io::Read,
+    collections::{BTreeSet, HashSet},
+    io::{ErrorKind, Read},
     os::unix::{ffi::OsStrExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -22,6 +23,11 @@ const DIFF_ARGS: &[&str] = &[
     "--submodule=short",
 ];
 const PATCH_ARGS: &[&str] = &["--patch", "--unified=3", "--"];
+const FILTER_CONFIG: &str = "Git operation refused: configured content filters are not supported";
+const FILTER_ATTRIBUTE: &str =
+    "Git operation refused: attributes declare an external content filter";
+const ATTRIBUTE_READ: &str =
+    "Git attribute inspection failed (unsupported Git or unreadable attributes)";
 
 fn failure(message: &'static str) -> Error {
     Error::Invalid(message.into())
@@ -91,7 +97,7 @@ impl Git {
     }
 
     pub fn status(&self, repository: &Path) -> Result<Status> {
-        let root = self.preflight(repository)?;
+        let root = self.review_root(repository, false)?;
         let bytes = self.checked(
             &root,
             &[
@@ -107,7 +113,7 @@ impl Git {
     }
 
     pub fn diff(&self, repository: &Path, staged: bool, patch: bool) -> Result<Diff> {
-        let root = self.preflight(repository)?;
+        let root = self.review_root(repository, staged)?;
         let mut args = DIFF_ARGS.to_vec();
         if staged {
             args.push("--cached");
@@ -115,9 +121,8 @@ impl Git {
         args.extend(["--raw", "-z", "--abbrev=64", "--"]);
         let entries = parse_diff(&self.checked(&root, &args)?)?;
         let patch = if patch {
-            // Recheck configuration before the separate content read. Still not a
-            // guarantee against a malicious same-user process racing Git's config.
-            self.preflight(&root)?;
+            // The patch is a separate Git read of mutable inputs.
+            self.review_root(&root, staged)?;
             args.truncate(args.len() - 4);
             // Do not request --binary; Git emits only a binary-change marker.
             args.extend_from_slice(PATCH_ARGS);
@@ -159,7 +164,7 @@ impl Git {
             // descendants if the selected file has become a directory.
             pathspecs.push(format!(":(top,exclude,literal){path}/"));
         }
-        let root = self.preflight(repository)?;
+        let root = self.review_root(repository, staged)?;
         let mut args = DIFF_ARGS.to_vec();
         if staged {
             args.push("--cached");
@@ -199,28 +204,7 @@ impl Git {
         if !root.is_dir() {
             return Err(failure("Git repository is not a directory"));
         }
-        // Reading configuration does not invoke the configured programs. Reject
-        // filters even if unused/disabled, and promisor declarations even if false.
-        let config = self.run(
-            &root,
-            &[
-                "config",
-                "--includes",
-                "--null",
-                "--name-only",
-                "--get-regexp",
-                "^filter\\.|^extensions\\.partialclone$|^remote\\..*\\.promisor$",
-            ],
-        )?;
-        match config.code {
-            Some(1) if config.stdout.is_empty() => {}
-            Some(0) if !config.stdout.is_empty() => {
-                return Err(failure(
-                    "Git read refused: configured content filters or partial clone/promisor settings",
-                ));
-            }
-            _ => return Err(failure("Git configuration inspection failed")),
-        }
+        self.guard_config(&root, None)?;
         let top = self.checked(&root, &["rev-parse", "--show-toplevel"])?;
         // Strip exactly Git's terminating LF, not whitespace in the actual path.
         let top = top
@@ -232,6 +216,180 @@ impl Git {
             ));
         }
         Ok(root)
+    }
+
+    fn review_root(&self, repository: &Path, staged: bool) -> Result<PathBuf> {
+        let root = self.preflight(repository)?;
+        self.guard_attributes(
+            &root,
+            &["--no-index", "--no-exclude-standard"],
+            &[":(top,glob,icase)**/.gitattributes"],
+        )?;
+        // Git's path-based grep skips unmerged and symlink-mode attribute blobs.
+        let index = self.policy_read(&root, &["ls-files", "--stage", "-z"])?;
+        let head = if staged {
+            self.head(&root)?
+                .map(|oid| self.tree_entries(&root, &oid))
+                .transpose()?
+        } else {
+            None
+        };
+        let mut attributes = AttributeFiles::default();
+        attributes.add(&index, AttributeListing::Index)?;
+        if let Some(tree) = &head {
+            attributes.add(tree, AttributeListing::Tree)?;
+        }
+        attributes.guard_directory_aliases(&root)?;
+        self.guard_attribute_blobs(&root, &attributes)?;
+        let path = self.policy_read(&root, &["rev-parse", "--git-path", "info/attributes"])?;
+        let path = path
+            .strip_suffix(b"\n")
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| failure(ATTRIBUTE_READ))?;
+        guard_info_attributes(&root.join(std::ffi::OsStr::from_bytes(path)))?;
+        Ok(root)
+    }
+
+    fn guard_config(&self, root: &Path, git_dir: Option<&str>) -> Result<()> {
+        let mut args = Vec::new();
+        args.extend(git_dir);
+        args.extend([
+            "config",
+            "--includes",
+            "--null",
+            "--name-only",
+            "--get-regexp",
+            "^filter\\.|^extensions\\.partialclone$|^remote\\..*\\.promisor$",
+        ]);
+        let config = self.run(root, &args)?;
+        match config.code {
+            Some(1) if config.stdout.is_empty() && !config.had_stderr => Ok(()),
+            Some(0) if !config.stdout.is_empty() && !config.had_stderr => {
+                let keys = records(&config.stdout)?;
+                Err(failure(
+                    if keys.iter().any(|key| key.starts_with(b"filter.")) {
+                        FILTER_CONFIG
+                    } else {
+                        "Git operation refused: partial clone/promisor settings are not supported"
+                    },
+                ))
+            }
+            _ => Err(failure("Git configuration inspection failed")),
+        }
+    }
+
+    fn guard_local_clone_source(&self, source: &Path) -> Result<()> {
+        // Do not discover a parent repository or let clone try a sibling with a .git suffix.
+        for git_dir in ["--git-dir=.git", "--git-dir=."] {
+            let result = self.run(source, &[git_dir, "rev-parse", "--absolute-git-dir"])?;
+            if result.code == Some(0) {
+                return self.guard_config(source, Some(git_dir));
+            }
+        }
+        Err(failure(
+            "Git clone source must name an accessible local repository",
+        ))
+    }
+
+    pub(crate) fn guard_tree(&self, root: &Path, object_id: &str) -> Result<()> {
+        self.guard_config(root, None)?;
+        let format = self.policy_read(root, &["rev-parse", "--show-object-format"])?;
+        let width = match format.as_slice() {
+            b"sha1\n" => 40,
+            b"sha256\n" => 64,
+            _ => {
+                return Err(failure(
+                    "Git tree inspection requires a supported Git object format",
+                ));
+            }
+        };
+        if object_id.len() != width || !valid_hash(object_id) {
+            return Err(failure("Git tree inspection requires a full object ID"));
+        }
+        let tree = self.tree_entries(root, object_id)?;
+        let mut attributes = AttributeFiles::default();
+        attributes.add(&tree, AttributeListing::Tree)?;
+        self.guard_attribute_blobs(root, &attributes)
+    }
+
+    fn tree_entries(&self, root: &Path, object_id: &str) -> Result<Vec<u8>> {
+        self.policy_read(
+            root,
+            &[
+                "ls-tree",
+                "-r",
+                "-z",
+                "--full-tree",
+                &format!("{object_id}^{{tree}}"),
+            ],
+        )
+    }
+
+    fn guard_attribute_blobs(&self, root: &Path, attributes: &AttributeFiles<'_>) -> Result<()> {
+        // Bound argv well below the host limit. Only attribute blobs go to grep.
+        if attributes.blobs.len() > 1024 {
+            return Err(failure("Git attribute inspection exceeded object limit"));
+        }
+        if attributes.blobs.is_empty() {
+            return Ok(());
+        }
+        let blobs: Vec<_> = attributes
+            .blobs
+            .iter()
+            .map(|id| format!("{id}^{{blob}}"))
+            .collect();
+        let args: Vec<_> = blobs.iter().map(String::as_str).collect();
+        self.guard_attributes(root, &args, &[])
+    }
+
+    fn guard_attributes(&self, root: &Path, scope: &[&str], paths: &[&str]) -> Result<()> {
+        let mut args = vec![
+            "grep",
+            "--no-recurse-submodules",
+            "--no-textconv",
+            "--no-line-number",
+            "--no-column",
+            "--no-heading",
+            "--no-break",
+            "--no-ignore-case",
+            "--fixed-strings",
+            "--text",
+            "-h",
+            "-e",
+            "filter=",
+        ];
+        args.extend_from_slice(scope);
+        args.push("--");
+        args.extend_from_slice(paths);
+        let output = self.run(root, &args)?;
+        match output.code {
+            Some(1) if output.stdout.is_empty() && !output.had_stderr => Ok(()),
+            Some(0) if !output.stdout.is_empty() && !output.had_stderr => {
+                reject_filter_declarations(&output.stdout)
+            }
+            _ => Err(failure(ATTRIBUTE_READ)),
+        }
+    }
+
+    fn policy_read(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        let output = self.run(root, args)?;
+        if output.code != Some(0) || output.had_stderr {
+            return Err(failure(ATTRIBUTE_READ));
+        }
+        Ok(output.stdout)
+    }
+
+    fn head(&self, root: &Path) -> Result<Option<String>> {
+        let head = self.run(root, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+        match head.code {
+            Some(1) if head.stdout.is_empty() && !head.had_stderr => Ok(None),
+            Some(0) if !head.had_stderr => text(&head.stdout)?
+                .strip_suffix('\n')
+                .filter(|oid| valid_hash(oid))
+                .map(|oid| Some(oid.to_owned()))
+                .ok_or_else(|| failure("Git returned an invalid HEAD object ID")),
+            _ => Err(failure("Git could not inspect HEAD")),
+        }
     }
 
     fn checked(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>> {
@@ -246,6 +404,9 @@ impl Git {
     }
 
     pub(crate) fn clone_private(&self, stage: &Path, source: &str) -> Result<()> {
+        if !source.starts_with("https://") {
+            self.guard_local_clone_source(Path::new(source))?;
+        }
         let mut command = self.command(stage);
         command.env_remove("GIT_EXEC_PATH");
         command.args([
@@ -265,6 +426,7 @@ impl Git {
             "--quiet",
             "--no-local",
             "--no-recurse-submodules",
+            "--no-checkout",
             "--template=",
             "--",
             source,
@@ -273,7 +435,16 @@ impl Git {
         if run_bounded(command, LIMIT, Duration::from_secs(120))?.code != Some(0) {
             return Err(failure("Git clone failed. Check the source and access."));
         }
-        self.preflight(stage)?;
+        let root = self.preflight(stage)?;
+        let Some(object_id) = self.head(&root)? else {
+            return Ok(());
+        };
+        self.guard_tree(&root, &object_id)?;
+        let mut checkout = self.command(&root);
+        checkout.args(["read-tree", "--reset", "-u", &object_id]);
+        if run_bounded(checkout, LIMIT, Duration::from_secs(120))?.code != Some(0) {
+            return Err(failure("Git clone checkout failed"));
+        }
         Ok(())
     }
 
@@ -322,9 +493,184 @@ impl Git {
     }
 }
 
+enum AttributeListing {
+    Index,
+    Tree,
+}
+
+#[derive(Default)]
+struct AttributeFiles<'a> {
+    blobs: BTreeSet<&'a str>,
+    directories: BTreeSet<&'a Path>,
+}
+
+impl<'a> AttributeFiles<'a> {
+    fn add(&mut self, bytes: &'a [u8], listing: AttributeListing) -> Result<()> {
+        for record in records(bytes)? {
+            let tab = record
+                .iter()
+                .position(|byte| *byte == b'\t')
+                .ok_or_else(|| failure(ATTRIBUTE_READ))?;
+            let path = Path::new(std::ffi::OsStr::from_bytes(&record[tab + 1..]));
+            if path.as_os_str().is_empty()
+                || path
+                    .as_os_str()
+                    .as_bytes()
+                    .split(|byte| *byte == b'/')
+                    .any(|part| matches!(part, b"" | b"." | b".."))
+            {
+                return Err(failure(ATTRIBUTE_READ));
+            }
+            for directory in path
+                .ancestors()
+                .skip(1)
+                .take_while(|directory| !directory.as_os_str().is_empty())
+            {
+                if !self.directories.insert(directory) {
+                    break;
+                }
+            }
+            if path
+                .file_name()
+                .is_some_and(|name| name.as_bytes().eq_ignore_ascii_case(b".gitattributes"))
+            {
+                let mut fields = text(&record[..tab])?.split(' ');
+                let mode = fields.next().ok_or_else(|| failure(ATTRIBUTE_READ))?;
+                if mode == "160000" {
+                    continue;
+                }
+                if !valid_mode(mode) || !(mode.starts_with("100") || mode == "120000") {
+                    return Err(failure(ATTRIBUTE_READ));
+                }
+                let object_id = match listing {
+                    AttributeListing::Index => fields.next(),
+                    AttributeListing::Tree => fields.nth(1),
+                }
+                .filter(|id| valid_hash(id))
+                .ok_or_else(|| failure(ATTRIBUTE_READ))?;
+                self.blobs.insert(object_id);
+            }
+        }
+        Ok(())
+    }
+
+    fn guard_directory_aliases(&self, root: &Path) -> Result<()> {
+        // Git can read attributes through a symlink in a tracked path's parent.
+        // Discover those sources without reading outside the working tree.
+        let mut aliases = HashSet::new();
+        for directory in &self.directories {
+            let path = root.join(directory);
+            if directory
+                .parent()
+                .is_some_and(|parent| aliases.contains(parent))
+                || attribute_metadata(&path)?.is_some_and(|metadata| metadata.is_symlink())
+            {
+                aliases.insert(*directory);
+                if attribute_metadata(&path.join(".gitattributes"))?
+                    .is_some_and(|metadata| !metadata.is_symlink())
+                {
+                    return Err(failure(
+                        "Git review refused: attributes are behind a directory symlink",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn attribute_metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
+    match path.symlink_metadata() {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(None)
+        }
+        Err(_) => Err(failure(ATTRIBUTE_READ)),
+    }
+}
+
+fn guard_info_attributes(path: &Path) -> Result<()> {
+    use rustix::fs::{self, Mode, OFlags};
+    let file = match fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => std::fs::File::from(fd),
+        Err(rustix::io::Errno::NOENT) => return Ok(()),
+        Err(_) => return Err(failure(ATTRIBUTE_READ)),
+    };
+    if !file
+        .metadata()
+        .map_err(|_| failure(ATTRIBUTE_READ))?
+        .is_file()
+    {
+        return Err(failure(ATTRIBUTE_READ));
+    }
+    let mut bytes = Vec::new();
+    file.take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| failure(ATTRIBUTE_READ))?;
+    if bytes.len() > LIMIT {
+        return Err(failure("Git attribute inspection exceeded input limit"));
+    }
+    reject_filter_declarations(&bytes)
+}
+
+fn reject_filter_declarations(bytes: &[u8]) -> Result<()> {
+    if bytes.split(|byte| *byte == b'\n').any(declares_filter) {
+        Err(failure(FILTER_ATTRIBUTE))
+    } else {
+        Ok(())
+    }
+}
+
+fn declares_filter(line: &[u8]) -> bool {
+    let blank = |byte: &u8| matches!(byte, b' ' | b'\t' | b'\r');
+    let line = line.split(|byte| *byte == 0).next().unwrap_or_default();
+    let line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
+    let line = &line[line
+        .iter()
+        .position(|byte| !blank(byte))
+        .unwrap_or(line.len())..];
+    if line.starts_with(b"#") {
+        return false;
+    }
+    // Git allows the first attribute to start immediately after a quoted pattern.
+    let start = quoted_pattern_end(line)
+        .or_else(|| line.iter().position(blank))
+        .unwrap_or(line.len());
+    line[start..]
+        .split(blank)
+        .any(|attr| attr.starts_with(b"filter="))
+}
+
+fn quoted_pattern_end(line: &[u8]) -> Option<usize> {
+    let mut rest = line.strip_prefix(b"\"")?;
+    while let Some((byte, tail)) = rest.split_first() {
+        rest = tail;
+        match byte {
+            b'"' => return Some(line.len() - rest.len()),
+            b'\\' => {
+                let (escape, tail) = rest.split_first()?;
+                rest = match escape {
+                    b'a' | b'b' | b't' | b'n' | b'v' | b'f' | b'r' | b'\\' | b'"' => tail,
+                    b'0'..=b'3' if tail.get(..2)?.iter().all(|b| matches!(b, b'0'..=b'7')) => {
+                        &tail[2..]
+                    }
+                    _ => return None,
+                };
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 struct Output {
     code: Option<i32>,
     stdout: Vec<u8>,
+    had_stderr: bool,
 }
 
 // Nonblocking concurrent drains: neither pipe can deadlock the child. No reader
@@ -357,6 +703,7 @@ fn run_bounded(mut command: Command, limit: usize, timeout: Duration) -> Result<
         let start = Instant::now();
         let mut bytes = Vec::new();
         let mut total = 0usize;
+        let mut had_stderr = false;
         let mut out_done = false;
         let mut err_done = false;
         loop {
@@ -381,6 +728,8 @@ fn run_bounded(mut command: Command, limit: usize, timeout: Duration) -> Result<
                         }
                         if keep {
                             bytes.extend_from_slice(&buffer[..count]);
+                        } else {
+                            had_stderr = true;
                         }
                     }
                     Err(error)
@@ -398,6 +747,7 @@ fn run_bounded(mut command: Command, limit: usize, timeout: Duration) -> Result<
                 return Ok(Output {
                     code: status.code(),
                     stdout: bytes,
+                    had_stderr,
                 });
             }
             thread::sleep(Duration::from_millis(1));
