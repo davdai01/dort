@@ -107,6 +107,33 @@ impl Topic {
                     "Review before saving" => "Check the resolved values and rendered text. Save generated file only updates dort.toml. Your Home files stay in place.",
                 )
             }
+            Self::Secrets => {
+                guide!("Secrets", "Keep an encrypted copy in your repository.";
+                    "Add a secret" => "Choose Add secret (n). Enter a unique name and a local file path under Home, then review and save.",
+                    "Set up this computer" => "Choose Set up key (k) and confirm. Then choose Add this key (a) so this computer can unlock new saves.",
+                    "Import or create" => "Select a secret and press Enter. Import existing file keeps the local file unchanged. Create new secret opens your terminal editor. Enter content before closing it.",
+                    "Edit or deploy a saved secret" => "Edit encrypted copy (e) opens VISUAL or EDITOR. Turn off swap, backups and history. Review deploy (Enter) lets you check before writing a private local copy.",
+                    "Keys" => "Choose Keys (s) to see the public keys and find your private key file. Keep a private backup.",
+                )
+            }
+            Self::SecretAdd => {
+                guide!("Add a secret", "Register a name and local file path. Enter no secret contents.";
+                    "Fill in the fields" => "Use a unique ID such as app-token and a path such as ~/.config/app/token. Tab moves between fields.",
+                    "Review the declaration" => "Press Enter to review, then approve to save or press Esc to return without saving.",
+                )
+            }
+            Self::SecretKeys => {
+                guide!("Keys", "Your private key unlocks files and stays on this computer. The repository lists public keys that can unlock new saves.";
+                    "Add a computer" => "Choose Add this key (a) for this computer or Add public key (p) for another. Share and paste only public keys starting with age1.",
+                    "Keep old versions readable" => "Adding a key leaves existing encrypted files and backups unchanged. Keep the private keys used for those versions.",
+                )
+            }
+            Self::SecretReview => {
+                guide!("Review secret changes", "Check the action and paths. File contents stay hidden.";
+                    "Know what will change" => "Add secret saves only the name and path. Import saves an encrypted copy and keeps the local file unchanged. Deploy writes a private local copy.",
+                    "Confirm or cancel" => "Close Help, then confirm to write or press Esc to cancel. Edit and deploy save encrypted backups before replacing a file.",
+                )
+            }
             Self::LocalInputs => {
                 guide!("Local inputs", "Read values for the selected generated file. Values stay on this machine. No secrets.";
                     "Set a value" => "Select a name and press Enter. Ctrl-U clears the draft. Leave it blank to set an empty string.",
@@ -126,7 +153,7 @@ impl Topic {
             Self::Recovery => {
                 guide!("Recovery", "Select an operation record and press Enter to inspect its state and available recovery actions. This list includes records from other repositories.";
                     "Pick a recovery action" => "Rollback reviews which files can be restored. Resume continues recoverable setup. Abandon closes incomplete setup and keeps what was published, including private files. Read the reason if an action is blocked.",
-                    "Check current files" => "Dort checks paths and refuses to restore files that no longer match the expected state. Rollback does not uninstall packages. Backups are private files, not encrypted.",
+                    "Check current files" => "Dort checks paths and refuses to restore files that no longer match the expected state. Rollback does not uninstall packages. Link backups are private files, not encrypted.",
                     "Generated file change" => "If an update, replacement or recreation stopped, choose Review generated recovery (u). Keep any files at the reported paths. Recovery checks what happened without creating or replacing the file.",
                 )
             }
@@ -486,7 +513,7 @@ impl Topic {
             }
             Self::About => {
                 guide!("About Dort", "Find the version and supported hosts here. Start in Overview to choose a repository, or use Files and Discover to see what Dort can manage.";
-                    "Limits" => "Dort handles regular-file links, generated files, Homebrew and npm tools, and read-only Git inspection. Git writes, secrets and sync are outside this app. Deploy generated files from Files / Generated.",
+                    "Limits" => "Use Files for links, generated files and secrets. Use Tools for Homebrew and npm. Git inspection is read-only.",
                 )
             }
             Self::Batch => {

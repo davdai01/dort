@@ -49,6 +49,7 @@ pub(super) enum ResultNext {
 }
 
 pub struct App {
+    pub(super) open_secret_editor: Option<(PathBuf, String)>,
     pub appearance: super::appearance::Appearance,
     pub overview_details: bool,
     pub profiles: super::profiles::Page,
@@ -188,6 +189,7 @@ impl App {
             return_to_discover: false,
             rediscovering_after_adoption: false,
             files_page: FilesPage::Managed,
+            open_secret_editor: None,
             templates: Default::default(),
             inventory: Default::default(),
             batch_editor: None,
@@ -369,6 +371,28 @@ impl App {
                 | Output::TemplatePreview(..)
                 | Output::RecoveryRequired(_),
             ) => unreachable!(),
+            Ok(Output::Secrets(mut page)) => {
+                if let Some(Overlay::Secrets(previous)) = &self.shell.overlay {
+                    page.restore_selection(previous);
+                }
+                self.shell.overlay = Some(Overlay::Secrets(page));
+                self.status = "".into();
+                None
+            }
+            Ok(Output::SecretSaved(result)) => {
+                if matches!(
+                    result.operation,
+                    dort_core::secrets::SecretOperation::Edit
+                        | dort_core::secrets::SecretOperation::Import
+                ) && let Some(Overlay::Secrets(page)) = &mut self.shell.overlay
+                {
+                    page.mark_selected_saved();
+                }
+                self.result = Some(crate::services::secrets::receipt(&result));
+                self.status = "".into();
+                self.show_result = true;
+                None
+            }
             Ok(Output::LocalInputs(id, rows)) => {
                 self.shell.local_inputs = Some(super::local_inputs::Panel::new(id, rows));
                 self.shell.form_feedback = None;
@@ -823,6 +847,8 @@ impl App {
             Target::ChoiceRow(index) => {
                 if let Some(choice) = &mut self.choice {
                     choice.click_row(index);
+                } else {
+                    self.select_secret_row(index);
                 }
                 None
             }
@@ -1057,6 +1083,10 @@ impl App {
                     .and_then(|intent| self.intent(intent))
             }
             Target::FormControl(index, activate) => {
+                if self.entering_secret_input() {
+                    self.focus_secret_input(index);
+                    return None;
+                }
                 if self.form_page().is_none() && !self.template_form_visible() {
                     return None;
                 }
@@ -1353,6 +1383,14 @@ impl App {
         height: u16,
         section_shortcuts: bool,
     ) -> Option<Task> {
+        if width >= 48
+            && height >= 14
+            && self.entering_secret_input()
+            && !matches!(key.code, KeyCode::F(1 | 2))
+            && !(key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+        {
+            return self.secrets_key(key);
+        }
         let more_actions = (key.code == KeyCode::F(2)).then(|| {
             let mut actions = super::workbench::actions(self);
             actions.extend(super::workbench::strip_actions(self, width).1);
@@ -1740,6 +1778,9 @@ impl App {
                 code => preview.reader.key(&self.hits, ReviewStage::Changes, code),
             }
             return None;
+        }
+        if matches!(self.shell.overlay, Some(Overlay::Secrets(_))) {
+            return self.secrets_key(key);
         }
         if let Some(owner) = self.form_page() {
             if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !self.form_has_focus() {
@@ -2949,6 +2990,7 @@ impl App {
                 self.showing_diagnostics = true;
                 return Some(Task::Diagnostics);
             }
+            Action::Secrets => return Some(Task::Secrets(super::secrets::Request::Open)),
             Action::About => self.shell.overlay = Some(Overlay::About),
             Action::Help => unreachable!("Help preserves the underlying surface"),
             Action::Apply
@@ -3539,6 +3581,16 @@ impl App {
     }
     pub fn action_reason(&self, action: Action) -> Option<&'static str> {
         match action {
+            Action::Secrets
+                if self
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.repository.as_ref())
+                    .is_none()
+                    && self.repository.is_none() =>
+            {
+                Some("Choose a repository first.")
+            }
             Action::ToolsInstallMissing if self.tools_view.declared.stale => {
                 Some("Check installed again before preparing another install review.")
             }
