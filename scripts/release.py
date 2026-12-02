@@ -247,15 +247,15 @@ Dort manages local dotfiles and tools from the terminal or command line.
 
 ## What's new
 
-- Create and edit generated files in **Files / Generated**, or start from a template file in **Files / Templates**.
-- One Jinja template language, with manifest inputs, private machine-local values, and six host values read from this computer: os, arch, user, hostname, home and config_home.
-- Preview the exact output, deploy a missing file, and review updates. Dort tells a template change apart from a local edit, keeps the displaced file, and refuses to overwrite anything it did not write.
-- Convert an existing managed link into a generated file, or delete a generated entry while keeping the Home and template files.
-- Escape leaves a field and Enter continues. Leaving a changed draft asks before discarding it.
+- New **Files / Secrets** page keeps a private file age-encrypted in your repository and deploys a readable copy on this computer. The CLI mirrors it with `dort secrets`.
+- Set up a private key once, add this computer's public key, and add public keys for other computers. Only public keys and encrypted files enter Git.
+- Import an existing file without opening an editor, or write a new secret in `VISUAL` or `EDITOR`. Deploy separately, with mode `0600`.
+- Every save writes an encrypted backup first, and each review names the paths and the backup it writes.
+- Generated files keep their Reviewed drafts, template files, Jinja preview and drift detection.
 
 ## Upgrade notes
 
-Generated templates now always use Jinja. A template that previously relied on literal text containing Jinja delimiters can render differently; check its preview before deploying. The old `syntax` and `host_inputs` keys are accepted and ignored. Secrets, Git writes and sync remain outside the app.
+Secrets now live in `[[secrets]]` entries with `id` and `target`. Move each `[[files]]` entry that used `mode = "secret"` there, then run `dort check`. Private keys, local copies and backups stay outside Git. Git writes and sync remain outside the app.
 
 ## Installation
 Choose the archive matching your CPU and OS. Linux binaries require Ubuntu 24.04+ (glibc 2.39+); macOS binaries require macOS 15+. Verify its SHA-256 against `SHA256SUMS`, extract into an empty directory and run `./dort --version`. Checksums detect corruption, not an independent publisher signature. Each archive includes the MIT license, third-party dependency and Rust standard-library notices, and build provenance.

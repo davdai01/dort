@@ -3,6 +3,15 @@
 Generated with git-cliff from committed Git history. Do not edit entries by hand.
 Uncommitted changes are not included. Untagged history appears under Unreleased.
 
+## v0.5.0 — 2026-12-02
+
+### Features
+
+- **files:** add an encrypted Secrets workflow (#38) ([ad21270](https://github.com/katesongsy/dort/commit/ad21270602781fef88c2c5eda868974df493ce7b))
+
+### Maintenance
+
+- update AGENTS.md ([3429efc](https://github.com/katesongsy/dort/commit/3429efce9d14fef2c0a680871e5ac819d4dcd498))
 ## v0.4.0 — 2026-11-29
 
 ### Documentation
@@ -162,6 +171,8 @@ Uncommitted changes are not included. Untagged history appears under Unreleased.
 - **files:** append generated inputs to the right mapping ([4857b5b](https://github.com/katesongsy/dort/commit/4857b5b372cef117fe5a2fcaf611f2ae7236eccf))
 
 ### Maintenance
+
+- Merge pull request #37 from katesongsy/release/0.4.0 ([3953c13](https://github.com/katesongsy/dort/commit/3953c13d08e600a3cb056cf12e01a6bf8c95e133))
 
 - Merge pull request #36 from katesongsy/fix/ascii-generated-path ([c261665](https://github.com/katesongsy/dort/commit/c261665114842646734e0ada9c5be35583e4bfbd))
 
