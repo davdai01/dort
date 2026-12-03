@@ -109,7 +109,7 @@ impl FetchPreview {
             ));
         }
         let git_entry = executable(git)?;
-        let endpoint = Git::new(git.to_owned())?.endpoint(repository, remote, branch)?;
+        let endpoint = Git::new(git.to_owned())?.endpoint(host, repository, remote, branch)?;
         Ok(Self {
             host: host.clone(),
             repository: repository.to_owned(),
@@ -126,7 +126,7 @@ impl FetchPreview {
         FetchReview {
             remote: self.endpoint.remote.clone(),
             branch: self.endpoint.branch.clone(),
-            source: self.endpoint.source.clone(),
+            source: self.endpoint.source().to_owned(),
             repository: self.repository.clone(),
         }
     }
@@ -165,7 +165,7 @@ impl FetchApproval {
             .prefix(".fetch-")
             .tempdir_in(&root)
             .map_err(|e| io_error("stage Git fetch", &root, e))?;
-        let oid = git.fetch_inbox(stage.path(), &p.endpoint)?;
+        let oid = git.fetch_inbox(&p.host, stage.path(), &p.endpoint)?;
         let source = observation::checked_parent(stage.path())?;
         match fs::renameat_with(
             &source.directory,
