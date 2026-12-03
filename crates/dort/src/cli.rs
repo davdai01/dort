@@ -191,6 +191,10 @@ enum GitCommand {
     },
     /// Review and activate an exact fetched commit.
     Activate { commit: String },
+    /// List previously used pinned commits and restore availability.
+    Versions,
+    /// Review and restore a previously used pinned commit.
+    RestoreVersion { full_commit_id: String },
     /// Working-tree and index status, including untracked names.
     Status,
     /// Tracked diff. Untracked files are excluded.
@@ -1379,6 +1383,19 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                         }
                     }
                 }
+                GitCommand::Versions => {
+                    let versions = dort_core::sync::versions(&host, &root)?;
+                    if cli.json {
+                        print_git_json(&versions)?;
+                    } else {
+                        println!("{}", versions.human());
+                    }
+                }
+                GitCommand::RestoreVersion { full_commit_id } => {
+                    let commit = dort_core::pins::CommitOid::parse(full_commit_id)?;
+                    let preview = dort_core::sync::Preview::restore_version(&host, &root, commit)?;
+                    return sync_change(cli, preview);
+                }
                 GitCommand::Status => {
                     let report =
                         git::Git::new(crate::environment::resolve_git()?)?.status(&root)?;
@@ -1813,6 +1830,11 @@ fn sync_change(cli: &Cli, preview: dort_core::sync::Preview) -> dort_core::Resul
         print_git_json(&applied)?;
     } else if applied.review.action == dort_core::sync::Action::SwitchToLive {
         println!("Switched to live. Operation: {}", applied.transaction_id);
+    } else if applied.review.action == dort_core::sync::Action::RestoreVersion {
+        println!(
+            "Restored pinned version {}. Operation: {}",
+            applied.review.candidate, applied.transaction_id
+        );
     } else {
         println!(
             "Pinned version {}. Operation: {}",

@@ -15,6 +15,7 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
     match overlay {
         Overlay::Ignored { .. }
         | Overlay::Profiles(_)
+        | Overlay::Versions { .. }
         | Overlay::Repositories { .. }
         | Overlay::Generated(_)
         | Overlay::HostValues(_)

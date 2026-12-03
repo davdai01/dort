@@ -258,6 +258,7 @@ impl Topic {
                 Overlay::Repositories { .. } => Some(Self::Repositories),
                 Overlay::Profiles(picker) if picker.standalone => Some(Self::StandaloneProfiles),
                 Overlay::Profiles(_) => Some(Self::TemporaryProfiles),
+                Overlay::Versions { .. } => Some(Self::Git(super::git::Comparison::Status)),
             };
             if let Some(topic) = topic {
                 return topic;

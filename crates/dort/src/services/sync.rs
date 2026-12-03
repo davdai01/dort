@@ -1,6 +1,8 @@
 use dort_core::{Result, context::HostContext, sync};
 use std::path::Path;
 
+pub const RESTORE_LABEL: &str = "Restore pinned version";
+
 pub enum Preview {
     Fetch(Box<sync::FetchPreview>),
     Change(Box<sync::Preview>),
@@ -62,6 +64,7 @@ impl Preview {
                 sync::Action::Repair => "Repair pin",
                 sync::Action::Activate => "Activate pinned version",
                 sync::Action::SwitchToLive => "Switch to live",
+                sync::Action::RestoreVersion => RESTORE_LABEL,
             },
         }
     }

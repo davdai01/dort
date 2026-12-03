@@ -185,6 +185,7 @@ impl Topic {
                     "Read one entry" => GIT_PATCH,
                     "Choose the repository" => "Use More to choose a Git root or return to the current file repository. Refresh after changing files outside Dort.",
                     "Check incoming" => "Choose Check incoming (i) for a repository with pins. Review the remote and branch before fetching. Approve activation separately after reviewing the exact commit.",
+                    "Restore a version" => "Choose Versions (v), select a previous pinned commit, and press Enter to review. Read the effects, then press y to restore or Esc to cancel.",
                 )
             }
             Self::Git(Comparison::Unstaged) => {

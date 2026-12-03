@@ -31,6 +31,9 @@ git -C "$DORT_REPO" remote add origin "$upstream"
 python3 "$driver" tui "$name" --label pin-review --size 30 120 "wait:loaded." "send:'f'" "wait:Managed" "send:'\x1b[B'" "send:'p'" "wait:Exact commit" "snap:pin-review" "send:'\x1b'"
 [ "$(readlink "$HOME/.pin")" = "$DORT_REPO/settings" ]
 python3 "$driver" tui "$name" --label pin-approve --size 30 120 "wait:loaded." "send:'f'" "wait:Managed" "send:'\x1b[B'" "send:'p'" "wait:Exact commit" "wait:y Pin version" "send:'y'" "wait:Pinned version change" "snap:pin-result"
+python3 "$driver" tui "$name" --label no-previous-versions --size 20 96 \
+  "wait:loaded." "send:'g'" "wait:v Versions" "send:'v'" "wait:No previous pinned versions." \
+  "snap:empty-versions" "send:'\x1b'"
 retained=$(readlink "$HOME/.pin")
 [ "$retained" != "$DORT_REPO/settings" ]
 head=$(git -C "$DORT_REPO" rev-parse HEAD)
@@ -106,6 +109,35 @@ printf 'settings filter=required\n' > "$upstream/.gitattributes"
 commit "$upstream" 'Declare required filter'
 check_blocked content-filter 'external content filter'
 printf 'CLI activation, blocked incoming reviews and link checks passed.\n' > "$DORT_EVIDENCE/cli-outcome.txt"
+third_link=$(readlink "$HOME/.pin")
+transactions=$(ls -1 "$state_repo/transactions")
+python3 "$driver" cli "$name" --label versions -- --json git versions
+python3 "$driver" cli "$name" --label restore-preview -- --dry-run --json git restore-version "$head"
+refused=0
+python3 "$driver" cli "$name" --label restore-no-approval -- --json git restore-version "$head" || refused=$?
+[ "$refused" = 2 ]
+python3 "$driver" tui "$name" --label restore-cancel --size 22 100 \
+  "wait:loaded." "send:'g'" "wait:v Versions" "send:'v'" "wait:Pinned versions" \
+  "send:'\x1b[B'" "send:'\r'" "wait:Exact commit: $head" "wait:Active commit: $third" \
+  "send:'\r'" "snap:restore-review" "send:'\x1b'" "wait:Pinned versions" "send:'\x1b'"
+[ "$(ls -1 "$state_repo/transactions")" = "$transactions" ]
+[ "$(readlink "$HOME/.pin")" = "$third_link" ]
+python3 "$driver" tui "$name" --label restore-approve --size 17 64 \
+  "wait:loaded." "send:'g'" "wait:v Versions" "send:'v'" "wait:Pinned versions" \
+  "send:'\x1b[B'" "send:'\r'" "wait:Exact commit: $head" "send:'y'" "sleep:0.15" \
+  "wait:Exact commit: $head" "snap:early-y" "send:'\x1b[F'" \
+  "wait:y Restore pinned version" "send:'y'" "wait:Restore pinned version completed." "snap:restored"
+[ "$(readlink "$HOME/.pin")" = "$retained" ]
+[ "$(cat "$HOME/.pin")" = 'initial settings' ]
+record_state after-tui-restore
+PATH=/no-external-programs "$bin" --yes --json git restore-version "$incoming" > "$DORT_EVIDENCE/cli-restored.json"
+[ "$(cat "$HOME/.pin")" = 'incoming settings' ]
+[ "$(readlink "$HOME/.live")" = "$DORT_REPO/settings" ]
+[ "$(cat "$HOME/.live")" = 'working tree edit' ]
+[ "$(git -C "$DORT_REPO" rev-parse HEAD)" = "$head" ]
+[ "$(git -C "$DORT_REPO" show-ref)" = "$refs" ]
+shasum -c "$DORT_EVIDENCE/index.sha1"
+record_state after-cli-restore
 trap - EXIT
 python3 "$driver" cleanup "$name"
 python3 "$driver" doctor

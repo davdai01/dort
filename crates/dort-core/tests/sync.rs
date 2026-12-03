@@ -14,7 +14,7 @@ use dort_core::{
 };
 use std::{
     fs,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -138,6 +138,19 @@ mode = "link"
     fn pin_record(&self) -> PathBuf {
         self.state().join("pins/active.json")
     }
+    fn activate(&self, content: &str) -> CommitOid {
+        self.change(content);
+        let Incoming::Available { review } = self.fetch().approve().execute().unwrap() else {
+            panic!("expected a fast-forward update");
+        };
+        review.approve().execute().unwrap().review.candidate
+    }
+    fn restore(&self, commit: &CommitOid) -> dort_core::Result<Preview> {
+        Preview::restore_version(&self.home.host, &self.repo, commit.clone())
+    }
+    fn versions(&self) -> sync::Versions {
+        sync::versions(&self.home.host, &self.repo).unwrap()
+    }
     fn change(&self, content: &str) {
         fs::write(self.remote.join("settings"), content).unwrap();
         self.commit();
@@ -189,6 +202,210 @@ fn exact_commit_changes_only_the_pin_and_fetch_never_touches_checkout_or_home() 
     let plan = planner::plan(planner::observe(&f.home.host, &f.repo, &[], Request::Apply).unwrap());
     assert!(!plan.has_blockers());
     assert!(matches!(plan.files[1].outcome, planner::Outcome::NoOp));
+}
+
+#[test]
+fn restores_a_completed_version_offline_without_changing_membership_or_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let target = f.target("pin");
+    let live = f.target("live");
+    assert!(f.versions().previous.is_empty());
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    let first_link = fs::read_link(&target).unwrap();
+    Preview::pin(host, &f.repo, &f.git, "live")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    assert!(f.versions().previous.is_empty());
+    let second = f.activate("second\n");
+    let third = f.activate("third\n");
+    let third_link = fs::read_link(&target).unwrap();
+    Preview::switch_to_live(host, &f.repo, "live")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    let checkout = f.repo.join("settings");
+    fs::write(&checkout, "uncommitted checkout edit\n").unwrap();
+    let manifest = f.repo.join("dort.toml");
+    let content = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("# Later manifest edit\n{content}")).unwrap();
+    let manifest_bytes = fs::read(&manifest).unwrap();
+    let refs = f.run(&f.repo, &["show-ref"]);
+    let index = fs::read(f.repo.join(".git/index")).unwrap();
+    let head = f.head(&f.repo);
+    fs::rename(f.repo.join(".git"), f.repo.join("git-away")).unwrap();
+    fs::rename(f.state().join("inbox"), f.state().join("inbox-away")).unwrap();
+    fs::rename(&f.remote, f.remote.with_extension("offline")).unwrap();
+
+    let versions = f.versions();
+    assert_eq!(versions.active.as_ref(), Some(&third));
+    assert_eq!(
+        versions
+            .previous
+            .iter()
+            .map(|row| &row.commit)
+            .collect::<Vec<_>>(),
+        [&second, &first]
+    );
+    assert_eq!(
+        versions.most_recent_usable().map(|row| &row.commit),
+        Some(&second)
+    );
+    let preview = f.restore(&first).unwrap();
+    let review = preview.review();
+    assert_eq!(review.action, sync::Action::RestoreVersion);
+    assert_eq!(review.active.as_ref(), Some(&third));
+    assert_eq!(review.candidate, first);
+    assert_eq!(review.pinned_links.len(), 1);
+    assert_eq!(review.pinned_links[0].target, target);
+    assert_eq!(review.pinned_links[0].before.as_ref(), Some(&third_link));
+    assert_eq!(review.pinned_links[0].after, first_link);
+    drop(preview);
+    assert_eq!(fs::read_link(&target).unwrap(), third_link);
+    assert_eq!(fs::read(&target).unwrap(), b"third\n");
+    let applied = f.restore(&first).unwrap().approve().execute().unwrap();
+    assert!(recovery::preview(host, &f.repo_id, &applied.transaction_id).is_err());
+    assert_eq!(fs::read_link(&target).unwrap(), first_link);
+    assert_eq!(fs::read(&target).unwrap(), b"first\n");
+    assert_eq!(fs::read_link(&live).unwrap(), checkout);
+    assert_eq!(fs::read(&live).unwrap(), b"uncommitted checkout edit\n");
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_bytes);
+    assert_eq!(sync::status(host, &f.repo).unwrap().len(), 1);
+    assert_eq!(f.versions().active, Some(first));
+    fs::rename(f.repo.join("git-away"), f.repo.join(".git")).unwrap();
+    assert_eq!(f.head(&f.repo), head);
+    assert_eq!(f.run(&f.repo, &["show-ref"]), refs);
+    assert_eq!(fs::read(f.repo.join(".git/index")).unwrap(), index);
+}
+
+#[test]
+fn old_version_without_all_current_bindings_is_unavailable() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    f.activate("second\n");
+    fs::write(f.repo.join("settings"), "second\n").unwrap();
+    Preview::pin(&f.home.host, &f.repo, &f.git, "live")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    let before = fs::read(f.pin_record()).unwrap();
+    let versions = f.versions();
+    assert!(versions.most_recent_usable().is_none());
+    assert_eq!(versions.previous[0].commit, first);
+    assert!(
+        versions.previous[0]
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains("pinned file live")
+    );
+    assert!(
+        f.restore(&first)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("pinned file live")
+    );
+    assert_eq!(fs::read(f.pin_record()).unwrap(), before);
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"second\n");
+    assert_eq!(fs::read(f.target("live")).unwrap(), b"second\n");
+}
+
+#[test]
+fn refuses_stale_target_missing_or_changed_bytes_and_removed_history() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.pin().approve().execute().unwrap();
+    let old = fs::read_link(f.target("pin")).unwrap();
+    f.activate("second\n");
+    let target = f.target("pin");
+    let current = fs::read_link(&target).unwrap();
+    let record = fs::read(f.pin_record()).unwrap();
+    let first_commit = &first.review.candidate;
+    let preview = f.restore(first_commit).unwrap();
+    fs::remove_file(&target).unwrap();
+    fs::write(&target, "conflicting Home file\n").unwrap();
+    assert!(preview.approve().execute().is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"conflicting Home file\n");
+    assert!(f.versions().most_recent_usable().is_none());
+    fs::remove_file(&target).unwrap();
+    std::os::unix::fs::symlink(&current, &target).unwrap();
+
+    let preview = f.restore(first_commit).unwrap();
+    let saved = old.with_extension("saved");
+    fs::rename(&old, &saved).unwrap();
+    assert!(preview.approve().execute().is_err());
+    assert!(f.versions().most_recent_usable().is_none());
+    assert!(f.restore(first_commit).is_err());
+    fs::write(&old, "wrong retained bytes\n").unwrap();
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(f.versions().most_recent_usable().is_none());
+    assert!(f.restore(first_commit).is_err());
+    fs::rename(&saved, &old).unwrap();
+
+    let preview = f.restore(first_commit).unwrap();
+    let tx = f.state().join("transactions").join(&first.transaction_id);
+    fs::rename(&tx, f.state().join("history-away")).unwrap();
+    assert!(f.versions().previous.is_empty());
+    assert!(preview.approve().execute().is_err());
+    assert_eq!(fs::read_link(&target).unwrap(), current);
+    assert_eq!(fs::read(f.pin_record()).unwrap(), record);
+}
+
+#[test]
+fn interrupted_restore_returns_to_exact_before_state() {
+    for stop in 0..=2 {
+        let Some(f) = Fixture::new() else { return };
+        let host = &f.home.host;
+        let first = f.pin().approve().execute().unwrap().review.candidate;
+        let old_link = fs::read_link(f.target("pin")).unwrap();
+        let active = f.activate("second\n");
+        let target = f.target("pin");
+        let retained = fs::read_link(&target).unwrap();
+        let inode = fs::symlink_metadata(&target).unwrap().ino();
+        let record = fs::read(f.pin_record()).unwrap();
+        let result = f
+            .restore(&first)
+            .unwrap()
+            .approve()
+            .execute_with_observer(|event| {
+                if event.sequence == stop {
+                    Err(Error::Invalid("interrupted".into()))
+                } else {
+                    Ok(())
+                }
+            });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_link(&target).unwrap(),
+            if stop == 0 { &retained } else { &old_link }.as_path()
+        );
+        assert!(sync::versions(host, &f.repo).is_err());
+        let pending = journal::diagnose(host)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.blocks_writes())
+            .unwrap();
+        fs::remove_file(&old_link).unwrap();
+        let rollback = recovery::preview(host, &f.repo_id, &pending.transaction_id).unwrap();
+        let lock = WriterLock::acquire(host).unwrap();
+        recovery::execute(
+            host,
+            &lock,
+            recovery::Approval::from_preview(rollback).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fs::read_link(&target).unwrap(), retained);
+        assert_eq!(fs::symlink_metadata(&target).unwrap().ino(), inode);
+        assert_eq!(fs::read(&target).unwrap(), b"second\n");
+        assert_eq!(fs::read(f.pin_record()).unwrap(), record);
+        let versions = f.versions();
+        assert_eq!(versions.active, Some(active));
+        assert!(versions.most_recent_usable().is_none());
+    }
 }
 
 #[test]
@@ -693,7 +910,6 @@ fn rewind_divergence_and_conflicting_retained_bytes_never_replace_the_active_pin
         panic!()
     };
     let destination = review.review().pinned_links[0].after.clone();
-    use std::os::unix::fs::PermissionsExt;
     fs::create_dir(destination.parent().unwrap()).unwrap();
     fs::set_permissions(
         destination.parent().unwrap(),

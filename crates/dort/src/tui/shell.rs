@@ -112,6 +112,10 @@ pub enum Overlay {
     },
     Form(Form),
     Profiles(Box<ProfilePicker>),
+    Versions {
+        report: dort_core::sync::Versions,
+        selected: usize,
+    },
     About,
     Secrets(Box<super::secrets::Page>),
     DraftAbout(Form),
@@ -125,6 +129,7 @@ pub enum Action {
     GitDefault,
     GitStatus,
     GitIncoming,
+    GitVersions,
     Pin,
     RepairPin,
     SwitchToLive,
@@ -212,6 +217,7 @@ impl Action {
             Self::GitDefault => "Git: use current file repository root",
             Self::GitStatus => "Git: Status",
             Self::GitIncoming => "Check incoming",
+            Self::GitVersions => "Versions",
             Self::Pin => "Pin version",
             Self::RepairPin => "Repair pin",
             Self::SwitchToLive => "Switch to live",
@@ -303,6 +309,7 @@ pub struct Shell {
 }
 pub enum Intent {
     Unignore(std::path::PathBuf),
+    RestoreVersion(dort_core::pins::CommitOid),
     OpenGeneratedContent,
     Action(Action),
     Submit(Form),
@@ -537,7 +544,12 @@ impl Shell {
         }
         if matches!(
             self.overlay,
-            Some(Overlay::Profiles(_) | Overlay::Repositories { .. } | Overlay::Ignored { .. })
+            Some(
+                Overlay::Profiles(_)
+                    | Overlay::Repositories { .. }
+                    | Overlay::Ignored { .. }
+                    | Overlay::Versions { .. }
+            )
         ) {
             if key.code == KeyCode::F(3) {
                 self.picker_details = !self.picker_details;
@@ -625,6 +637,32 @@ impl Shell {
             Overlay::About => {
                 if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?')) {
                     self.overlay = None;
+                }
+            }
+            Overlay::Versions { report, selected } => {
+                let last = report.previous.len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Esc => self.overlay = None,
+                    KeyCode::Down | KeyCode::Char('j') => *selected = (*selected + 1).min(last),
+                    KeyCode::Up | KeyCode::Char('k') => *selected = selected.saturating_sub(1),
+                    KeyCode::PageDown => {
+                        *selected = (*selected + usize::from(self.page_rows.get())).min(last)
+                    }
+                    KeyCode::PageUp => {
+                        *selected = selected.saturating_sub(usize::from(self.page_rows.get()))
+                    }
+                    KeyCode::Home => *selected = 0,
+                    KeyCode::End => *selected = last,
+                    KeyCode::Enter => {
+                        if let Some(version) = report
+                            .previous
+                            .get(*selected)
+                            .filter(|version| version.problem.is_none())
+                        {
+                            return Some(Intent::RestoreVersion(version.commit.clone()));
+                        }
+                    }
+                    _ => (),
                 }
             }
             Overlay::Profiles(picker) => {

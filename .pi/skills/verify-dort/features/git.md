@@ -66,6 +66,12 @@ The script uses a real local Git remote and a disposable HOME with two links to 
 
 The script also previews and approves a later exact commit with the CLI. It compares both links and their bytes, the checkout's index and refs, the retained prior version, and operation history. It keeps the screen and CLI evidence under `temp/verify-dort/runs/sync-proof/evidence/`. The core tests exercise stale approvals, refused inputs, and recovery after interrupted exchanges.
 
+### Prove restore
+
+The same script activates two updates, then runs `dort git versions` and `dort --dry-run --json git restore-version FULL_COMMIT_ID`. It checks that a write without `--yes` is refused in JSON mode.
+
+In the TUI, press `g`, `v`, Down, then Enter to review the original commit. Press Esc to cancel. Repeat, press End to read the last effect, then press `y` when **Restore pinned version** appears. The script checks the exact link and its bytes, then runs `dort --yes --json git restore-version FULL_COMMIT_ID` with Git off `PATH`. The live link, checkout edit, refs, and index stay unchanged.
+
 ## Observable end state
 
 - Status lists each changed path with a kind (`untracked`, `modified`, `added`, …).

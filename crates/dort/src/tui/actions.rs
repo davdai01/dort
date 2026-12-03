@@ -673,11 +673,10 @@ impl Approved {
                 sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
                 sync::Approval::Change(approval) => {
                     let result = approval.execute_with_observer(observer)?;
-                    let operation = if result.review.action == dort_core::sync::Action::SwitchToLive
-                    {
-                        "Switch to live"
-                    } else {
-                        "Pinned version change"
+                    let operation = match result.review.action {
+                        dort_core::sync::Action::SwitchToLive => "Switch to live",
+                        dort_core::sync::Action::RestoreVersion => sync::RESTORE_LABEL,
+                        _ => "Pinned version change",
                     };
                     (operation, Some(result.transaction_id), None)
                 }
@@ -943,6 +942,8 @@ pub enum Task {
     Diagnostics,
     HostValues,
     Git(super::git::Read),
+    Versions(PathBuf),
+    ReviewRestoreVersion(PathBuf, dort_core::pins::CommitOid),
     ReviewIncoming {
         root: PathBuf,
         remote: String,
@@ -1044,6 +1045,7 @@ pub enum Output {
     Diagnostics(Diagnostics),
     HostValues(Vec<dort_core::generated::HostValue>),
     Git(super::git::Metadata),
+    Versions(dort_core::sync::Versions),
     Incoming(dort_core::sync::Incoming),
     GitPreview(super::git::PreviewReport),
     ToolsSettingsDetected(crate::services::inspection_defaults::SettingsEditor),
@@ -1375,6 +1377,13 @@ pub fn perform_scoped_with_install_progress(
         })),
         Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
         Task::Git(read) => read.perform().map(Output::Git),
+        Task::Versions(root) => dort_core::sync::versions(host, &root).map(Output::Versions),
+        Task::ReviewRestoreVersion(root, commit) => {
+            let preview = dort_core::sync::Preview::restore_version(host, &root, commit)?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
+                Box::new(preview),
+            ))))
+        }
         Task::ReviewIncoming {
             root,
             remote,

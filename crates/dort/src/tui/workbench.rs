@@ -42,6 +42,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::Profiles => "t",
         Action::GitStatus => "z",
         Action::GitIncoming => "i",
+        Action::GitVersions => "v",
         Action::Pin | Action::RepairPin => "p",
         Action::SwitchToLive => "s",
         Action::GitUnstaged => "u",
@@ -618,7 +619,7 @@ fn overlay(frame: &mut Frame, inner: Rect, app: &App, overlay: &Overlay) {
         Overlay::Ignored { paths, selected } => {
             super::ignored::draw(frame, inner, app, paths, *selected)
         }
-        Overlay::Profiles(_) | Overlay::Repositories { .. } => {
+        Overlay::Profiles(_) | Overlay::Repositories { .. } | Overlay::Versions { .. } => {
             super::pickers::draw(frame, inner, app, overlay)
         }
         Overlay::Form(form) if app.shell.form_details => {
@@ -872,14 +873,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 }
                 Tab::Files => super::files::draw(frame, body, app),
                 Tab::Git => {
-                    if !app.git_view.text_entry()
-                        && app.action_reason(Action::GitIncoming).is_none()
-                    {
-                        app.hits.present(ui::ActionButton {
-                            label: Action::GitIncoming.label(),
-                            key: "i",
-                            target: Target::Action(Action::GitIncoming),
-                        });
+                    if !app.git_view.text_entry() {
+                        for action in [Action::GitVersions, Action::GitIncoming] {
+                            if app.action_reason(action).is_none() {
+                                app.presented(
+                                    action.label(),
+                                    shortcut(action),
+                                    Target::Action(action),
+                                );
+                            }
+                        }
                     }
                     app.git_view.draw(frame, body, app.busy, &app.hits);
                 }

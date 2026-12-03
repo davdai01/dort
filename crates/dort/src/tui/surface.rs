@@ -27,6 +27,7 @@ impl App {
         match self.shell.overlay {
             Some(Overlay::Repositories { .. }) => Some("Choose repository"),
             Some(Overlay::Profiles(_)) => Some("Choose temporary profiles"),
+            Some(Overlay::Versions { .. }) => Some("Pinned versions"),
             Some(Overlay::About) => Some("About Dort"),
             _ => None,
         }
