@@ -182,7 +182,7 @@ enum ProfileChoice {
 enum GitCommand {
     /// Review and fetch one branch into Dort's private inbox.
     Incoming {
-        /// Configured remote, absolute local Git path or credential-free HTTPS URL.
+        /// Configured remote, absolute local Git path, HTTPS URL or SSH remote.
         #[arg(long)]
         remote: Option<String>,
         /// Branch on the remote. Defaults to the upstream or current branch.

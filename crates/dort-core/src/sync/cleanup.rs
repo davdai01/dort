@@ -32,8 +32,8 @@ pub enum CleanupStore {
 impl CleanupStore {
     fn label(self) -> &'static str {
         match self {
-            Self::RetainedFiles => "Retained pin files",
-            Self::Inbox => "Fetched copy in inbox",
+            Self::RetainedFiles => "Saved pinned files",
+            Self::Inbox => "Fetched Git copy",
         }
     }
 }
