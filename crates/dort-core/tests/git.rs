@@ -1,6 +1,9 @@
 mod support;
 
-use dort_core::git::Git;
+use dort_core::{
+    bootstrap::{ClonePreview, CloneResult},
+    git::Git,
+};
 use std::{
     fs,
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
@@ -46,8 +49,9 @@ impl Fixture {
         Some(fixture)
     }
 
-    fn command(&self, args: &[&str]) {
-        let output = Command::new(&self.executable)
+    fn git_command(&self) -> Command {
+        let mut command = Command::new(&self.executable);
+        command
             .env_clear()
             .env("HOME", &self.home.host.home)
             .env("PATH", "/no-external-programs")
@@ -64,15 +68,18 @@ impl Fixture {
                 "user.email=test@example.invalid",
                 "-c",
                 "commit.gpgSign=false",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
+            ]);
+        command
+    }
+
+    fn command(&self, args: &[&str]) -> Vec<u8> {
+        let output = self.git_command().args(args).output().unwrap();
         assert!(
             output.status.success(),
             "fixture Git failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        output.stdout
     }
 
     fn commit(&self) {
@@ -204,11 +211,7 @@ fn configured_helpers_do_not_execute_and_filters_partial_clones_fail_closed() {
     f.command(&["config", "diff.external", program]);
     f.command(&["config", "diff.danger.command", program]);
     f.command(&["config", "diff.danger.textconv", program]);
-    fs::write(
-        f.root.join(".gitattributes"),
-        "tracked diff=danger filter=danger\n",
-    )
-    .unwrap();
+    fs::write(f.root.join(".gitattributes"), "tracked diff=danger\n").unwrap();
     let before = snapshot(&f.root);
     f.git.status(&f.root).unwrap();
     f.git.diff(&f.root, false, true).unwrap();
@@ -247,6 +250,183 @@ fn configured_helpers_do_not_execute_and_filters_partial_clones_fail_closed() {
             .to_string()
             .contains("refused")
     );
+}
+
+#[test]
+fn review_refuses_filters_in_worktree_index_and_repository_attributes() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let dir = f.root.join("nested\npath");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("file"), "not an attributes file filter=ignored\n").unwrap();
+    let attrs = f.root.join(".gitattributes");
+    fs::write(
+        &attrs,
+        "# ignored filter=driver\n\"a filter=pattern\" text\n* -filter\n* !filter\n",
+    )
+    .unwrap();
+    f.commit();
+    fs::write(f.root.join(".gitignore"), ".gitattributes\n").unwrap();
+    f.git.status(&f.root).unwrap();
+    f.git.diff(&f.root, false, true).unwrap();
+
+    let refuses_review = || {
+        let before = snapshot(&f.root);
+        for error in [
+            f.git.status(&f.root).unwrap_err(),
+            f.git.diff(&f.root, false, true).unwrap_err(),
+            f.git.diff(&f.root, true, false).unwrap_err(),
+            f.git
+                .selected_patch(&f.root, false, "nested\npath/file", None)
+                .unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("content filter"), "{error}");
+            assert!(!error.to_string().contains("PRIVATE-DRIVER"));
+        }
+        assert_eq!(before, snapshot(&f.root));
+    };
+    let nested_attrs = dir.join(".gitattributes");
+    fs::write(&nested_attrs, "* filter=PRIVATE-DRIVER\n").unwrap();
+    refuses_review();
+    fs::remove_file(nested_attrs).unwrap();
+
+    fs::write(&attrs, "[attr]example filter=PRIVATE-DRIVER\n").unwrap();
+    f.command(&["add", ".gitattributes"]);
+    fs::write(&attrs, "* text\n").unwrap();
+    refuses_review();
+
+    let staged = f.command(&["rev-parse", ":.gitattributes"]);
+    f.command(&["update-index", "--force-remove", ".gitattributes"]);
+    fs::remove_file(&attrs).unwrap();
+    let mut index = f
+        .git_command()
+        .args(["update-index", "--index-info"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    let oid = std::str::from_utf8(&staged).unwrap().trim();
+    writeln!(
+        index.stdin.take().unwrap(),
+        "100644 {oid} 2\t.gitattributes"
+    )
+    .unwrap();
+    assert!(index.wait().unwrap().success());
+    refuses_review();
+    fs::write(&attrs, "* text\n").unwrap();
+    f.command(&["add", ".gitattributes"]);
+
+    let info = f.root.join(".git/info/attributes");
+    fs::write(&info, "\u{feff}\"*\"filter=PRIVATE-DRIVER\n").unwrap();
+    refuses_review();
+    fs::remove_file(info).unwrap();
+
+    let outside = f.root.with_file_name("outside");
+    fs::rename(&dir, &outside).unwrap();
+    fs::write(outside.join(".gitattributes"), "* filter=PRIVATE-DRIVER\n").unwrap();
+    symlink(outside, &dir).unwrap();
+    let error = f.git.status(&f.root).unwrap_err().to_string();
+    assert!(
+        error.contains("attributes are behind a directory symlink"),
+        "{error}"
+    );
+}
+
+#[test]
+fn clone_checks_local_config_and_the_incoming_tree_before_checkout() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let home_file = f.home.host.home.join(".editor");
+    fs::write(&home_file, "untouched\n").unwrap();
+    fs::write(f.root.join("settings"), "cloned\n").unwrap();
+    fs::write(
+        f.root.join("dort.toml"),
+        "schema=1\n[[files]]\nid='editor'\nsource='settings'\ntarget='~/.editor'\nmode='link'\n",
+    )
+    .unwrap();
+    f.commit();
+    let base = f.root.parent().unwrap();
+    let clone = |name: &str| {
+        ClonePreview::prepare(
+            &f.home.host,
+            f.root.to_str().unwrap(),
+            &base.join(name),
+            &f.executable,
+        )
+        .unwrap()
+        .approve()
+        .execute(&f.home.host)
+    };
+
+    f.command(&["config", "filter.danger.required", "true"]);
+    let error = clone("blocked-config").unwrap_err().to_string();
+    assert!(error.contains("configured content filter"), "{error}");
+    assert!(!base.join("blocked-config").exists());
+    f.command(&["config", "--unset", "filter.danger.required"]);
+    clone("normal").unwrap();
+    let normal = base.join("normal");
+    assert_eq!(fs::read(normal.join("settings")).unwrap(), b"cloned\n");
+    let status = f.git.status(&normal).unwrap();
+    assert!(status.entries.is_empty());
+    assert!(status.branch.iter().any(|line| line == "head main"));
+
+    let dir = f.root.join("nested");
+    fs::create_dir(&dir).unwrap();
+    let attrs = dir.join(".gitattributes");
+    fs::write(&attrs, "* filter=PRIVATE-DRIVER\n").unwrap();
+    f.commit();
+    fs::write(&attrs, "* text\n").unwrap();
+    let before = snapshot(&f.root);
+    let error = clone("blocked-tree").unwrap_err().to_string();
+    assert!(error.contains("content filter"), "{error}");
+    assert!(!error.contains("PRIVATE-DRIVER"));
+    assert!(!base.join("blocked-tree").exists());
+    let partial = fs::read_dir(base)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".dort-clone-")
+        })
+        .unwrap();
+    assert_eq!(fs::read_dir(partial).unwrap().count(), 1);
+    assert_eq!(before, snapshot(&f.root));
+
+    fs::remove_file(&attrs).unwrap();
+    symlink("* filter=PRIVATE-DRIVER", &attrs).unwrap();
+    f.commit();
+    let error = clone("blocked-symlink-blob").unwrap_err().to_string();
+    assert!(error.contains("content filter"), "{error}");
+    assert!(!base.join("blocked-symlink-blob").exists());
+    assert_eq!(fs::read(home_file).unwrap(), b"untouched\n");
+}
+
+#[test]
+fn an_empty_clone_is_kept_unregistered() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let destination = f.root.with_file_name("empty");
+    let result = ClonePreview::prepare(
+        &f.home.host,
+        f.root.to_str().unwrap(),
+        &destination,
+        &f.executable,
+    )
+    .unwrap()
+    .approve()
+    .execute_with_result(&f.home.host)
+    .unwrap();
+    assert!(
+        matches!(result, CloneResult::InvalidManifest { repository, .. } if repository == destination)
+    );
+    assert!(destination.join(".git").is_dir());
+    assert!(!f.home.host.config_dir.exists());
 }
 
 #[test]
@@ -363,7 +543,7 @@ fn missing_git_invalid_protocol_and_stderr_are_safe() {
             "configuration inspection failed",
         ),
         (
-            "for arg do case \"$arg\" in config) exit 1;; rev-parse) pwd -P; exit 0;; status) printf 'bad'; exit 0;; esac; done",
+            "for arg do case \"$arg\" in config|grep) exit 1;; --show-toplevel) pwd -P; exit 0;; --git-path) printf '.git/info/attributes\\n'; exit 0;; ls-files) exit 0;; status) printf 'bad'; exit 0;; esac; done",
             "NUL protocol",
         ),
     ] {

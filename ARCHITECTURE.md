@@ -17,7 +17,7 @@ Dort turns a Git-tracked manifest into reviewed local changes. This page covers 
 4. **Write.** Take the application lock, revalidate sources and paths, record the intended change durably, then mutate. Verification follows.
 5. **Recover.** An interrupted or failed write keeps a private record. Recovery is explicit. Nothing replays on startup.
 
-File writes use same-filesystem atomic rename, private backups and safe path checks. Tool installs use the package manager with a fixed command line, cleared environment and bounded output. Git access is read-only with fixed arguments.
+File writes use same-filesystem atomic rename, private backups and safe path checks. Tool installs use the package manager with a fixed command line, cleared environment and bounded output. Git inspection is read-only and uses fixed arguments. Clone and sync use isolated Git repositories. Pins store an exact commit and private, verified files. An approved change exchanges direct Home symlinks and writes the pin record last. Recovery uses durable intent and observed file identities to reverse interrupted exchanges.
 
 ## Persistence
 

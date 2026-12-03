@@ -15,7 +15,8 @@ use ui::reader::{field, section};
 
 pub fn rollback(row: &Diagnosis) -> bool {
     row.problem.is_none()
-        && matches!(row.journal_schema, Some(1 | 2 | 4 | 5 | 6))
+        && (matches!(row.journal_schema, Some(1 | 2 | 4 | 5 | 6))
+            || row.journal_schema == Some(7) && row.phase.is_some_and(|phase| !phase.terminal()))
         && row.phase.is_some_and(|p| p != Phase::RolledBack)
 }
 pub fn abandon(row: &Diagnosis) -> bool {
@@ -49,6 +50,7 @@ fn kind(row: &Diagnosis) -> &'static str {
         Some(3) => "Repository setup",
         Some(4) => "File batch",
         Some(5 | 6) => "Tool declaration",
+        Some(7) => "Pinned version change",
         _ => "Unknown operation",
     }
 }

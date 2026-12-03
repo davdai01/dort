@@ -266,6 +266,7 @@ fn execute_inner(
         .inputs
         .files
         .iter()
+        .filter(|f| f.pinned.is_none())
         .map(|f| {
             Ok(Watch {
                 mapping: f.mapping.clone(),
@@ -722,6 +723,11 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
     let manifest = Manifest::parse(
         std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("manifest must be UTF-8".into()))?,
     )?;
+    let inventory = crate::pins::Inventory::load(host)?;
+    inventory.verify_manifest(host, &h.repository, Some(&h.repository_id), &manifest)?;
+    for watch in &h.watches {
+        inventory.guard_target(&watch.destination.path)?;
+    }
     let active = h.profiles.iter().cloned().collect();
     if h.environment_file.is_some() {
         if h.action != Action::Apply {
@@ -736,7 +742,10 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
         .iter()
         .filter(|m| {
             if h.action == Action::Apply {
-                selected(&m.profiles, &active)
+                inventory
+                    .group(Some(&h.repository_id))
+                    .is_none_or(|group| !group.pins.contains_key(&m.id))
+                    && selected(&m.profiles, &active)
                     && h.environment_file.as_ref().is_none_or(|id| *id == m.id)
             } else {
                 m.id == h.watches[0].mapping.id
@@ -788,6 +797,7 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
             .watches
             .iter()
             .map(|w| planner::FileSnapshot {
+                pinned: None,
                 mapping: w.mapping.clone(),
                 source_path: Some(w.source.path.clone()),
                 target_path: w.destination.path.clone(),
@@ -861,6 +871,7 @@ pub fn rollback(
     mut observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     lock.check_context(host)?;
+    crate::pin_journal::guard_pending(host)?;
     let mut j = Journal::open(host, repository_id, transaction_id)?;
     validate_scope(host, &j)?;
     if j.record.phase == Phase::RolledBack {

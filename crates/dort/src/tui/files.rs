@@ -174,16 +174,26 @@ fn details(app: &App) -> Text<'static> {
             .filter(|_| app.visible_file_rows().contains(&app.selected))
         {
             lines.push(section(&row.id));
+            let status =
+                if row.mode == FileMode::Link && row.pinned.is_none() && data.files_error.is_none()
+                {
+                    format!("{} · Live link", row.state)
+                } else {
+                    row.state.into()
+                };
             lines.push(field(
                 "Status",
-                row.state,
+                &status,
                 match row.state {
-                    "Linked" => Tone::Success,
+                    "Linked" | "Pinned" => Tone::Success,
                     "Needs apply" => Tone::Attention,
                     "Blocked" => Tone::Error,
                     _ => Tone::Neutral,
                 },
             ));
+            if let Some(commit) = &row.pinned {
+                lines.push(ui::metadata("Pinned commit", commit.as_str()));
+            }
             for reason in &row.blockers {
                 lines.push(field("Reason", reason, Tone::Error));
             }
@@ -198,9 +208,13 @@ fn details(app: &App) -> Text<'static> {
                 "Destination",
                 row.target.to_str().unwrap_or("unavailable"),
             ));
-            lines.push(Line::raw(
-                "Keep writes a regular file. Both actions keep the source.",
-            ));
+            if row.pinned.is_some() {
+                lines.push(Line::raw("Use Git to review updates to this pin."));
+            } else {
+                lines.push(Line::raw(
+                    "Keep writes a regular file. Both actions keep the source.",
+                ));
+            }
             lines.push(Line::default());
             lines.push(section("File types"));
             lines.push(field("Source kind", row.source_kind, Tone::Neutral));
@@ -241,6 +255,16 @@ impl App {
         data.file_declarations.iter().find(|file| &file.id == id)
     }
 
+    pub(super) fn selected_managed_row(&self) -> Option<&super::actions::ManagedRow> {
+        if self.tab != super::app::Tab::Files || self.files_page != Page::Managed {
+            return None;
+        }
+        self.data
+            .as_ref()?
+            .managed
+            .get(super::tree::selected(self)?.raw?)
+    }
+
     pub(super) fn selected_mapping(&self) -> Option<&ManagedFile> {
         if self.tab != super::app::Tab::Files || self.discovering() {
             return None;
@@ -275,10 +299,27 @@ pub(super) fn controls(app: &App) -> impl Iterator<Item = ui::ActionButton> {
         Action::ConvertGenerated,
         mapping.is_some_and(|file| file.mode == FileMode::Link),
     );
-    let managed = if app.inventory.details {
-        [environment, edit, add, convert]
+    let row = app.selected_managed_row();
+    let pin = if row.is_some_and(|row| row.pinned.is_some()) {
+        Action::RepairPin
     } else {
-        [environment, add, edit, convert]
+        Action::Pin
+    };
+    let pin = (
+        pin.label(),
+        "p",
+        pin,
+        app.action_reason(pin).is_none()
+            && row.is_some_and(|row| {
+                row.mode == FileMode::Link
+                    && (matches!(row.state, "Linked" | "No longer selected")
+                        || row.pinned.is_some() && row.state == "Blocked")
+            }),
+    );
+    let managed = if app.inventory.details {
+        [pin, environment, edit, add, convert]
+    } else {
+        [pin, environment, add, edit, convert]
     };
     let generated = [
         (

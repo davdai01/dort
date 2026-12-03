@@ -1,0 +1,359 @@
+use crate::{
+    Error, Manifest, Result,
+    context::HostContext,
+    journal,
+    local::{LocalConfig, repository_state_path},
+    manifest::{identifier, paths_overlap, valid_source},
+    model::{FileMode, ManagedFile},
+    observation::{self, Entry, Kind},
+    secrets::protection::ProtectedPaths,
+    state::PrivateDir,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct CommitOid(String);
+
+impl CommitOid {
+    pub fn parse(value: &str) -> Result<Self> {
+        if !matches!(value.len(), 40 | 64)
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(invalid("Enter a full Git commit ID, not a branch or tag"));
+        }
+        Ok(Self(value.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for CommitOid {
+    type Error = Error;
+    fn try_from(value: String) -> Result<Self> {
+        Self::parse(&value)
+    }
+}
+
+impl std::fmt::Display for CommitOid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PinGroup {
+    pub schema: u32,
+    pub active: CommitOid,
+    pub pins: BTreeMap<String, Pin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pin {
+    pub source: PathBuf,
+    pub target: PathBuf,
+    pub blob: Blob,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Blob {
+    pub oid: CommitOid,
+    pub executable: bool,
+    pub size: u64,
+    pub sha256: String,
+}
+
+pub(crate) const MAX_BLOB: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_PINS: usize = 128;
+const ACTIVE: &str = "active.json";
+
+pub(crate) fn invalid(message: impl Into<String>) -> Error {
+    Error::Invalid(message.into())
+}
+
+pub(crate) fn root(host: &HostContext, id: &str) -> Result<PathBuf> {
+    Ok(repository_state_path(host, id)?.join("pins"))
+}
+
+pub(crate) fn active_path(host: &HostContext, id: &str) -> Result<PathBuf> {
+    Ok(root(host, id)?.join(ACTIVE))
+}
+
+fn ascii_target(path: &Path) -> bool {
+    path.to_str().is_some_and(str::is_ascii)
+}
+
+pub(crate) fn fold_path(path: &Path) -> PathBuf {
+    let mut folded = String::new();
+    for c in path.to_string_lossy().chars() {
+        match c {
+            'ß' | 'ẞ' => folded.push_str("ss"),
+            'ſ' => folded.push('s'),
+            'ﬀ' => folded.push_str("ff"),
+            'ﬁ' => folded.push_str("fi"),
+            'ﬂ' => folded.push_str("fl"),
+            'ﬃ' => folded.push_str("ffi"),
+            'ﬄ' => folded.push_str("ffl"),
+            'ﬅ' | 'ﬆ' => folded.push_str("st"),
+            _ => folded.extend(c.to_lowercase()),
+        }
+    }
+    folded.into()
+}
+
+pub(crate) fn overlap(a: &Path, b: &Path) -> bool {
+    paths_overlap(a, b) || paths_overlap(&fold_path(a), &fold_path(b))
+}
+
+pub(crate) fn guard_target_scope(
+    target: &Path,
+    local: &LocalConfig,
+    protected: &ProtectedPaths,
+) -> Result<()> {
+    if protected.pin_path(target)
+        || observation::sensitive_path(target)
+        || target
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        || local
+            .repositories
+            .values()
+            .any(|record| overlap(target, &record.root))
+    {
+        return Err(invalid(
+            "Pin a Home link outside protected paths and registered repositories",
+        ));
+    }
+    Ok(())
+}
+
+impl PinGroup {
+    pub(crate) fn validate(&self, host: &HostContext) -> Result<()> {
+        if self.schema != 1 || self.pins.is_empty() || self.pins.len() > MAX_PINS {
+            return Err(invalid("Invalid local pin group"));
+        }
+        let mut targets = Vec::new();
+        for (id, pin) in &self.pins {
+            if !identifier(id)
+                || !valid_source(&pin.source)
+                || !pin.target.is_absolute()
+                || !ascii_target(&pin.target)
+                || host.target_path(&pin.target, None)? != pin.target
+                || targets.iter().any(|p: &&Path| overlap(p, &pin.target))
+                || pin.blob.oid.as_str().len() != self.active.as_str().len()
+                || !journal::valid_id(&pin.blob.sha256)
+                || pin.blob.size > MAX_BLOB
+            {
+                return Err(invalid("Invalid local pin binding"));
+            }
+            targets.push(pin.target.as_path());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn retained(&self, host: &HostContext, id: &str, pin: &Pin) -> Result<PathBuf> {
+        Ok(root(host, id)?
+            .join("versions")
+            .join(self.active.as_str())
+            .join(format!(
+                "{}-{}",
+                pin.blob.oid,
+                if pin.blob.executable {
+                    "exec"
+                } else {
+                    "regular"
+                },
+            )))
+    }
+}
+
+impl Pin {
+    pub(crate) fn matches(
+        &self,
+        host: &HostContext,
+        repository: &Path,
+        mapping: &ManagedFile,
+    ) -> bool {
+        mapping.mode == FileMode::Link
+            && mapping.source_for(host.platform) == Some(&self.source)
+            && host
+                .target_path(&mapping.target, Some(repository))
+                .is_ok_and(|target| target == self.target)
+    }
+}
+
+pub(crate) fn active(host: &HostContext, id: &str) -> Result<(Option<PinGroup>, Entry)> {
+    let path = active_path(host, id)?;
+    let before = observation::inspect(&path, false)?.stable_parents();
+    if before.kind == Kind::Missing {
+        if super::pin_journal::has_completion_marker(host, id)? {
+            return Err(invalid(
+                "The active pin record is missing. Restore it before writing.",
+            ));
+        }
+        return Ok((None, before));
+    }
+    let directory = PrivateDir::open(path.parent().unwrap(), false)?
+        .ok_or_else(|| invalid("Missing local pin directory"))?;
+    let bytes = journal::read_bytes(&directory, ACTIVE)?;
+    let mut after = observation::inspect(&path, false)?.stable_parents();
+    if before != after {
+        return Err(invalid("The active pin record changed. Review again."));
+    }
+    let group: PinGroup =
+        serde_json::from_slice(&bytes).map_err(|_| invalid("Unreadable local pin record"))?;
+    group.validate(host)?;
+    if journal::encode(&group)?.as_bytes() != bytes {
+        return Err(invalid("Invalid local pin record format"));
+    }
+    after.sha256 = Some(journal::digest(&bytes));
+    Ok((Some(group), after))
+}
+
+#[derive(Default)]
+pub(crate) struct Inventory(BTreeMap<String, PinGroup>);
+
+impl Inventory {
+    pub(crate) fn load(host: &HostContext) -> Result<Self> {
+        let root = host.state_dir.join("repositories");
+        if observation::inspect(&root, false)?.kind == Kind::Missing {
+            return Ok(Self::default());
+        }
+        let mut inventory = Self::default();
+        for id in observation::names(&root, 4096)? {
+            let id = id
+                .to_str()
+                .filter(|id| journal::valid_id(id))
+                .ok_or_else(|| invalid("Invalid repository state folder"))?;
+            if let (Some(group), _) = active(host, id)? {
+                for pin in group.pins.values() {
+                    inventory.guard_target(&pin.target)?;
+                }
+                inventory.0.insert(id.into(), group);
+            }
+        }
+        Ok(inventory)
+    }
+
+    pub(crate) fn group(&self, id: Option<&str>) -> Option<&PinGroup> {
+        self.0.get(id?)
+    }
+
+    pub(crate) fn guard_target(&self, path: &Path) -> Result<()> {
+        if self.reservation(path).is_some() {
+            return Err(invalid(
+                "This Home path is reserved by a pin. Use Files to review or repair the pin.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reservation(&self, path: &Path) -> Option<(&str, &str)> {
+        self.0.iter().find_map(|(repo, group)| {
+            group.pins.iter().find_map(|(id, pin)| {
+                overlap(&pin.target, path).then_some((repo.as_str(), id.as_str()))
+            })
+        })
+    }
+
+    pub(crate) fn verify_manifest(
+        &self,
+        host: &HostContext,
+        repository: &Path,
+        repo_id: Option<&str>,
+        manifest: &Manifest,
+    ) -> Result<()> {
+        if let Some(group) = self.group(repo_id) {
+            for (id, pin) in &group.pins {
+                if !manifest
+                    .files
+                    .iter()
+                    .any(|file| file.id == *id && pin.matches(host, repository, file))
+                {
+                    return Err(invalid(format!(
+                        "Pin {id} no longer matches its file mapping. Restore its original source and Home path."
+                    )));
+                }
+            }
+        }
+        for file in &manifest.files {
+            let path = host.target_path(&file.target, Some(repository))?;
+            if let Some((owner, id)) = self.reservation(&path)
+                && (Some(owner) != repo_id || file.id != id)
+            {
+                return Err(invalid(format!(
+                    "{} overlaps the Home path reserved by pin {id}.",
+                    file.id
+                )));
+            }
+        }
+        for secret in &manifest.secrets {
+            self.guard_target(&host.target_path(&secret.target, Some(repository))?)?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn guard_target(host: &HostContext, path: &Path) -> Result<()> {
+    Inventory::load(host)?.guard_target(path)
+}
+
+pub(crate) fn guard_manifest(
+    host: &HostContext,
+    repository: &Path,
+    manifest: &Manifest,
+) -> Result<()> {
+    let inventory = Inventory::load(host)?;
+    if inventory.0.is_empty() {
+        return Ok(());
+    }
+    let local = LocalConfig::load(host)?;
+    inventory.verify_manifest(host, repository, local.repository_id(repository), manifest)
+}
+
+pub(crate) fn retained_entry(path: &Path, blob: &Blob) -> Result<Entry> {
+    observation::checked_parent(path)?;
+    for parent in path.ancestors().skip(1).take(3) {
+        if PrivateDir::open(parent, false)?.is_none() {
+            return Err(invalid(
+                "Retained file is missing. Restore it before using the pin.",
+            ));
+        }
+    }
+    let entry = observation::inspect(path, true)?.stable_parents();
+    if entry.kind != Kind::Regular
+        || entry.sensitive
+        || entry.sha256.as_ref() != Some(&blob.sha256)
+        || entry.fingerprint.as_ref().is_none_or(|fp| {
+            fp.size != blob.size as i64
+                || fp.links != 1
+                || fp.uid != rustix::process::geteuid().as_raw()
+                || fp.mode & 0o7777 != if blob.executable { 0o500 } else { 0o400 }
+        })
+    {
+        return Err(invalid(
+            "Retained file is missing or changed. Restore the verified retained file before proceeding.",
+        ));
+    }
+    Ok(entry)
+}
+
+pub(crate) fn owned_link(entry: &Entry, source: &Path) -> bool {
+    entry.kind == Kind::Symlink
+        && entry.link_target.as_deref() == Some(source)
+        && entry
+            .fingerprint
+            .as_ref()
+            .is_some_and(|fp| fp.uid == rustix::process::geteuid().as_raw() && fp.links == 1)
+}

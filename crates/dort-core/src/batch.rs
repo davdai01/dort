@@ -88,21 +88,14 @@ pub fn observe(
     }
     let mut items = vec![];
     for single in singles {
-        let mut observed = planner::observe(host, repository, profiles, single)?;
-        // Observe exactly the requested ID, not full-scope Apply. The pure per-file
-        // planner then computes Apply semantics on that explicitly observed snapshot.
-        if action == Action::Apply {
-            if !crate::profiles::selected(
-                &observed.files[0].mapping.profiles,
-                &observed.active_profiles,
-            ) {
-                return Err(Error::Invalid(format!(
-                    "{}: file profile is off",
-                    observed.files[0].mapping.id
-                )));
-            }
-            observed.request = Single::Apply;
-        }
+        let observed = if action == Action::Apply {
+            let Single::Unmanage { id, .. } = &single else {
+                unreachable!()
+            };
+            planner::observe_file_apply(host, repository, profiles, id)?
+        } else {
+            planner::observe(host, repository, profiles, single)?
+        };
         items.push(observed);
     }
     items.sort_by(|a, b| a.files[0].mapping.id.cmp(&b.files[0].mapping.id));
@@ -302,6 +295,13 @@ pub(crate) fn binding(plan: &Plan) -> Result<String> {
         input.inactive_links.clear();
     }
     Ok(journal::digest(canonical(&stored)?.as_bytes()))
+}
+
+pub(crate) fn journal_binding(plan: &Plan) -> Result<String> {
+    let mut live = plan.inputs.clone();
+    live.items
+        .retain(|item| item.files.iter().all(|file| file.pinned.is_none()));
+    binding(&self::plan(live))
 }
 
 pub struct Approval {

@@ -71,7 +71,7 @@ enum Command {
     },
     /// Read-only operation history across repositories.
     History,
-    /// Preview or approve rollback of a completed file or declaration operation.
+    /// Preview or approve rollback of a file, pin or declaration operation.
     Rollback {
         repository_id: String,
         transaction_id: String,
@@ -93,7 +93,7 @@ enum Command {
         #[command(subcommand)]
         command: RecoveryCommand,
     },
-    /// Read-only Git status and diff. No network or writes.
+    /// Inspect Git or review incoming versions for pinned files.
     Git {
         #[command(subcommand)]
         command: GitCommand,
@@ -180,6 +180,17 @@ enum ProfileChoice {
 
 #[derive(Subcommand)]
 enum GitCommand {
+    /// Review and fetch one branch into Dort's private inbox.
+    Incoming {
+        /// Configured remote, absolute local Git path or credential-free HTTPS URL.
+        #[arg(long)]
+        remote: Option<String>,
+        /// Branch on the remote. Defaults to the upstream or current branch.
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    /// Review and activate an exact fetched commit.
+    Activate { commit: String },
     /// Working-tree and index status, including untracked names.
     Status,
     /// Tracked diff. Untracked files are excluded.
@@ -195,7 +206,7 @@ enum GitCommand {
 
 #[derive(Subcommand)]
 enum RecoveryCommand {
-    /// Preview or approve rollback of a completed file or declaration operation.
+    /// Preview or approve rollback of a file, pin or declaration operation.
     Rollback {
         repository_id: String,
         transaction_id: String,
@@ -233,6 +244,12 @@ enum ManifestCommand {
 
 #[derive(Subcommand)]
 enum FilesCommand {
+    /// Review moving an installed live link to the pinned version.
+    Pin { id: String },
+    /// Review restoring a missing pinned link from its retained file.
+    RepairPin { id: String },
+    /// Show pinned files, their active commit and any problems.
+    Pins,
     /// Adopt one owned regular file into a new source and mapping.
     #[command(alias = "adopt")]
     Add {
@@ -1297,10 +1314,72 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                         Error::NoRepository => Error::NoRepository,
                         _ => Error::Invalid("could not resolve Git repository root".into()),
                     })?;
-            let backend = git::Git::new(crate::environment::resolve_git()?)?;
             match command {
+                GitCommand::Incoming { remote, branch } => {
+                    let preview = crate::services::sync::fetch(
+                        &host,
+                        &root,
+                        remote.as_deref(),
+                        branch.as_deref(),
+                    )?;
+                    let report = preview.review();
+                    if cli.dry_run {
+                        if cli.json {
+                            print_git_json(&report)?;
+                        } else {
+                            println!("{}", report.human());
+                        }
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    if !cli.json {
+                        println!("{}", report.human());
+                    }
+                    approve(cli)?;
+                    let incoming = preview.approve().execute()?;
+                    if cli.json {
+                        print_git_json(&incoming)?;
+                    } else {
+                        println!("{}", incoming.human());
+                    }
+                    if let dort_core::sync::Incoming::Available { review } = &incoming
+                        && !cli.json
+                    {
+                        println!(
+                            "To review activation: dort git activate {}",
+                            review.review().candidate
+                        );
+                    }
+                    if matches!(incoming, dort_core::sync::Incoming::NeedsAttention { .. }) {
+                        return Ok(ExitCode::from(4));
+                    }
+                }
+                GitCommand::Activate { commit } => {
+                    let candidate = dort_core::pins::CommitOid::parse(commit)?;
+                    let incoming = dort_core::sync::incoming(
+                        &host,
+                        &root,
+                        &crate::environment::resolve_git()?,
+                        candidate,
+                    )?;
+                    match incoming {
+                        dort_core::sync::Incoming::Available { review } => {
+                            return sync_change(cli, *review);
+                        }
+                        other => {
+                            if cli.json {
+                                print_git_json(&other)?;
+                            } else {
+                                println!("{}", other.human());
+                            }
+                            if matches!(other, dort_core::sync::Incoming::NeedsAttention { .. }) {
+                                return Ok(ExitCode::from(4));
+                            }
+                        }
+                    }
+                }
                 GitCommand::Status => {
-                    let report = backend.status(&root)?;
+                    let report =
+                        git::Git::new(crate::environment::resolve_git()?)?.status(&root)?;
                     if cli.json {
                         print_git_json(&report)?;
                     } else {
@@ -1320,7 +1399,8 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                     }
                 }
                 GitCommand::Diff { staged, patch } => {
-                    let report = backend.diff(&root, *staged, *patch)?;
+                    let report = git::Git::new(crate::environment::resolve_git()?)?
+                        .diff(&root, *staged, *patch)?;
                     if cli.json {
                         print_git_json(&report)?;
                     } else {
@@ -1343,6 +1423,33 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
         }
         Command::Secrets { command } => return secrets_command(cli, &host, &local, command),
         Command::Files { command } => match command {
+            FilesCommand::Pin { id } => {
+                let root = local.select_repository(cli.repo.as_deref())?;
+                return sync_change(cli, crate::services::sync::pin(&host, &root, id)?);
+            }
+            FilesCommand::RepairPin { id } => {
+                let root = local.select_repository(cli.repo.as_deref())?;
+                return sync_change(cli, dort_core::sync::Preview::repair(&host, &root, id)?);
+            }
+            FilesCommand::Pins => {
+                let root = local.select_repository(cli.repo.as_deref())?;
+                let pins = dort_core::sync::status(&host, &root)?;
+                if cli.json {
+                    print_git_json(&pins)?;
+                } else if pins.is_empty() {
+                    println!("No pinned files.");
+                } else {
+                    for pin in &pins {
+                        println!("{}: Pinned {} at {:?}", pin.id, pin.active, pin.target);
+                        if let Some(problem) = &pin.problem {
+                            println!("  Needs attention: {problem}");
+                        }
+                    }
+                }
+                if pins.iter().any(|pin| pin.problem.is_some()) {
+                    return Ok(ExitCode::from(4));
+                }
+            }
             FilesCommand::Templates { command } => {
                 return templates(cli, &host, &local, command);
             }
@@ -1528,6 +1635,11 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                                 |path| path.display().to_string()
                             )
                         );
+                        if let Some(commit) = &file.pinned {
+                            println!("  Pinned {commit}");
+                        } else if file.mapping.mode == dort_core::model::FileMode::Link {
+                            println!("  Live link");
+                        }
                         println!(
                             "  Source: {:?}; destination: {:?}",
                             file.source.as_ref().map(|f| &f.kind),
@@ -1623,6 +1735,7 @@ fn operation_type(schema: Option<u32>) -> &'static str {
         Some(3) => "repository setup",
         Some(4) => "file batch",
         Some(5 | 6) => "tool declaration",
+        Some(7) => "pinned version change",
         _ => "unknown",
     }
 }
@@ -1677,6 +1790,28 @@ fn approve(cli: &Cli) -> dort_core::Result<()> {
         return Err(Error::Invalid("write not approved".into()));
     }
     Ok(())
+}
+fn sync_change(cli: &Cli, preview: dort_core::sync::Preview) -> dort_core::Result<ExitCode> {
+    if !cli.json {
+        println!("{}", preview.review().human());
+    }
+    if cli.dry_run {
+        if cli.json {
+            print_git_json(preview.review())?;
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    approve(cli)?;
+    let applied = preview.approve().execute()?;
+    if cli.json {
+        print_git_json(&applied)?;
+    } else {
+        println!(
+            "Pinned version {}. Operation: {}",
+            applied.review.candidate, applied.transaction_id
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 fn secrets_command(
     cli: &Cli,

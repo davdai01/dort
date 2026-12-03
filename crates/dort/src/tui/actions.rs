@@ -1,5 +1,5 @@
 //! Prepares and dispatches actions over core services.
-use crate::services::{BootstrapApproval, BootstrapPreview, FileApproval, generated_update};
+use crate::services::{BootstrapApproval, BootstrapPreview, FileApproval, generated_update, sync};
 use dort_core::{
     Error, Result,
     adoption::Event,
@@ -29,6 +29,7 @@ pub struct ManagedRow {
     pub source_kind: &'static str,
     pub target_kind: &'static str,
     pub blockers: Vec<String>,
+    pub pinned: Option<dort_core::pins::CommitOid>,
 }
 
 fn entry_kind(entry: Option<&dort_core::observation::Entry>) -> &'static str {
@@ -246,6 +247,7 @@ pub fn load_scoped(
                                     source_kind: "Repository source",
                                     target_kind: "Symbolic link",
                                     blockers: vec![],
+                                    pinned: None,
                                 });
                                 files.push((
                                     link.id.clone(),
@@ -275,6 +277,7 @@ pub fn load_scoped(
                                         }
                                     },
                                     blockers: file.blockers.clone(),
+                                    pinned: input.pinned.clone(),
                                 });
                                 files.push((
                                     file.id.clone(),
@@ -312,13 +315,52 @@ pub fn load_scoped(
                         managed.push(ManagedRow {
                             id: mapping.id.clone(),
                             mode: mapping.mode,
-                            source,
+                            source: if files_error.is_some() { None } else { source },
                             target,
                             state,
                             source_kind: "Not checked",
                             target_kind: "Not checked",
                             blockers: vec![],
+                            pinned: None,
                         });
+                    }
+                    if let Ok(pins) = dort_core::sync::status(host, &root) {
+                        for pin in pins {
+                            let index = managed.iter().position(|row| row.id == pin.id);
+                            let row = match index {
+                                Some(index) => &mut managed[index],
+                                None => {
+                                    files.push((
+                                        pin.id.clone(),
+                                        "Pin no longer matches its file mapping.".into(),
+                                    ));
+                                    managed.push(ManagedRow {
+                                        id: pin.id.clone(),
+                                        mode: FileMode::Link,
+                                        source: None,
+                                        target: pin.target.clone(),
+                                        state: "Blocked",
+                                        source_kind: "Retained file",
+                                        target_kind: "Not checked",
+                                        blockers: vec![],
+                                        pinned: None,
+                                    });
+                                    managed.last_mut().unwrap()
+                                }
+                            };
+                            if row.pinned.is_none() {
+                                row.source = None;
+                            }
+                            row.pinned = Some(pin.active);
+                            if let Some(problem) = pin.problem {
+                                row.state = "Blocked";
+                                if !row.blockers.contains(&problem) {
+                                    row.blockers.push(problem);
+                                }
+                            } else if row.state == "Linked" {
+                                row.state = "Pinned";
+                            }
+                        }
                     }
                 }
             }
@@ -357,6 +399,7 @@ fn generated_recovery(host: &HostContext) -> GeneratedRecovery {
 }
 
 pub enum Pending {
+    Sync(sync::Preview),
     Secret(crate::services::secrets::Prepared),
     AddSecret(PathBuf, Box<dort_core::manifest_edit::Preview>),
     SecretSetup(PathBuf, super::secrets::Setup),
@@ -385,6 +428,7 @@ pub enum Pending {
 impl Pending {
     pub fn report(&self) -> Result<String> {
         Ok(match self {
+            Self::Sync(preview) => preview.human(),
             Self::Secret(prepared) => crate::services::secrets::review(prepared),
             Self::AddSecret(_, preview) => preview.human(),
             Self::SecretSetup(root, setup) => setup.report(root),
@@ -456,6 +500,7 @@ impl Pending {
     }
     pub fn confirmation_label(&self) -> &'static str {
         match self {
+            Self::Sync(preview) => preview.label(),
             Self::Secret(prepared) => prepared.label(),
             Self::AddSecret(..) => "Save name and path",
             Self::SecretSetup(_, setup) => setup.label(),
@@ -521,6 +566,7 @@ impl Pending {
     }
     pub fn approve(self, removal: Option<&str>) -> Result<Approved> {
         match self {
+            Self::Sync(preview) => Ok(Approved::Sync(preview.approve())),
             Self::Secret(prepared) => Ok(Approved::Secret(prepared.approve())),
             Self::AddSecret(root, preview) => {
                 let id = preview
@@ -582,6 +628,7 @@ impl Pending {
 }
 
 pub enum Approved {
+    Sync(sync::Approval),
     Secret(crate::services::secrets::Approval),
     AddSecret(PathBuf, String, Box<dort_core::manifest_edit::Approval>),
     SecretSetup(PathBuf, super::secrets::Setup),
@@ -622,6 +669,13 @@ impl Approved {
         observer: impl FnMut(&Event) -> Result<()>,
     ) -> Result<Output> {
         let (operation, transaction_id, repository) = match self {
+            Self::Sync(approval) => match approval {
+                sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
+                sync::Approval::Change(approval) => {
+                    let result = approval.execute_with_observer(observer)?;
+                    ("Pinned version change", Some(result.transaction_id), None)
+                }
+            },
             Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
             Self::AddSecret(root, id, approval) => {
                 approval.execute(host)?;
@@ -883,6 +937,15 @@ pub enum Task {
     Diagnostics,
     HostValues,
     Git(super::git::Read),
+    ReviewIncoming {
+        root: PathBuf,
+        remote: String,
+        branch: String,
+    },
+    ReviewPin {
+        id: String,
+        repair: bool,
+    },
     GitPreview(super::git::PreviewRead),
     ToolsSettingsDetect {
         tool: dort_core::model::Tool,
@@ -975,6 +1038,7 @@ pub enum Output {
     Diagnostics(Diagnostics),
     HostValues(Vec<dort_core::generated::HostValue>),
     Git(super::git::Metadata),
+    Incoming(dort_core::sync::Incoming),
     GitPreview(super::git::PreviewReport),
     ToolsSettingsDetected(crate::services::inspection_defaults::SettingsEditor),
     ToolsSettingsSaved {
@@ -1305,6 +1369,32 @@ pub fn perform_scoped_with_install_progress(
         })),
         Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
         Task::Git(read) => read.perform().map(Output::Git),
+        Task::ReviewIncoming {
+            root,
+            remote,
+            branch,
+        } => {
+            let preview = sync::fetch(
+                host,
+                &root,
+                (!remote.is_empty()).then_some(remote.as_str()),
+                (!branch.is_empty()).then_some(branch.as_str()),
+            )?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Fetch(
+                Box::new(preview),
+            ))))
+        }
+        Task::ReviewPin { id, repair } => {
+            let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
+            let preview = if repair {
+                dort_core::sync::Preview::repair(host, &root, &id)?
+            } else {
+                sync::pin(host, &root, &id)?
+            };
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
+                Box::new(preview),
+            ))))
+        }
         Task::GitPreview(read) => Ok(Output::GitPreview(read.perform())),
         Task::Refresh => load_scoped(host, repository.as_deref(), requested).map(Output::Data),
         Task::Check {

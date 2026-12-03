@@ -555,6 +555,7 @@ pub(crate) fn validate_destination(
     repo: &Path,
     path: &Path,
 ) -> Result<ParentHandle> {
+    crate::pins::guard_target(host, path)?;
     if path
         .components()
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))

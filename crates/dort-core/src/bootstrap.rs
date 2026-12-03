@@ -122,6 +122,7 @@ pub(crate) fn root_scope(host: &HostContext, root: &Path) -> Result<()> {
             "repository cannot be HOME/root or overlap Dort metadata",
         ));
     }
+    crate::pins::guard_target(host, root)?;
     Ok(())
 }
 #[derive(Serialize)]
@@ -146,30 +147,15 @@ impl ClonePreview {
         destination: &Path,
         git: &Path,
     ) -> Result<Self> {
-        let local_source = if let Some(url) = source.strip_prefix("https://") {
-            let authority = url.split('/').next().unwrap_or_default();
-            if authority.is_empty()
-                || authority.contains('@')
-                || source.contains(['?', '#', '\\'])
-                || source.bytes().any(|b| !b.is_ascii_graphic())
-            {
-                return Err(invalid(
-                    "Use an HTTPS Git URL without credentials, query or fragment",
-                ));
-            }
-            None
-        } else {
-            let path = Path::new(source);
-            observation::validate_output_path(path)
-                .map_err(|_| invalid("Use an HTTPS URL or an absolute local Git path"))?;
-            let entry = observation::inspect(path, false)?;
-            if entry.kind != Kind::Directory || destination.starts_with(path) {
-                return Err(invalid(
-                    "Choose a local Git directory and a destination outside it",
-                ));
-            }
-            Some(entry)
-        };
+        let local_source = crate::git::validate_endpoint(source)?;
+        if local_source
+            .as_ref()
+            .is_some_and(|entry| destination.starts_with(&entry.path))
+        {
+            return Err(invalid(
+                "Choose a destination outside the local Git directory",
+            ));
+        }
         root_scope(host, destination)?;
         if destination.to_str().is_none() {
             return Err(invalid("Clone destination must be a UTF-8 path"));

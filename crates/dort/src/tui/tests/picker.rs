@@ -382,6 +382,7 @@ fn ordinary_compact_details_have_overlapping_keyboard_pages_including_busy_help_
     app.complete(Ok(Output::Data(Data {
         files: vec![("editor".into(), "not parsed".into())],
         managed: vec![ManagedRow {
+            pinned: None,
             id: "editor".into(),
             mode: dort_core::model::FileMode::Link,
             source: Some(path.clone().into()),

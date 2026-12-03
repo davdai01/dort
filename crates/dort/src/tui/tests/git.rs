@@ -33,8 +33,11 @@ impl Fixture {
 [ "$GIT_CONFIG_GLOBAL" = /dev/null ] || exit 82
 printf '%s\n' "$*" >> '{}'
 for arg do case "$arg" in
-config) if [ -e refuse ]; then printf 'filter.bad.clean\n'; exit 0; fi; exit 1;;
-rev-parse) if [ -e bad-root ]; then printf '/not-this-root\n'; else pwd -P; fi; exit 0;;
+config) if [ -e refuse ]; then printf 'filter.bad.clean\000'; exit 0; fi; exit 1;;
+grep|--verify) exit 1;;
+ls-files) exit 0;;
+--git-path) printf '.git/info/attributes\n'; exit 0;;
+--show-toplevel) if [ -e bad-root ]; then printf '/not-this-root\n'; else pwd -P; fi; exit 0;;
 status) printf '# branch.oid (initial)\000# branch.head main\000? strange\nname\000'
 if [ -e tracked ]; then
 printf '1 MM N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 alpha*\000'; fi; exit 0;;

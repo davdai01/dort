@@ -35,10 +35,14 @@ pub fn preview(host: &HostContext, repository_id: &str, transaction_id: &str) ->
         return Err(Error::Invalid("malformed history; rollback refused".into()));
     }
     let schema = diagnosis.journal_schema.unwrap_or(0);
+    if schema != 7 {
+        crate::pin_journal::guard_pending(host)?;
+    }
     let (head, effects) = match schema {
         1 => adoption::rollback_preview(host, repository_id, transaction_id)?,
         2 => lifecycle::rollback_preview(host, repository_id, transaction_id)?,
         4 => crate::batch_execution::rollback_preview(host, repository_id, transaction_id)?,
+        7 => crate::pin_journal::rollback_preview(host, repository_id, transaction_id)?,
         5 | 6 => crate::tools::declaration::rollback_preview(host, repository_id, transaction_id)?,
         _ => {
             return Err(Error::Invalid(
@@ -95,6 +99,12 @@ pub fn execute_with_observer(
         4 => crate::batch::rollback(
             host,
             lock,
+            &fresh.repository_id,
+            &fresh.transaction_id,
+            observer,
+        ),
+        7 => crate::pin_journal::rollback(
+            host,
             &fresh.repository_id,
             &fresh.transaction_id,
             observer,

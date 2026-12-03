@@ -395,6 +395,7 @@ fn inspect(
         )));
     }
     let destination = host.target_path(&file.target, Some(repository))?;
+    crate::pins::guard_target(host, &destination)?;
     let destination_handle = destination_handle(host, &local, &destination)?;
     require_link(&destination, &source_path)?;
     let template = template_path(id)?;
@@ -1072,6 +1073,8 @@ pub fn recover_conversion(host: &HostContext) -> Result<Option<ConvertOutcome>> 
     let Some((mut intent, slot)) = load_pending(&state, host)? else {
         return Ok(None);
     };
+    crate::pin_journal::guard_pending(host)?;
+    crate::pins::guard_target(host, &intent.destination)?;
     let mut at = |_: Boundary| Ok(());
     let result = intent.run(host, &state, &slot, &mut at);
     finish(&state, &intent, result).map(Some)

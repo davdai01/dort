@@ -98,8 +98,10 @@ case " $* " in *" --no-optional-locks "*) ;; *) exit 88;; esac
 case " $* " in *" core.fsmonitor=false "*) ;; *) exit 89;; esac
 for arg do
 case "$arg" in
-config) exit 1;;
-rev-parse) pwd -P; exit 0;;
+config|grep|--verify) exit 1;;
+ls-files) exit 0;;
+--show-toplevel) pwd -P; exit 0;;
+--git-path) printf '.git/info/attributes\n'; exit 0;;
 status) printf '# branch.head main\000? strange\nname\000'; exit 0;;
 diff)
 case " $* " in
@@ -159,7 +161,7 @@ fn unicode_controls_are_terminal_safe_and_json_identity_round_trips() {
     let sandbox = Sandbox::new();
     let name = "unicode-\u{009b}\u{202e}😀";
     let bin = sandbox.fake(&format!(
-        "for arg do case \"$arg\" in config) exit 1;; rev-parse) pwd -P; exit 0;; status) printf '? {name}\\000'; exit 0;; esac; done"
+        "for arg do case \"$arg\" in config|grep|--verify) exit 1;; ls-files) exit 0;; --show-toplevel) pwd -P; exit 0;; --git-path) printf '.git/info/attributes\\n'; exit 0;; status) printf '? {name}\\000'; exit 0;; esac; done"
     ));
     let output = sandbox
         .command()
@@ -193,7 +195,7 @@ fn command_failure_and_malformed_output_never_echo_stderr_or_partial_patches() {
     let sandbox = Sandbox::new();
     for script in [
         "printf 'PRIVATE-ERROR' >&2; exit 5",
-        "for arg do case \"$arg\" in config) exit 1;; rev-parse) pwd -P; exit 0;; diff) printf 'PRIVATE-BODY'; exit 0;; esac; done",
+        "for arg do case \"$arg\" in config|grep|--verify) exit 1;; ls-files) exit 0;; --show-toplevel) pwd -P; exit 0;; --git-path) printf '.git/info/attributes\\n'; exit 0;; diff) printf 'PRIVATE-BODY'; exit 0;; esac; done",
     ] {
         let bin = sandbox.fake(script);
         let output = sandbox

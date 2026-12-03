@@ -56,7 +56,14 @@ impl Preview {
                 }
                 Some(observation::read_manifest(&root.join("dort.toml"))?.1)
             }
-            Change::Forget(_) => None,
+            Change::Forget(_) => {
+                if crate::pins::active(host, &repository_id)?.0.is_some() {
+                    return Err(invalid(
+                        "This repository owns pinned links and cannot be forgotten.",
+                    ));
+                }
+                None
+            }
             Change::Reconnect {
                 previous,
                 destination,

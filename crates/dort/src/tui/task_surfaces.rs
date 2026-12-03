@@ -166,6 +166,9 @@ impl Activity {
             Task::Rollback(..) => "Preview guarded rollback",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Read Git",
+            Task::ReviewIncoming { .. } => "Review incoming fetch",
+            Task::ReviewPin { repair: true, .. } => "Review pin repair",
+            Task::ReviewPin { .. } => "Review pin",
             Task::ToolAttempts => "Read install records (no execution)",
             Task::ToolClosePrepare(_) => "Review fresh check and record close",
             Task::ToolClose(_) => "Check package manager and close an unchanged record",
@@ -183,6 +186,7 @@ impl Activity {
                     return reviewed.clone();
                 }
                 match approved {
+                    Approved::Sync(_) => "Pinned version change",
                     Approved::Secret(_) => "Write secret",
                     Approved::AddSecret(..) => "Save secret settings",
                     Approved::SecretSetup(_, setup) => setup.label(),
@@ -379,6 +383,7 @@ impl Activity {
     }
     pub fn for_pending(pending: &Pending) -> Self {
         let (operation, scope) = match pending {
+            Pending::Sync(preview) => (preview.label(), vec![]),
             Pending::Secret(prepared) => (prepared.label(), vec![]),
             Pending::AddSecret(..) => (pending.confirmation_label(), vec![]),
             Pending::SecretSetup(_, setup) => (setup.label(), vec![]),

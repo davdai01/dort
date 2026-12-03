@@ -429,7 +429,7 @@ fn check_references(
     }
 }
 
-fn identifier(text: &str) -> bool {
+pub(crate) fn identifier(text: &str) -> bool {
     !text.is_empty()
         && text.as_bytes()[0].is_ascii_alphanumeric()
         && text
@@ -459,7 +459,7 @@ fn safe_components(path: &Path) -> bool {
     })
 }
 
-fn valid_source(path: &Path) -> bool {
+pub(crate) fn valid_source(path: &Path) -> bool {
     safe_components(path)
         && !path.is_absolute()
         && !path.starts_with("~")
