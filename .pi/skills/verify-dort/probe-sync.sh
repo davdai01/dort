@@ -138,6 +138,40 @@ PATH=/no-external-programs "$bin" --yes --json git restore-version "$incoming" >
 [ "$(git -C "$DORT_REPO" show-ref)" = "$refs" ]
 shasum -c "$DORT_EVIDENCE/index.sha1"
 record_state after-cli-restore
+python3 "$driver" cli "$name" --label unpin-preview -- --dry-run --json files unpin pin
+python3 "$driver" tui "$name" --label unpin-cancel --size 30 120 \
+  "wait:loaded." "send:'f'" "wait:Managed" "send:'\x1b[B'" "send:'s'" \
+  "wait:Switch to live" "snap:unpin-review" "send:'\x1b'"
+record_state after-unpin-cancel
+cmp "$DORT_EVIDENCE/after-cli-restore.txt" "$DORT_EVIDENCE/after-unpin-cancel.txt"
+python3 "$driver" tui "$name" --label unpin-approve --size 30 120 \
+  "wait:loaded." "send:'f'" "wait:Managed" "send:'\x1b[B'" "send:'s'" \
+  "wait:y Switch to live" "send:'y'" "wait:Switch to live completed." "snap:live-again"
+[ "$(readlink "$HOME/.pin")" = "$DORT_REPO/settings" ]
+[ "$(<"$HOME/.pin")" = 'working tree edit' ]
+record_state after-tui-unpin
+printf 'initial settings\n' > "$DORT_REPO/settings"
+"$bin" --yes files pin pin > "$DORT_EVIDENCE/repin.txt"
+[ "$(readlink "$HOME/.pin")" = "$retained" ]
+"$bin" --yes --json files unpin pin > "$DORT_EVIDENCE/cli-unpin.json"
+[ "$(readlink "$HOME/.pin")" = "$DORT_REPO/settings" ]
+[ "$(git -C "$DORT_REPO" show-ref)" = "$refs" ]
+shasum -c "$DORT_EVIDENCE/index.sha1"
+record_state after-cli-unpin
+"$bin" --yes files pin pin > "$DORT_EVIDENCE/pin-before-pull.txt"
+rm "$upstream/.gitattributes"
+printf 'settings pulled with Git\n' > "$upstream/settings"
+commit "$upstream" 'Update the checkout source'
+git -C "$DORT_REPO" pull --ff-only origin main > "$DORT_EVIDENCE/git-pull.txt" 2>&1
+[ "$(<"$HOME/.live")" = 'settings pulled with Git' ]
+[ "$(<"$HOME/.pin")" = 'initial settings' ]
+record_state after-git-pull
+pulled=$(git -C "$DORT_REPO" rev-parse HEAD)
+"$bin" --yes --json git incoming > "$DORT_EVIDENCE/fetch-after-pull.json"
+[ "$(<"$HOME/.pin")" = 'initial settings' ]
+"$bin" --yes --json git activate "$pulled" > "$DORT_EVIDENCE/activate-after-pull.json"
+[ "$(<"$HOME/.pin")" = 'settings pulled with Git' ]
+record_state after-activate-pulled
 trap - EXIT
 python3 "$driver" cleanup "$name"
 python3 "$driver" doctor
