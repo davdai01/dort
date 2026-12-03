@@ -150,7 +150,8 @@ use ratatui::{
     crossterm::event::{self, Event, KeyEventKind},
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -250,15 +251,15 @@ fn edit_template(terminal: &mut DefaultTerminal, paste_enabled: bool, app: &mut 
             return Ok(());
         }
     };
-    let result = suspend_for_editor(terminal, paste_enabled, &editor_tty, || edit.run())?;
+    let result = suspend_for_foreground(terminal, paste_enabled, &editor_tty, || edit.run())?;
     app.finish_template_edit(result);
     Ok(())
 }
 
-fn suspend_for_editor<T>(
+fn suspend_for_foreground<T>(
     terminal: &mut DefaultTerminal,
     paste_enabled: bool,
-    editor_tty: &std::fs::File,
+    tty_file: &std::fs::File,
     run: impl FnOnce() -> Result<T>,
 ) -> Result<Result<T>> {
     use ratatui::crossterm::{cursor, execute, terminal as tty};
@@ -270,11 +271,11 @@ fn suspend_for_editor<T>(
         cursor::Show
     )
     .and_then(|()| ratatui::try_restore())
-    .and_then(|()| rustix::termios::tcgetattr(editor_tty).map_err(Into::into));
+    .and_then(|()| rustix::termios::tcgetattr(tty_file).map_err(Into::into));
     let result = match suspend {
         Ok(cooked) => {
             let result = run();
-            rustix::termios::tcsetattr(editor_tty, rustix::termios::OptionalActions::Now, &cooked)
+            rustix::termios::tcsetattr(tty_file, rustix::termios::OptionalActions::Now, &cooked)
                 .map_err(|error| terminal_error(error.into()))?;
             result
         }
@@ -318,7 +319,7 @@ fn edit_secret(
         Ok((tty, command))
     })();
     let result = match prepared {
-        Ok((tty, mut command)) => suspend_for_editor(terminal, paste_enabled, &tty, || {
+        Ok((tty, mut command)) => suspend_for_foreground(terminal, paste_enabled, &tty, || {
             eprintln!("{}", crate::services::secrets::EDITOR_NOTICE);
             dort_core::secrets::PreparedSecretEdit::prepare(host, &repository, &id, &mut command)
         })?,
@@ -326,6 +327,57 @@ fn edit_secret(
     };
     app.finish_secret_edit(result);
     Ok(())
+}
+
+fn open_lazygit(
+    terminal: &mut DefaultTerminal,
+    paste_enabled: bool,
+    root: &Path,
+) -> Result<Result<ExitStatus>> {
+    let prepare = || {
+        let program = crate::environment::resolve_executable("lazygit").ok_or_else(|| {
+            Error::Invalid("Lazygit not found. Install Lazygit and add it to PATH.".into())
+        })?;
+        let git = root.join(".git");
+        if !root.is_absolute() || !(git.is_dir() || git.is_file()) {
+            return Err(Error::Invalid(
+                "Choose a Git repository to open in Lazygit.".into(),
+            ));
+        }
+        let path = std::env::join_paths(crate::environment::absolute_search_path())
+            .map_err(|_| Error::Invalid("Lazygit could not read PATH.".into()))?;
+        let tty = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .map_err(terminal_error)?;
+        let mut command = Command::new(program);
+        command.current_dir(root).env("PATH", path);
+        for variable in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "LAZYGIT_NEW_DIR_FILE",
+        ] {
+            command.env_remove(variable);
+        }
+        command
+            .stdin(Stdio::from(tty.try_clone().map_err(terminal_error)?))
+            .stdout(Stdio::from(tty.try_clone().map_err(terminal_error)?))
+            .stderr(Stdio::from(tty.try_clone().map_err(terminal_error)?));
+        Ok((tty, command))
+    };
+    match prepare() {
+        Err(error) => Ok(Err(error)),
+        Ok((tty, mut command)) => suspend_for_foreground(terminal, paste_enabled, &tty, || {
+            command.status().map_err(|source| Error::Io {
+                operation: "open Lazygit",
+                path: root.to_owned(),
+                source,
+            })
+        }),
+    }
 }
 
 fn run_loop(
@@ -487,6 +539,23 @@ fn run_loop(
             }
             if std::mem::take(&mut app.shell.open_template_editor) {
                 edit_template(terminal, bracketed_paste, &mut app)?;
+                break;
+            }
+            if let Some(root) = app.open_lazygit.take() {
+                match open_lazygit(terminal, bracketed_paste, &root)? {
+                    Ok(status) if status.success() => {
+                        if let Some(task) = app.git_task() {
+                            dispatch(task, host, &mut app, worker, &mut queued)?;
+                        }
+                    }
+                    Ok(status) => {
+                        app.git_view.scope_changed();
+                        app.error = Some(format!(
+                            "Lazygit stopped ({status}). Press Esc, then R to refresh Git status."
+                        ));
+                    }
+                    Err(error) => app.error = Some(error.to_string()),
+                }
                 break;
             }
             if app.quit {

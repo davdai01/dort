@@ -38,9 +38,14 @@ grep|--verify) exit 1;;
 ls-files) exit 0;;
 --git-path) printf '.git/info/attributes\n'; exit 0;;
 --show-toplevel) if [ -e bad-root ]; then printf '/not-this-root\n'; else pwd -P; fi; exit 0;;
-status) printf '# branch.oid (initial)\000# branch.head main\000? strange\nname\000'
+status) printf '# branch.oid (initial)\000# branch.head main\000'
+[ ! -e empty ] || exit 0
+printf '? strange\nname\000'
 if [ -e tracked ]; then
-printf '1 MM N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 alpha*\000'; fi; exit 0;;
+printf '1 MM N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 alpha*\000';
+elif [ -e patches ]; then
+printf '1 .M N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 alpha*\000';
+printf '1 .M N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 beta\000'; fi; exit 0;;
 diff) if [ -e fail ]; then printf 'PRIVATE-PATCH-FAIL' >&2; exit 1; fi
 case " $* " in
 *" --patch "*)
@@ -54,8 +59,7 @@ case " $* " in *" --cached "*) side=STAGED;; *) side=UNSTAGED;; esac
 printf '%s-%s\033[31m\n' "$name" "$side"
 i=1; while [ "$i" -lt 25 ]; do printf 'context %s\n' "$i"; i=$((i + 1)); done
 printf '%s-%s-END\n' "$name" "$side";;
-*) if [ ! -e empty ]; then
-printf ':100644 100755 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 M\000alpha*\000:100644 100755 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 M\000beta\000'; fi;;
+*) exit 93;;
 esac; exit 0;;
 esac; done
 exit 90
@@ -142,7 +146,7 @@ fn git_context_actions_inspect_and_clear_only_the_git_display_filter() {
     f.readonly();
 }
 #[test]
-fn independent_git_summaries_match_backend_without_patch_content() {
+fn independent_git_status_matches_backend_without_patch_content() {
     let f = Fixture::new();
     let mut app = f.app();
     f.choose(&mut app);
@@ -152,41 +156,46 @@ fn independent_git_summaries_match_backend_without_patch_content() {
         screen.contains("initial") && screen.contains("main") && screen.contains("strange\\nname")
     );
     let backend = dort_core::git::Git::new(f.git.clone()).unwrap();
-    if let Some(super::git::Metadata::Status(actual)) = &app.git_view.metadata {
-        assert_eq!(
-            serde_json::to_value(actual).unwrap(),
-            serde_json::to_value(backend.status(&f.root).unwrap()).unwrap()
-        );
-    } else {
-        panic!("expected typed status");
+    assert_eq!(
+        serde_json::to_value(app.git_view.status.as_ref().unwrap()).unwrap(),
+        serde_json::to_value(backend.status(&f.root).unwrap()).unwrap()
+    );
+    for former_page in ['s', 'u', '2', '3'] {
+        assert!(key(&mut app, KeyCode::Char(former_page)).is_none());
+        assert!(render(&app, 100, 30).contains("Git / Status"));
     }
-    for comparison in ['u', 's'] {
-        let task = key(&mut app, KeyCode::Char(comparison)).unwrap();
-        f.run(&mut app, task);
-        if let Some(super::git::Metadata::Diff(actual)) = &app.git_view.metadata {
-            assert!(actual.patch.is_none());
-            assert_eq!(
-                serde_json::to_value(actual).unwrap(),
-                serde_json::to_value(backend.diff(&f.root, comparison == 's', false).unwrap())
-                    .unwrap()
-            );
-        } else {
-            panic!("expected typed diff");
-        }
-        key(&mut app, KeyCode::Char('/'));
-        text(&mut app, "q?/");
-        key(&mut app, KeyCode::Esc);
-        assert!(!app.quit && render(&app, 100, 30).contains("0 displayed"));
-        key(&mut app, KeyCode::Delete);
-        key(&mut app, KeyCode::F(3));
-        assert!(render(&app, 100, 30).contains("100644 -> 100755"));
-        let task = key(&mut app, KeyCode::Char('R')).unwrap();
-        f.run(&mut app, task);
-    }
+    key(&mut app, KeyCode::Char('/'));
+    text(&mut app, "q?/");
+    key(&mut app, KeyCode::Esc);
+    assert!(!app.quit && render(&app, 100, 30).contains("0 displayed"));
+    key(&mut app, KeyCode::Delete);
+    let task = key(&mut app, KeyCode::Char('R')).unwrap();
+    f.run(&mut app, task);
     assert_eq!(f.patch_calls(), 0);
     assert!(!render(&app, 100, 30).contains("PRIVATE-PATCH"));
     f.readonly();
 }
+#[test]
+fn lazygit_shortcut_uses_the_git_scope_and_respects_filter_and_dry_run() {
+    let fixture = Fixture::new();
+    let mut app = fixture.app();
+    fixture.choose(&mut app);
+    app.repository = Some(fixture.root.join("other"));
+    assert!(render(&app, 140, 32).contains("l Open Lazygit"));
+    key(&mut app, KeyCode::Char('/'));
+    key(&mut app, KeyCode::Char('l'));
+    assert_eq!(app.git_view.search.query, "l");
+    assert!(app.open_lazygit.is_none());
+    key(&mut app, KeyCode::Esc);
+    assert!(key(&mut app, KeyCode::Char('l')).is_none());
+    assert_eq!(app.open_lazygit.take().as_ref(), Some(&fixture.root));
+
+    app.dry_run = true;
+    assert!(key(&mut app, KeyCode::Char('l')).is_none());
+    assert!(app.open_lazygit.is_none());
+    assert!(render(&app, 140, 32).contains("Exit dry run to open Lazygit."));
+}
+
 #[test]
 fn summary_refusals_empty_and_missing_git_are_handled() {
     let f = Fixture::new();
@@ -203,7 +212,7 @@ fn summary_refusals_empty_and_missing_git_are_handled() {
     f.run(&mut app, task);
     for refusal in ["refuse", "bad-root"] {
         fs::write(f.root.join(refusal), "").unwrap();
-        let task = key(&mut app, KeyCode::Char('u')).unwrap();
+        let task = key(&mut app, KeyCode::Char('R')).unwrap();
         f.run(&mut app, task);
         assert!(app.error.is_some());
         key(&mut app, KeyCode::Esc);
@@ -229,10 +238,12 @@ fn git_root_default_and_independent_selection_do_not_require_healthy_file_observ
     .unwrap();
     app.complete(Ok(result));
     assert!(app.data.as_ref().unwrap().files_error.is_some());
-    let task = key(&mut app, KeyCode::Char('z')).unwrap();
+    let task = app
+        .activate(super::shell::Action::Destination(Tab::Git))
+        .unwrap();
     f.run(&mut app, task);
     assert_eq!(app.git_view.root.as_ref(), Some(&f.root));
-    assert!(app.git_view.follows_files && app.git_view.metadata.is_some());
+    assert!(app.git_view.follows_files && app.git_view.status.is_some());
     // Pin the Git-only root, then change file repository independently.
     f.choose(&mut app);
     let other = f.root.parent().unwrap().join("other");
@@ -250,8 +261,8 @@ fn git_root_default_and_independent_selection_do_not_require_healthy_file_observ
 }
 #[test]
 fn git_selection_uses_raw_identity_across_refresh_and_compact_search_is_visible() {
-    fn summary(names: &[&str]) -> super::git::Metadata {
-        super::git::Metadata::Status(dort_core::git::Status {
+    fn summary(names: &[&str]) -> dort_core::git::Status {
+        dort_core::git::Status {
             schema: 1,
             read_only: true,
             branch: vec!["branch.head detached".into()],
@@ -264,7 +275,7 @@ fn git_selection_uses_raw_identity_across_refresh_and_compact_search_is_visible(
                     original_path: Some("old\nname".into()),
                 })
                 .collect(),
-        })
+        }
     }
     let mut app = App::new(false);
     app.tab = Tab::Git;
@@ -310,15 +321,17 @@ fn wide_key(app: &mut App, code: KeyCode) -> Option<Task> {
 }
 
 #[test]
-fn wide_git_preview_follows_keyboard_mouse_filter_and_comparison_without_confirmation() {
+fn wide_git_preview_follows_keyboard_mouse_and_filter_without_confirmation() {
     let f = Fixture::new();
     let mut app = f.app();
     f.choose(&mut app);
     assert!(app.next_git_preview().is_none(), "untracked selection");
     assert!(render(&app, 140, 32).contains("untracked"));
 
-    let summary = wide_key(&mut app, KeyCode::Char('u')).unwrap();
+    fs::write(f.root.join("patches"), "").unwrap();
+    let summary = wide_key(&mut app, KeyCode::Char('R')).unwrap();
     f.run(&mut app, summary);
+    wide_key(&mut app, KeyCode::Down);
     let preview = app.next_git_preview().unwrap();
     assert!(render(&app, 140, 32).contains("Reading selected patch"));
     assert!(!app.busy);
@@ -330,7 +343,7 @@ fn wide_git_preview_follows_keyboard_mouse_filter_and_comparison_without_confirm
 
     let (column, row) = (0..32)
         .flat_map(|y| (0..140).map(move |x| (x, y)))
-        .find(|&(x, y)| matches!(app.hits.target(x, y), Some(super::input::Target::Row(1))))
+        .find(|&(x, y)| matches!(app.hits.target(x, y), Some(super::input::Target::Row(2))))
         .unwrap();
     assert!(
         app.mouse(
@@ -381,12 +394,8 @@ fn wide_git_preview_follows_keyboard_mouse_filter_and_comparison_without_confirm
     let preview = app.next_git_preview().unwrap();
     f.run(&mut app, preview);
     assert!(render(&app, 140, 32).contains("BETA-UNSTAGED"));
-    let task = wide_key(&mut app, KeyCode::Char('s')).unwrap();
-    f.run(&mut app, task);
-    let preview = app.next_git_preview().unwrap();
-    f.run(&mut app, preview);
-    let screen = render(&app, 140, 32);
-    assert!(screen.contains("BETA-STAGED") && !screen.contains("BETA-UNSTAGED"));
+    assert!(wide_key(&mut app, KeyCode::Char('s')).is_none());
+    assert!(render(&app, 140, 32).contains("BETA-UNSTAGED"));
     f.readonly();
 }
 
@@ -414,7 +423,7 @@ fn compact_status_opens_both_tracked_changes_and_f3_opens_metadata() {
     key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::F(3));
     let details = render(&app, 80, 24);
-    assert!(details.contains("Git details") && details.contains("XY: MM"));
+    assert!(details.contains("Git details") && details.contains("Staged / unstaged: MM"));
     assert!(!details.contains("ALPHA-STAGED"));
     key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Up);
@@ -428,9 +437,9 @@ fn compact_status_opens_both_tracked_changes_and_f3_opens_metadata() {
 fn stale_patch_reads_cannot_return_after_selection_refresh_page_or_size_changes() {
     let f = Fixture::new();
     let mut app = f.app();
+    fs::write(f.root.join("patches"), "").unwrap();
     f.choose(&mut app);
-    let task = key(&mut app, KeyCode::Char('u')).unwrap();
-    f.run(&mut app, task);
+    wide_key(&mut app, KeyCode::Down);
     let first = app.next_git_preview().unwrap();
     wide_key(&mut app, KeyCode::Down);
     wide_key(&mut app, KeyCode::Up);
@@ -466,12 +475,14 @@ fn stale_patch_reads_cannot_return_after_selection_refresh_page_or_size_changes(
 fn patch_errors_and_empty_output_fall_back_without_diagnostics_or_retries_until_refresh() {
     let f = Fixture::new();
     let mut app = f.app();
+    fs::write(f.root.join("patches"), "").unwrap();
     f.choose(&mut app);
+    wide_key(&mut app, KeyCode::Down);
     for (marker, message) in [
         ("fail", "Could not read the selected patch"),
         ("no-hunks", "No patch for the selected change"),
     ] {
-        let summary = wide_key(&mut app, KeyCode::Char('u')).unwrap();
+        let summary = wide_key(&mut app, KeyCode::Char('R')).unwrap();
         f.run(&mut app, summary);
         let preview = app.next_git_preview().unwrap();
         fs::write(f.root.join(marker), "").unwrap();

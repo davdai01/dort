@@ -300,7 +300,6 @@ impl Activity {
                         .map(|p| p.display().to_string())
                         .unwrap_or_else(|| "Unavailable".into()),
                 ));
-                scope.push(("Comparison", app.git_view.comparison.label().into()));
             }
             Task::Versions(root)
             | Task::ReviewRestoreVersion(root, _)

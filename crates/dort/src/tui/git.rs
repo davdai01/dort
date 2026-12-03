@@ -1,7 +1,7 @@
 //! Read-only Git view. Patch content stays out of reports.
 use super::workspace::Region;
 use super::{actions::Task, components as ui, input::Target, shell::edit_text};
-use dort_core::git::{Diff, Git, Status};
+use dort_core::git::{Git, Status, StatusEntry};
 use ratatui::{
     Frame,
     crossterm::event::{KeyCode, KeyEvent},
@@ -13,75 +13,23 @@ mod metadata;
 mod preview;
 pub use preview::{Read as PreviewRead, Report as PreviewReport};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Comparison {
-    #[default]
-    Status,
-    Unstaged,
-    Staged,
+fn matches(entry: &StatusEntry, search: &super::inventory::Search) -> bool {
+    search.matches(&format!(
+        "Kind: {} | XY: {}\nPath: {:?}\nOriginal path: {:?}",
+        entry.kind,
+        entry.xy.as_deref().unwrap_or("-"),
+        entry.path,
+        entry.original_path
+    ))
 }
-impl Comparison {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Status => "Status",
-            Self::Unstaged => "Unstaged (worktree vs index)",
-            Self::Staged => "Staged (index vs HEAD; unborn supported)",
-        }
-    }
-}
-pub enum Metadata {
-    Status(Status),
-    Diff(Diff),
-}
-impl Metadata {
-    fn len(&self) -> usize {
-        match self {
-            Self::Status(status) => status.entries.len(),
-            Self::Diff(diff) => diff.entries.len(),
-        }
-    }
-    fn path(&self, index: usize) -> Option<&str> {
-        match self {
-            Self::Status(status) => status.entries.get(index).map(|e| e.path.as_str()),
-            Self::Diff(diff) => diff.entries.get(index).map(|e| e.path.as_str()),
-        }
-    }
-    fn matches(&self, index: usize, search: &super::inventory::Search) -> bool {
-        // Retain labeled/escaped metadata search, never parse it for identity or policy.
-        let text = match self {
-            Self::Status(status) => status.entries.get(index).map(|e| {
-                format!(
-                    "Kind: {} | XY: {}\nPath: {:?}\nOriginal path: {:?}",
-                    e.kind,
-                    e.xy.as_deref().unwrap_or("-"),
-                    e.path,
-                    e.original_path
-                )
-            }),
-            Self::Diff(diff) => diff.entries.get(index).map(|e| {
-                format!(
-                    "Change: {} | modes: {} -> {}\nPath: {:?}",
-                    e.change, e.old_mode, e.new_mode, e.path
-                )
-            }),
-        };
-        text.is_some_and(|text| search.matches(&text))
-    }
-}
+
 pub struct Read {
     root: PathBuf,
     executable: PathBuf,
-    comparison: Comparison,
 }
 impl Read {
-    pub fn perform(self) -> dort_core::Result<Metadata> {
-        let git = Git::new(self.executable)?;
-        match self.comparison {
-            Comparison::Status => git.status(&self.root).map(Metadata::Status),
-            comparison => git
-                .diff(&self.root, comparison == Comparison::Staged, false)
-                .map(Metadata::Diff),
-        }
+    pub fn perform(self) -> dort_core::Result<Status> {
+        Git::new(self.executable)?.status(&self.root)
     }
 }
 
@@ -96,8 +44,7 @@ enum Reader {
 pub struct State {
     pub root: Option<PathBuf>,
     pub follows_files: bool,
-    pub comparison: Comparison,
-    pub metadata: Option<Metadata>,
+    pub status: Option<Status>,
     pub draft: String,
     pub editing_root: bool,
     root_details: bool,
@@ -133,27 +80,35 @@ impl State {
     }
     pub fn failed(&mut self) {
         if self.awaiting_summary {
-            self.metadata = None;
+            self.status = None;
         }
         self.awaiting_summary = false;
         self.discard_preview();
     }
     pub fn scope_changed(&mut self) {
         self.discard_preview();
-        self.metadata = None;
+        self.status = None;
         self.selected = 0;
         self.reader = Reader::Auto;
         self.region = Region::Queue;
         self.scroll = 0;
     }
-    pub fn accept(&mut self, metadata: Metadata) {
+    pub fn accept(&mut self, status: Status) {
         self.awaiting_summary = false;
-        let old = self.metadata.as_ref().and_then(|m| m.path(self.selected));
+        let old = self
+            .status
+            .as_ref()
+            .and_then(|s| s.entries.get(self.selected));
         self.selected = old
-            .and_then(|path| (0..metadata.len()).find(|&i| metadata.path(i) == Some(path)))
+            .and_then(|old| {
+                status
+                    .entries
+                    .iter()
+                    .position(|entry| entry.path == old.path)
+            })
             .unwrap_or(self.selected)
-            .min(metadata.len().saturating_sub(1));
-        self.metadata = Some(metadata);
+            .min(status.entries.len().saturating_sub(1));
+        self.status = Some(status);
         self.clamp();
     }
     pub fn request(&mut self, root: PathBuf, executable: PathBuf) -> Task {
@@ -163,48 +118,35 @@ impl State {
         }
         self.root = Some(root.clone());
         self.awaiting_summary = true;
-        Task::Git(Read {
-            root,
-            executable,
-            comparison: self.comparison,
-        })
+        Task::Git(Read { root, executable })
     }
     fn selection(&self) -> Option<preview::Selection> {
         if self.awaiting_summary || self.editing_root {
             return None;
         }
-        let metadata = self.metadata.as_ref()?;
-        let path = metadata.path(self.selected)?;
-        if !self.search.query.is_empty() && !metadata.matches(self.selected, &self.search) {
+        let row = self.status.as_ref()?.entries.get(self.selected)?;
+        if !self.search.query.is_empty() && !matches(row, &self.search) {
             return None;
         }
-        let (staged, unstaged) = match metadata {
-            Metadata::Status(status) => {
-                let row = status.entries.get(self.selected)?;
-                let [index, worktree] = row.xy.as_ref()?.as_bytes() else {
-                    return None;
-                };
-                let change = |code| match code {
-                    b'.' | b'?' | b'!' => None,
-                    b'R' => Some(
-                        row.original_path
-                            .clone()
-                            .map_or(preview::Change::File, preview::Change::RenameFrom),
-                    ),
-                    _ => Some(preview::Change::File),
-                };
-                (change(*index), change(*worktree))
-            }
-            Metadata::Diff(diff) if diff.staged => (Some(preview::Change::File), None),
-            Metadata::Diff(_) => (None, Some(preview::Change::File)),
+        let [index, worktree] = row.xy.as_ref()?.as_bytes() else {
+            return None;
         };
+        let change = |code| match code {
+            b'.' | b'?' | b'!' => None,
+            b'R' => Some(
+                row.original_path
+                    .clone()
+                    .map_or(preview::Change::File, preview::Change::RenameFrom),
+            ),
+            _ => Some(preview::Change::File),
+        };
+        let (staged, unstaged) = (change(*index), change(*worktree));
         if staged.is_none() && unstaged.is_none() {
             return None;
         }
         Some(preview::Selection {
             root: self.root.clone()?,
-            comparison: self.comparison,
-            path: path.to_owned(),
+            path: row.path.clone(),
             staged,
             unstaged,
         })
@@ -222,18 +164,15 @@ impl State {
     pub fn accept_preview(&mut self, report: PreviewReport) {
         self.preview.accept(report);
     }
-    pub fn choose(&mut self, comparison: Comparison) {
-        if self.comparison != comparison {
-            self.scope_changed();
-            self.comparison = comparison;
-        }
-    }
     fn visible(&self) -> Vec<usize> {
-        self.metadata
+        self.status
             .as_ref()
-            .map(|m| {
-                (0..m.len())
-                    .filter(|&i| m.matches(i, &self.search))
+            .map(|status| {
+                status
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| matches(entry, &self.search).then_some(index))
                     .collect()
             })
             .unwrap_or_default()
@@ -333,7 +272,7 @@ impl State {
             KeyCode::Delete => self.clear_filter(),
             KeyCode::Up | KeyCode::Down => self.move_metadata(key.code == KeyCode::Up),
             KeyCode::Enter => {
-                if self.metadata.is_none() {
+                if self.status.is_none() {
                     self.editing_root = true;
                 } else if self.has_selection() {
                     self.reader = Reader::Auto;
@@ -480,8 +419,7 @@ impl State {
                     hits,
                     root: self.root.as_deref(),
                     follows_files: self.follows_files,
-                    comparison: self.comparison,
-                    metadata: self.metadata.as_ref(),
+                    status: self.status.as_ref(),
                     search: &self.search,
                     visible: &visible,
                     selected: self.selected,

@@ -261,20 +261,19 @@ fn retained_review_viewports_keep_action_rows_aligned_for_recovery_git_and_ignor
 
     let mut app = App::new(false);
     app.tab = Tab::Git;
-    app.git_view
-        .accept(super::git::Metadata::Status(dort_core::git::Status {
-            schema: 1,
-            read_only: true,
-            branch: vec![],
-            entries: (0..80)
-                .map(|i| dort_core::git::StatusEntry {
-                    kind: "renamed".into(),
-                    xy: Some("R.".into()),
-                    path: format!("file-{i:03}"),
-                    original_path: Some(format!("old-{i:03}")),
-                })
-                .collect(),
-        }));
+    app.git_view.accept(dort_core::git::Status {
+        schema: 1,
+        read_only: true,
+        branch: vec![],
+        entries: (0..80)
+            .map(|i| dort_core::git::StatusEntry {
+                kind: "renamed".into(),
+                xy: Some("R.".into()),
+                path: format!("file-{i:03}"),
+                original_path: Some(format!("old-{i:03}")),
+            })
+            .collect(),
+    });
     assert_review_list_navigation(
         &mut app,
         |t, i| matches!(t, Target::Row(n) if i == n),

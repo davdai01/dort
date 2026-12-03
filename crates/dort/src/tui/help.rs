@@ -3,7 +3,6 @@ use super::{
     app::{App, Tab},
     components as ui,
     configuration::Kind,
-    git::Comparison,
     shell::{Form, Overlay},
     tools_install::Mode,
 };
@@ -35,7 +34,7 @@ pub(super) enum Topic {
     Checks,
     CheckResults,
     Diagnostics,
-    Git(Comparison),
+    Git,
     GitRoot,
     GitPatch,
     GitMetadata,
@@ -124,7 +123,7 @@ impl Topic {
             Form::Check => Self::CheckForm,
             Form::Choose => Self::ChoosePath,
             Form::Clone => Self::Clone,
-            Form::Incoming => Self::Git(super::git::Comparison::Status),
+            Form::Incoming => Self::Git,
             Form::Init => Self::Init,
             Form::KeepId => Self::KeepId,
             Form::RemoveId => Self::RemoveId,
@@ -258,7 +257,7 @@ impl Topic {
                 Overlay::Repositories { .. } => Some(Self::Repositories),
                 Overlay::Profiles(picker) if picker.standalone => Some(Self::StandaloneProfiles),
                 Overlay::Profiles(_) => Some(Self::TemporaryProfiles),
-                Overlay::Versions { .. } => Some(Self::Git(super::git::Comparison::Status)),
+                Overlay::Versions { .. } => Some(Self::Git),
             };
             if let Some(topic) = topic {
                 return topic;
@@ -290,7 +289,7 @@ impl Topic {
             Tab::Git if app.git_view.editing_root => Self::GitRoot,
             Tab::Git if app.git_view.reading_patch() => Self::GitPatch,
             Tab::Git if app.git_view.browsing_details() => Self::GitMetadata,
-            Tab::Git => Self::Git(app.git_view.comparison),
+            Tab::Git => Self::Git,
             Tab::Tools => Self::tools(app),
         }
     }

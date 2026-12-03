@@ -1,4 +1,3 @@
-use super::Comparison;
 use crate::tui::{
     components as ui,
     input::{Hits, Wheel},
@@ -17,7 +16,6 @@ use std::{cell::Cell, path::PathBuf};
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Selection {
     pub root: PathBuf,
-    pub comparison: Comparison,
     pub path: String,
     pub staged: Option<Change>,
     pub unstaged: Option<Change>,

@@ -1049,7 +1049,7 @@ pub enum Output {
     },
     Diagnostics(Diagnostics),
     HostValues(Vec<dort_core::generated::HostValue>),
-    Git(super::git::Metadata),
+    Git(dort_core::git::Status),
     Versions(dort_core::sync::Versions),
     Cleanup(dort_core::sync::CleanupOutcome),
     Incoming(dort_core::sync::Incoming),

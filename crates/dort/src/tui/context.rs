@@ -83,7 +83,10 @@ pub fn entries(app: &App) -> Vec<Entry> {
             ],
             vec![StandaloneProfiles, Refresh],
         ),
-        Tab::Git => (vec![GitRefresh], vec![GitVersions, GitCleanup, ClearFilter]),
+        Tab::Git => (
+            vec![GitRefresh],
+            vec![OpenLazygit, GitVersions, GitCleanup, ClearFilter],
+        ),
         Tab::Tools => (
             vec![ToolsCheck, ToolsInstallMissing],
             vec![
@@ -105,14 +108,7 @@ pub fn entries(app: &App) -> Vec<Entry> {
     rows.retain(|e| {
         !matches!(
             e.action,
-            Discover
-                | ManageIgnored
-                | Diagnostics
-                | GitStatus
-                | GitUnstaged
-                | GitStaged
-                | ToolsInstalled
-                | ToolAttempts
+            Discover | ManageIgnored | Diagnostics | ToolsInstalled | ToolAttempts
         ) || (e.action == Diagnostics && app.tab == Tab::Checks && app.showing_diagnostics)
     });
     // Related task order is not the foreground primary; only an explicit Enter control is.

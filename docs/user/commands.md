@@ -393,6 +393,10 @@ dort --repo /path/to/dotfiles manifest check --profile dev
 
 ## Git
 
+Open **Git** (`g`) to see staged, unstaged, and untracked changes in one list. Select a tracked file to read its diff. If a file has both staged and unstaged changes, the preview shows both.
+
+Press `l` (**Open Lazygit**) to open the selected repository in Lazygit. Install Lazygit separately and put it on your PATH. Use it to stage, commit, or push with your normal Git settings. Quit Lazygit to return to an updated Status page.
+
 ```sh
 dort --repo PATH git status
 dort --repo PATH git diff
