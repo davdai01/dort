@@ -6,6 +6,7 @@ use crate::{
     manifest::{identifier, paths_overlap, valid_source},
     model::{FileMode, ManagedFile},
     observation::{self, Entry, Kind},
+    secrets::protection::ProtectedPaths,
     state::PrivateDir,
 };
 use serde::{Deserialize, Serialize};
@@ -93,12 +94,48 @@ fn ascii_target(path: &Path) -> bool {
     path.to_str().is_some_and(str::is_ascii)
 }
 
+pub(crate) fn fold_path(path: &Path) -> PathBuf {
+    let mut folded = String::new();
+    for c in path.to_string_lossy().chars() {
+        match c {
+            'ß' | 'ẞ' => folded.push_str("ss"),
+            'ſ' => folded.push('s'),
+            'ﬀ' => folded.push_str("ff"),
+            'ﬁ' => folded.push_str("fi"),
+            'ﬂ' => folded.push_str("fl"),
+            'ﬃ' => folded.push_str("ffi"),
+            'ﬄ' => folded.push_str("ffl"),
+            'ﬅ' | 'ﬆ' => folded.push_str("st"),
+            _ => folded.extend(c.to_lowercase()),
+        }
+    }
+    folded.into()
+}
+
 pub(crate) fn overlap(a: &Path, b: &Path) -> bool {
-    paths_overlap(a, b)
-        || paths_overlap(
-            Path::new(&a.to_string_lossy().to_lowercase()),
-            Path::new(&b.to_string_lossy().to_lowercase()),
-        )
+    paths_overlap(a, b) || paths_overlap(&fold_path(a), &fold_path(b))
+}
+
+pub(crate) fn guard_target_scope(
+    target: &Path,
+    local: &LocalConfig,
+    protected: &ProtectedPaths,
+) -> Result<()> {
+    if protected.pin_path(target)
+        || observation::sensitive_path(target)
+        || target
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        || local
+            .repositories
+            .values()
+            .any(|record| overlap(target, &record.root))
+    {
+        return Err(invalid(
+            "Pin a Home link outside protected paths and registered repositories",
+        ));
+    }
+    Ok(())
 }
 
 impl PinGroup {
@@ -160,8 +197,7 @@ pub(crate) fn active(host: &HostContext, id: &str) -> Result<(Option<PinGroup>, 
     let path = active_path(host, id)?;
     let before = observation::inspect(&path, false)?.stable_parents();
     if before.kind == Kind::Missing {
-        // A completed first pin never rolls back through old recovery commands.
-        if super::pin_journal::completed(host, id)? {
+        if super::pin_journal::has_completion_marker(host, id)? {
             return Err(invalid(
                 "The active pin record is missing. Restore it before writing.",
             ));

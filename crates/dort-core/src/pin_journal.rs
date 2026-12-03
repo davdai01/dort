@@ -4,8 +4,10 @@ use crate::{
     context::HostContext,
     error::io_error,
     journal::{self, Diagnosis, Phase},
+    local::LocalConfig,
     observation::{self, Entry, Kind},
     pins::{self, PinGroup, invalid},
+    secrets::protection::ProtectedPaths,
     state::PrivateDir,
 };
 use rustix::fs::{self, RenameFlags};
@@ -150,14 +152,13 @@ pub(crate) fn diagnose(
     }
 }
 
-pub(crate) fn completed(host: &HostContext, id: &str) -> Result<bool> {
+pub(crate) fn has_completion_marker(host: &HostContext, id: &str) -> Result<bool> {
     let path = journal::transactions(host, id)?;
     if observation::inspect(&path, false)?.kind == Kind::Missing {
         return Ok(false);
     }
     for name in observation::names(&path, 4096)? {
         let dir = path.join(name);
-        // A completed marker reserves the pin even if the journal is damaged.
         if observation::inspect(&dir.join(COMPLETED), false)?.kind != Kind::Missing {
             return Ok(true);
         }
@@ -182,6 +183,8 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
         ));
     }
     let group_path = pins::active_path(host, &r.repository_id)?;
+    let local = LocalConfig::load(host)?;
+    let protected = ProtectedPaths::load(host, Some(&r.repository))?;
     let digest =
         |group: &PinGroup| journal::encode(group).map(|text| journal::digest(text.as_bytes()));
     let mut seen = std::collections::BTreeSet::new();
@@ -227,23 +230,23 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
                 "Pin operation no longer matches its reviewed mapping",
             ));
         }
+        pins::guard_target_scope(&pin.target, &local, &protected)?;
         if let Some((group, old)) = r
             .previous
             .as_ref()
             .and_then(|group| Some((group, group.pins.get(id)?)))
         {
             let retained = group.retained(host, &r.repository_id, old)?;
-            pins::retained_entry(&retained, &old.blob)?;
-            if old.source != pin.source
-                || old.target != pin.target
-                || (step.before.kind != Kind::Missing && !pins::owned_link(&step.before, &retained))
-            {
+            if old.source != pin.source || old.target != pin.target {
                 return Err(invalid("Pin operation does not bind the old link"));
             }
-        } else if !pins::owned_link(&step.before, &r.repository.join(&pin.source))
-            && !(step.before.kind == Kind::Symlink
-                && observation::link_path(&step.before) == Some(r.repository.join(&pin.source)))
-        {
+            if step.before.kind != Kind::Missing {
+                if !pins::owned_link(&step.before, &retained) {
+                    return Err(invalid("Pin operation does not bind the old link"));
+                }
+                pins::retained_entry(&retained, &old.blob)?;
+            }
+        } else if !pins::owned_link(&step.before, &r.repository.join(&pin.source)) {
             return Err(invalid(
                 "Pin operation does not bind the original live link",
             ));
@@ -255,7 +258,10 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             if old.active != r.next.active
                 && old.pins.len() == r.next.pins.len()
                 && seen.len() == r.next.pins.len()
-                && old.pins.keys().eq(r.next.pins.keys()) => {}
+                && old.pins.keys().eq(r.next.pins.keys())
+                && r.steps[..r.steps.len() - 1]
+                    .iter()
+                    .all(|step| step.before.kind == Kind::Symlink) => {}
         Some(old)
             if old == &r.next && seen.len() == 1 && r.steps[0].before.kind == Kind::Missing => {}
         Some(old)
@@ -496,6 +502,11 @@ pub(crate) fn execute(
     if applied_prefix(&directory, &record)? != record.steps.len() {
         return Err(invalid("Pin operation did not finish. Open Recovery."));
     }
+    for id in record.steps.iter().filter_map(|step| step.id.as_ref()) {
+        let pin = &record.next.pins[id];
+        let path = record.next.retained(host, &record.repository_id, pin)?;
+        pins::retained_entry(&path, &pin.blob)?;
+    }
     directory.replace(COMPLETED, &digest)?;
     Ok(txid)
 }
@@ -560,6 +571,20 @@ pub(crate) fn rollback(
     }
     if applied_prefix(&directory, &record)? != 0 {
         return Err(invalid("Pin Recovery did not finish"));
+    }
+    if phase == Phase::RollingBack {
+        for step in &record.steps[count..] {
+            let handle = observation::checked_parent(&step.before.path)?;
+            if !observation::same_parent_identity_and_access(&handle.parents, &step.before.parents)
+            {
+                return Err(invalid("Pin Recovery folders changed. Review again."));
+            }
+            handle
+                .directory
+                .sync_all()
+                .map_err(|e| io_error("sync restored pin folder", &step.before.path, e))?;
+        }
+        directory.sync()?;
     }
     directory.replace(RESTORED, &digest)
 }

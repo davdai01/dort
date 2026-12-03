@@ -10,15 +10,13 @@ Generated files with literal or Jinja templates, explicit inputs, drift detectio
 
 Age-encrypted secrets with host keys, repository recipients, reviewed editing and deployment, and encrypted backups.
 
+Live links and pinned Git versions, with separate reviews for fetching and activating incoming changes. Dort disables Git hooks and refuses external content filters.
+
 ## Next
 
 ### Environments
 
 Persistent profile controls with clear semantics, cloning without deployment, one plan covering files and tools, dependency-ordered changes and resume after failure.
-
-### Portability and sync
-
-A safe model for live links versus Git references, incoming/conflict review, approved reference updates, and explicit hook/filter policy.
 
 ### 1.0
 

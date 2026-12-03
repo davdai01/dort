@@ -217,6 +217,23 @@ fn conflicts_block_and_repair_only_recreates_a_missing_link() {
 }
 
 #[test]
+fn pin_requires_the_reviewed_live_link() {
+    let Some(f) = Fixture::new() else { return };
+    let target = f.target("pin");
+    let source = f.repo.join("settings");
+    let alternate = Path::new("../repo/settings");
+    fs::remove_file(&target).unwrap();
+    std::os::unix::fs::symlink(alternate, &target).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"first\n");
+    assert!(Preview::pin(&f.home.host, &f.repo, &f.git, "pin").is_err());
+    assert_eq!(fs::read_link(&target).unwrap(), alternate);
+    fs::remove_file(&target).unwrap();
+    std::os::unix::fs::symlink(source, &target).unwrap();
+    f.pin().approve().execute().unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"first\n");
+}
+
+#[test]
 fn refuses_unreadable_history_missing_source_and_content_filters() {
     let Some(f) = Fixture::new() else { return };
     f.pin().approve().execute().unwrap();

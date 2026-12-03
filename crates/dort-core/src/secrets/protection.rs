@@ -52,6 +52,14 @@ impl ProtectedPaths {
         is_stage(path) || self.paths.iter().any(|secret| paths_overlap(path, secret))
     }
 
+    pub(crate) fn pin_path(&self, path: &Path) -> bool {
+        is_stage(&crate::pins::fold_path(path))
+            || self
+                .paths
+                .iter()
+                .any(|secret| crate::pins::overlap(path, secret))
+    }
+
     pub(crate) fn entry(&self, entry: &Entry) -> bool {
         self.path(&entry.path)
             || entry

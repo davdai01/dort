@@ -4,6 +4,8 @@ A live link reads its file from the checkout. Edits and branch switches can chan
 
 ## Pin a live link
 
+Use a live link if an app needs to edit the source. Dort keeps pinned copies read-only and cannot switch a pin back to live.
+
 1. Apply your file mapping as a live link and commit its source. The checkout source must match the committed content and executable bit.
 2. Open **Files / Managed**, select the live link, and choose **Pin version** (`p`). Or run `dort files pin ID`.
 3. Review and approve the link change. The first pin uses `HEAD`. Other pins in the same repository use the group's existing commit.
@@ -32,4 +34,4 @@ Copy the full commit ID from the incoming review. Use `--dry-run` to preview eit
 - **Incoming history or source is invalid.** Check the correct branch or restore the missing source upstream. Dort refuses rewinds, divergent history, external content filters, and unsupported Git settings. Dort never runs Git hooks.
 - **Activation stopped partway through.** Open **Recovery** and review the interrupted pin operation. On the CLI, use `dort recovery list` and `dort recovery rollback REPOSITORY_ID OPERATION_ID`. Recovery restores the previous links if the observed files still match.
 
-Keep Dort's private state on the same filesystem as the pinned links. Keep a backup of that state. Dort retains earlier files and fetched commits without automatic cleanup. Pins are for read-mostly files. Pin destinations must use ASCII paths. Use live links when an app needs to edit the source. Switching back to live, removing a pin, credentialed or shallow remotes, and linked Git worktrees are not supported. Do not use an older Dort binary to write against pin state.
+Keep Dort's private state on the same filesystem as the pinned links. Keep a backup of that state. Dort retains earlier files and fetched commits without automatic cleanup. Pin destinations must use ASCII paths. Dort supports local repositories and credential-free HTTPS remotes with full history. Use the main checkout for sync. Do not use an older Dort binary to write against pin state.

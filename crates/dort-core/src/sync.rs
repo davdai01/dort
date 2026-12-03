@@ -235,6 +235,11 @@ impl Review {
             self.active.as_ref().map_or("None", CommitOid::as_str),
             self.candidate
         )];
+        if self.action == Action::Pin {
+            lines.push(
+                "Pinning keeps a read-only copy. Dort cannot switch this link back to live.".into(),
+            );
+        }
         lines.extend(
             self.paths
                 .iter()
@@ -411,19 +416,6 @@ impl Preview {
                     .source_for(host.platform)
                     .ok_or_else(|| invalid("This file has no source on this host"))?;
                 let target = host.target_path(&mapping.target, Some(repository))?;
-                if target
-                    .components()
-                    .any(|component| component.as_os_str().eq_ignore_ascii_case(".git"))
-                    || local
-                        .repositories
-                        .values()
-                        .any(|record| pins::overlap(&target, &record.root))
-                {
-                    return Err(invalid(
-                        "Pin a Home link outside Git metadata and registered repositories",
-                    ));
-                }
-                // A missing pin target remains reserved. Do not create pins over overlapping declarations.
                 inventory.guard_target(&target)?;
                 for file in scope.manifest.files.iter().filter(|file| file.id != *id) {
                     let other = host.target_path(&file.target, Some(repository))?;
@@ -433,18 +425,12 @@ impl Preview {
                 }
                 let live = repository.join(source);
                 let entry = target_entry(&target)?;
-                if !owned_current(&entry)
-                    || observation::link_path(&entry).as_deref() != Some(&live)
-                {
+                if !pins::owned_link(&entry, &live) {
                     return Err(invalid(
                         "Install the live link before pinning. Dort will not replace a different Home file.",
                     ));
                 }
-                if protected.entry(&entry)
-                    || protected.path(&live)
-                    || observation::sensitive_path(&target)
-                    || observation::sensitive_path(&live)
-                {
+                if protected.pin_path(&live) || observation::sensitive_path(&live) {
                     return Err(invalid("Protected or sensitive files cannot be pinned"));
                 }
                 observation::checked_parent(&live)?;
@@ -566,20 +552,13 @@ impl Preview {
             }
         }
         next.validate(host)?;
+        for (_, entry) in &targets {
+            pins::guard_target_scope(&entry.path, &local, &protected)?;
+        }
         if let Some(old) = &previous {
             for (id, pin) in &old.pins {
                 if matches!(&request, Request::Repair(repair) if repair != id) {
                     continue;
-                }
-                if protected.path(&pin.target)
-                    || local
-                        .repositories
-                        .values()
-                        .any(|record| pins::overlap(&pin.target, &record.root))
-                {
-                    return Err(invalid(format!(
-                        "Pinned Home path for {id} now overlaps a protected path"
-                    )));
                 }
                 let path = old.retained(host, &scope.id, pin)?;
                 watched.push(pins::retained_entry(&path, &pin.blob)?);
@@ -660,13 +639,6 @@ fn target_entry(path: &Path) -> Result<Entry> {
         ));
     }
     Ok(observation::inspect(path, false)?.stable_parents())
-}
-
-fn owned_current(entry: &Entry) -> bool {
-    entry
-        .link_target
-        .as_deref()
-        .is_some_and(|path| pins::owned_link(entry, path))
 }
 
 fn read_blob(

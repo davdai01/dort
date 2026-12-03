@@ -127,7 +127,7 @@ impl Git {
 
     pub(crate) fn guard_sync_checkout(&self, root: &Path) -> Result<Entry> {
         let (_, config) = self.literal_config(root, false)?;
-        if self.review_root(root, false)? != root {
+        if self.guard_review_inputs(root, false)? != root {
             return Err(failure("Sync needs the physical Git checkout path"));
         }
         Ok(config)
@@ -242,6 +242,8 @@ impl Git {
             "-c",
             "fetch.fsckObjects=true",
             "-c",
+            "core.fsync=all",
+            "-c",
             "maintenance.auto=false",
             "-c",
             "gc.auto=0",
@@ -280,8 +282,15 @@ impl Git {
         self.verify_commit(path, candidate)
     }
 
-    pub(crate) fn verify_commit(&self, path: &Path, oid: &CommitOid) -> Result<()> {
-        self.exact_object(path, oid, "commit").map(|_| ())
+    fn verify_commit(&self, path: &Path, oid: &CommitOid) -> Result<()> {
+        let commit = self.exact_object(path, oid, "commit")?;
+        let tree = commit
+            .split(|byte| *byte == b'\n')
+            .next()
+            .and_then(|line| line.strip_prefix(b"tree "))
+            .ok_or_else(|| failure("Git commit is missing its tree"))?;
+        let tree = CommitOid::parse(text(tree)?)?;
+        self.exact_object(path, &tree, "tree").map(|_| ())
     }
 
     fn exact_object(&self, root: &Path, oid: &CommitOid, kind: &str) -> Result<Vec<u8>> {

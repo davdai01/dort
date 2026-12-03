@@ -100,7 +100,7 @@ impl Git {
     }
 
     pub fn status(&self, repository: &Path) -> Result<Status> {
-        let root = self.review_root(repository, false)?;
+        let root = self.guard_review_inputs(repository, false)?;
         let bytes = self.checked(
             &root,
             &[
@@ -116,7 +116,7 @@ impl Git {
     }
 
     pub fn diff(&self, repository: &Path, staged: bool, patch: bool) -> Result<Diff> {
-        let root = self.review_root(repository, staged)?;
+        let root = self.guard_review_inputs(repository, staged)?;
         let mut args = DIFF_ARGS.to_vec();
         if staged {
             args.push("--cached");
@@ -124,8 +124,7 @@ impl Git {
         args.extend(["--raw", "-z", "--abbrev=64", "--"]);
         let entries = parse_diff(&self.checked(&root, &args)?)?;
         let patch = if patch {
-            // The patch is a separate Git read of mutable inputs.
-            self.review_root(&root, staged)?;
+            self.guard_review_inputs(&root, staged)?;
             args.truncate(args.len() - 4);
             // Do not request --binary; Git emits only a binary-change marker.
             args.extend_from_slice(PATCH_ARGS);
@@ -167,7 +166,7 @@ impl Git {
             // descendants if the selected file has become a directory.
             pathspecs.push(format!(":(top,exclude,literal){path}/"));
         }
-        let root = self.review_root(repository, staged)?;
+        let root = self.guard_review_inputs(repository, staged)?;
         let mut args = DIFF_ARGS.to_vec();
         if staged {
             args.push("--cached");
@@ -221,7 +220,7 @@ impl Git {
         Ok(root)
     }
 
-    fn review_root(&self, repository: &Path, staged: bool) -> Result<PathBuf> {
+    fn guard_review_inputs(&self, repository: &Path, staged: bool) -> Result<PathBuf> {
         let root = self.preflight(repository)?;
         self.guard_attributes(
             &root,
