@@ -3,6 +3,57 @@
 Generated with git-cliff from committed Git history. Do not edit entries by hand.
 Uncommitted changes are not included. Untagged history appears under Unreleased.
 
+## v0.6.0 — 2026-12-03
+
+### Documentation
+
+- **sync:** explain pin management and private fetch ([4a08bd3](https://github.com/katesongsy/dort/commit/4a08bd32352d1cb456cbd792e8d4370fec210468))
+
+- **sync:** explain and verify the pinned file workflow ([7722ef4](https://github.com/katesongsy/dort/commit/7722ef4a9aaa430b592cd254e7126cdf4782c07d))
+
+### Features
+
+- **tui:** simplify Git status and open Lazygit ([76cf1da](https://github.com/katesongsy/dort/commit/76cf1da1a124608229bd8b3ccd300fe6c6d65b15))
+
+- **sync:** clean up unused pinned versions manually ([34b727a](https://github.com/katesongsy/dort/commit/34b727a8fd7eab81a3af5f25e9719fe33d222b20))
+
+- **sync:** restore a previous pinned version ([ab1340b](https://github.com/katesongsy/dort/commit/ab1340bb3c110740bdb5ce12b6e0f0cbcce1d6b8))
+
+- **sync:** fetch private Git sources through the SSH agent ([98a53d0](https://github.com/katesongsy/dort/commit/98a53d0fa1d64f4807033332258ee18ba59b23e6))
+
+- **sync:** switch pinned links back to live ([c9def3b](https://github.com/katesongsy/dort/commit/c9def3bc2b283a3ddd4337a3e63f5d909fcf87f1))
+
+- **sync:** review pins and incoming commits in CLI and TUI ([a97cd2e](https://github.com/katesongsy/dort/commit/a97cd2e98dd0b424da45c32cca2b1a54a8ee8d0c))
+
+- **sync:** retain and recover exact Git file pins ([7486ef0](https://github.com/katesongsy/dort/commit/7486ef02e75f1a211343030fa3a5614864309bc4))
+
+### Fixes
+
+- **sync:** release the writer lock before inherited handles close ([c20797d](https://github.com/katesongsy/dort/commit/c20797d18acdf04ccdc2ba50441f6f54694c9759))
+
+- **sync:** recheck pin targets and retained files during activation ([3114e6e](https://github.com/katesongsy/dort/commit/3114e6e94a7aa3127589f48207f00a08e732088b))
+
+- **git:** refuse external content filters before clone and review ([450b4ca](https://github.com/katesongsy/dort/commit/450b4ca0dae31798692f8a360ef268a195e46bed))
+
+### Maintenance
+
+- Merge pull request #41 from katesongsy/feat/git-status-lazygit ([d89ac68](https://github.com/katesongsy/dort/commit/d89ac684ca064c4ddc433afc4cf3f3ec3fa7c2ac))
+
+- Merge pull request #40 from katesongsy/feat/portability-sync-followups ([8818c72](https://github.com/katesongsy/dort/commit/8818c7281895ae031a6ddf8637405f1c93692b0c))
+
+- Merge pull request #39 from katesongsy/feat/portability-sync ([3c86a44](https://github.com/katesongsy/dort/commit/3c86a44b8ad1df62ffd9e2d673e0b6a592074e07))
+
+### Tests
+
+- **tui:** isolate the compact Git patch resize check ([65ec3d8](https://github.com/katesongsy/dort/commit/65ec3d875e6529a0a4374b9ee5473e1a3fc9b8a9))
+
+- **sync:** verify unpin and Git pull through the public flow ([12c16fa](https://github.com/katesongsy/dort/commit/12c16fa865c3f584806d7832152447fc67e2dece))
+
+- **sync:** prove cleanup retries and works after recovery ([fbc9bce](https://github.com/katesongsy/dort/commit/fbc9bcef103eb8d929716eec71e7051dcf90a751))
+
+- **tui:** update the Tools fixture for Git review checks ([f52acf0](https://github.com/katesongsy/dort/commit/f52acf0f624fa5ef6a257636ed23479b9360583d))
+
+- **sync:** record preserved files and blocked incoming reviews ([d37f80d](https://github.com/katesongsy/dort/commit/d37f80d6dad2ff586a66083870ec1ca3873cd6d8))
 ## v0.5.0 — 2026-12-02
 
 ### Features

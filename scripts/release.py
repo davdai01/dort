@@ -247,15 +247,14 @@ Dort manages local dotfiles and tools from the terminal or command line.
 
 ## What's new
 
-- New **Files / Secrets** page keeps a private file age-encrypted in your repository and deploys a readable copy on this computer. The CLI mirrors it with `dort secrets`.
-- Set up a private key once, add this computer's public key, and add public keys for other computers. Only public keys and encrypted files enter Git.
-- Import an existing file without opening an editor, or write a new secret in `VISUAL` or `EDITOR`. Deploy separately, with mode `0600`.
-- Every save writes an encrypted backup first, and each review names the paths and the backup it writes.
-- Generated files keep their Reviewed drafts, template files, Jinja preview and drift detection.
+- Pin an installed link to an exact Git commit. Fetch and review incoming changes before deciding when they reach the pinned files.
+- Switch a pin back to live, restore a previous version, or review and remove unused copies.
+- Fetch from private repositories using your SSH agent and trusted server keys.
+- See staged and unstaged changes together on Git Status. Press `l` to open Lazygit in the selected repository. Install Lazygit separately.
 
 ## Upgrade notes
 
-Secrets now live in `[[secrets]]` entries with `id` and `target`. Move each `[[files]]` entry that used `mode = "secret"` there, then run `dort check`. Private keys, local copies and backups stay outside Git. Git writes and sync remain outside the app.
+Existing links stay live until you pin them. Use Git or Lazygit to stage, commit, pull, and push. Dort activates pinned versions separately. Use Dort 0.6.0 or later to manage pinned files.
 
 ## Installation
 Choose the archive matching your CPU and OS. Linux binaries require Ubuntu 24.04+ (glibc 2.39+); macOS binaries require macOS 15+. Verify its SHA-256 against `SHA256SUMS`, extract into an empty directory and run `./dort --version`. Checksums detect corruption, not an independent publisher signature. Each archive includes the MIT license, third-party dependency and Rust standard-library notices, and build provenance.
