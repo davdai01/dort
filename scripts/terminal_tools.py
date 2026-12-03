@@ -20,8 +20,10 @@ def fixture(binary, base, env, name, provider='brew', declarations=True):
     (repo / 'dort.toml').write_text('schema=1\n')
     program(bin_dir / 'git', '''for arg do
 case "$arg" in
-config) exit 1;;
-rev-parse) pwd -P; exit 0;;
+config|grep|--verify) exit 1;;
+ls-files) exit 0;;
+--show-toplevel) pwd -P; exit 0;;
+--git-path) printf '.git/info/attributes\\n'; exit 0;;
 status) printf '# branch.head main\\000'; exit 0;;
 esac
 done
