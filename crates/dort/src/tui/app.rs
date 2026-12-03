@@ -50,6 +50,7 @@ pub(super) enum ResultNext {
 
 pub struct App {
     pub(super) open_secret_editor: Option<(PathBuf, String)>,
+    pub(super) open_lazygit: Option<PathBuf>,
     pub appearance: super::appearance::Appearance,
     pub overview_details: bool,
     pub profiles: super::profiles::Page,
@@ -190,6 +191,7 @@ impl App {
             rediscovering_after_adoption: false,
             files_page: FilesPage::Managed,
             open_secret_editor: None,
+            open_lazygit: None,
             templates: Default::default(),
             inventory: Default::default(),
             batch_editor: None,
@@ -2186,13 +2188,10 @@ impl App {
             }
             let action = match key.code {
                 KeyCode::Char('g') => Some(Action::GitRoot),
-                KeyCode::Char('z') => Some(Action::GitStatus),
+                KeyCode::Char('l') => Some(Action::OpenLazygit),
                 KeyCode::Char('i') => Some(Action::GitIncoming),
                 KeyCode::Char('v') => Some(Action::GitVersions),
                 KeyCode::Char('x') => Some(Action::GitCleanup),
-                KeyCode::Char('u') => Some(Action::GitUnstaged),
-                KeyCode::Char('s') => Some(Action::GitStaged),
-                KeyCode::Char('r') => Some(Action::GitRefresh),
                 _ => None,
             };
             if let Some(action) = action {
@@ -2895,14 +2894,9 @@ impl App {
                 self.git_view.follows_files = true;
                 return self.git_task();
             }
-            Action::GitStatus | Action::GitUnstaged | Action::GitStaged => {
-                self.go_tab(Tab::Git);
-                self.git_view.choose(match action {
-                    Action::GitStatus => super::git::Comparison::Status,
-                    Action::GitUnstaged => super::git::Comparison::Unstaged,
-                    _ => super::git::Comparison::Staged,
-                });
-                return self.git_task();
+            Action::OpenLazygit => {
+                self.git_view.discard_preview();
+                self.open_lazygit = self.git_view.root.clone();
             }
             Action::GitRefresh => return self.git_task(),
             Action::GitVersions => return self.git_view.root.clone().map(Task::Versions),
@@ -2924,6 +2918,7 @@ impl App {
                     action,
                 });
             }
+            Action::Destination(Tab::Git) => return self.git_task(),
             Action::Destination(tab) => {
                 if tab == Tab::Files {
                     self.go_files_page(FilesPage::Managed);
@@ -3592,7 +3587,7 @@ impl App {
         }
         self.git_view.next_preview(self.git.as_ref().ok()?.clone())
     }
-    fn git_task(&mut self) -> Option<Task> {
+    pub(super) fn git_task(&mut self) -> Option<Task> {
         self.go_tab(Tab::Git);
         let root = if self.git_view.follows_files {
             self.data
@@ -3664,6 +3659,10 @@ impl App {
     }
     pub fn action_reason(&self, action: Action) -> Option<&'static str> {
         match action {
+            Action::OpenLazygit if self.dry_run => Some("Exit dry run to open Lazygit."),
+            Action::OpenLazygit if self.tab != Tab::Git || self.git_view.root.is_none() => {
+                Some("Choose a Git repository first.")
+            }
             Action::GitIncoming | Action::GitVersions | Action::GitCleanup
                 if self.git_view.root.as_ref().is_none_or(|root| {
                     self.data

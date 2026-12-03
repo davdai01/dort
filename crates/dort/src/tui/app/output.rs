@@ -223,7 +223,7 @@ impl App {
         None
     }
 
-    pub(super) fn accept_git(&mut self, report: crate::tui::git::Metadata) -> Option<Task> {
+    pub(super) fn accept_git(&mut self, report: dort_core::git::Status) -> Option<Task> {
         self.git_view.accept(report);
         self.sync_git_preview();
         self.status = "Git summary read.".into();

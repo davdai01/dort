@@ -74,6 +74,8 @@ class Screen:
                     if arguments == '?25' and command in 'hl':
                         self.cursor_visible = command == 'h'
                     continue
+                if not re.fullmatch(r"[0-9;]*", arguments):
+                    continue
                 values = [int(value or 0) for value in arguments.split(";")]
                 amount = values[0] or 1
                 if command in "Hf":
@@ -983,13 +985,16 @@ def run():
             "config|grep|--verify) exit 1;;\nls-files) exit 0;;\n"
             "--show-toplevel) pwd -P; exit 0;;\n"
             "--git-path) printf '.git/info/attributes\\n'; exit 0;;\n"
-            "status) printf '# branch.head main\\000? q?name\\000'; exit 0;;\n"
+            "status) printf '# branch.head main\\000'; "
+            f"if [ -e '{base / 'tracked-view'}' ]; then "
+            "printf '1 MM N... 100644 100644 100644 0000000000000000000000000000000000000000 "
+            "0000000000000000000000000000000000000000 q?name\\000'; "
+            "elif [ -e lazygit-changed ]; then printf '? from-lazygit\\000'; "
+            "else printf '? q?name\\000'; fi; exit 0;;\n"
             "diff) case \" $* \" in *\" --patch \"*) "
             f"printf x >> '{base / 'patch-calls'}'; "
-            "printf 'PRIVATE-PATCH\\033[31m\\n';; "
-            "*) printf ':100644 100644 0000000000000000000000000000000000000000 "
-            "0000000000000000000000000000000000000000 M\\000q?name\\000';; "
-            "esac; exit 0;;\n"
+            "case \" $* \" in *\" --cached \"*) printf 'STAGED-PATCH\\n';; "
+            "*) printf 'PRIVATE-PATCH\\033[31m\\n';; esac;; *) exit 95;; esac; exit 0;;\n"
             "esac\ndone\nexit 94\n"
         )
         git.chmod(0o700)
@@ -1004,8 +1009,10 @@ def run():
             assert not (base / "patch-calls").exists(), "Untracked status requested a patch"
             session.send(b"/q?/\x1b")  # literal text, no quit/help/actions
             session.wait(b"0 displayed")
-            session.send(b"\x1b[3~u")
-            session.wait(b"Git / Unstaged")
+            (base / "tracked-view").touch()
+            session.send(b"\x1b[3~R")
+            session.wait(b"Git / Status")
+            session.wait(b"STAGED-PATCH")
             session.wait(b"PRIVATE-PATCH\\x1b[31m")
             rows = session.screen.text().splitlines()
             preview_row = next(row for row in rows if b"PRIVATE-PATCH" in row)
@@ -1015,12 +1022,15 @@ def run():
             assert b"PRIVATE-PATCH" not in session.screen.text()
             session.send(b"\x1b[3~R")
             session.wait(b"PRIVATE-PATCH\\x1b[31m")
-            session.send(b"s")
-            session.wait(b"Git / Staged")
+            session.send(b"us23")
+            session.settle()
+            assert b"Git / Status" in session.screen.text()
+            assert b"STAGED-PATCH" in session.screen.text() and b"PRIVATE-PATCH" in session.screen.text()
             session.send(b"q")
             session.finish()
+        (base / "tracked-view").unlink()
         assert not list(home.iterdir()) and not list(git_only.iterdir())
-        print("PASS independent Git root, filter and automatic escaped patch preview")
+        print("PASS one Git Status page with escaped staged and unstaged previews")
         with Session([binary, "tui"], dict(env, PATH=str(bin_dir)), (14, 48)) as session:
             session.wait(b"loaded.")
             session.navigate("Git", "Choose Git scope [g]")
@@ -1039,10 +1049,6 @@ def run():
             session.wait(b"Path:")
             session.send(b"\x1b")
             session.wait(b"PATH")
-            session.send(b"u")
-            for column in [b"PATH", b"CHANGE", b"MODES"]:
-                session.wait(column)
-            session.wait(b"100644 -> 100644")
             session.send(b"/q?/\r")
             session.wait(b"0 displayed")
             session.wait(b"No matches")
@@ -1052,8 +1058,8 @@ def run():
             session.wait(b"PATH")
             session.send(b"\x1bOR")
             session.wait(b"Git details")
-            session.send(b"\x1b[6~" * 4)
-            session.wait(b"Modes: 100644 -> 100644")
+            session.send(b"\x1b[6~" * 2)
+            session.wait(b"Git-only root:")
             assert b"PRIVATE-PATCH" not in session.screen.text(), "Scope details showed patch content"
             session.send(b"q")
             session.finish()
@@ -1088,21 +1094,66 @@ def run():
             session.send(b'\x1b')
             session.wait(b"PATH")
             session.resize((30, 140))
-            session.navigate("Git", "Unstaged [u]")
-            session.wait(b"Git / Unstaged")
-            session.wait(b"100644 -> 100644")  # loaded diff before content action
+            (base / "tracked-view").touch()
+            session.send(b"R")
             session.wait(b"PRIVATE-PATCH\\x1b[31m")
             session.resize((14, 48))
-            session.wait(b"100644 -> 100644")
+            session.wait(b"q?name")
             assert b"PRIVATE-PATCH" not in session.screen.text()
             session.send(b"\r")
+            session.wait(b"STAGED-PATCH")
+            session.send(b"\x1b[F")
             session.wait(b"PRIVATE-PATCH\\x1b[31m")
             session.send(b"\x1b")
-            session.wait(b"100644 -> 100644")
+            session.wait(b"q?name")
             session.send(b"q")
             session.finish()
+        (base / "tracked-view").unlink()
         assert not list(home.iterdir()) and not list(git_only.iterdir())
         print("PASS Git metadata keys/mouse and compact patch preview after resize")
+
+        lazygit_root = base / "lazygit root"
+        (lazygit_root / ".git").mkdir(parents=True)
+        lazy_env = dict(env, PATH=f".:{bin_dir}", GIT_DIR=str(base / "other.git"))
+        relative_lazygit = lazygit_root / "lazygit"
+        relative_lazygit.write_text("#!/bin/sh\nprintf 'relative tool ran' > relative-tool-ran\n")
+        relative_lazygit.chmod(0o700)
+        with Session([binary, "--repo", str(lazygit_root), "tui"], lazy_env, (30, 140)) as session:
+            session.wait(b"loaded.")
+            session.send(b"g")
+            session.wait(b"l Open Lazygit")
+            session.send(b"l")
+            session.wait(b"Lazygit not found")
+            assert not (lazygit_root / "relative-tool-ran").exists()
+            session.send(b"\x1b")
+            session.wait(b"Git / Status")
+            session.send(b"q")
+            session.finish()
+        lazygit = bin_dir / "lazygit"
+        lazygit.write_text(
+            "#!/bin/sh\n"
+            "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] || exit 91\n"
+            "[ -z \"${GIT_DIR+x}\" ] && [ \"$#\" -eq 0 ] || exit 92\n"
+            "printf 'Lazygit fixture ready\\n'\n"
+            "read -r answer && [ \"$answer\" = done ] || exit 93\n"
+            "printf '%s\\n' \"$(pwd -P)\" > lazygit-changed\n"
+        )
+        lazygit.chmod(0o700)
+        with Session([binary, "tui"], lazy_env, (30, 140)) as session:
+            session.wait(b"loaded.")
+            session.navigate("Git", "Choose Git scope [g]")
+            session.edit_fields('Exact Git root')
+            session.send(os.fsencode(lazygit_root) + b"\r")
+            session.wait(b"q?name")
+            session.click_action("Open Lazygit")
+            session.wait(b"Lazygit fixture ready")
+            session.send(b"done\n")
+            session.wait(b"Git / Status")
+            session.wait(b"from-lazygit")
+            session.send(b"oq")
+            session.finish()
+        assert (lazygit_root / "lazygit-changed").read_text().strip() == str(lazygit_root)
+        print("PASS Lazygit handoff in the selected repository and refreshed Status on return")
 
         created = base / "created"
         for intent in ("create", "attach"):

@@ -24,24 +24,35 @@ pub fn terminal_appearance() -> crate::tui::appearance::Appearance {
     .with_color_depth(term.as_deref(), colorterm.as_deref())
 }
 
-// Ignore empty/relative PATH entries so a repository-local `git` is not selected.
 pub fn resolve_git() -> dort_core::Result<PathBuf> {
+    resolve_executable("git").ok_or_else(|| {
+        Error::Invalid(
+            "Git executable not found in absolute PATH entries; install Git separately".into(),
+        )
+    })
+}
+
+pub(crate) fn absolute_search_path() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|path| {
+            std::env::split_paths(&path)
+                .filter(|p| p.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn resolve_executable(name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path).filter(|p| p.is_absolute()) {
-            let candidate = directory.join("git");
-            if let Ok(metadata) = candidate.metadata()
-                && metadata.is_file()
-                && metadata.permissions().mode() & 0o111 != 0
-                && let Ok(absolute) = candidate.canonicalize()
-            {
-                return Ok(absolute);
-            }
+    absolute_search_path().into_iter().find_map(|directory| {
+        let candidate = directory.join(name);
+        let metadata = candidate.metadata().ok()?;
+        if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+            candidate.canonicalize().ok()
+        } else {
+            None
         }
-    }
-    Err(Error::Invalid(
-        "Git executable not found in absolute PATH entries; install Git separately".into(),
-    ))
+    })
 }
 
 /// Capture only; metadata detection runs on the existing owned worker.

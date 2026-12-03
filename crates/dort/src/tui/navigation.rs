@@ -84,7 +84,6 @@ pub fn section_shortcut(key: char) -> Option<Place> {
 pub fn section_place(tab: Tab) -> Place {
     match tab {
         Tab::Checks => Place::Manifest,
-        Tab::Git => Place::Action(Action::GitStatus),
         Tab::Files => Place::Files(FilesPage::Managed),
         tab => Place::Destination(tab),
     }
@@ -119,11 +118,6 @@ pub fn local_catalog(group: usize) -> &'static [(&'static str, Place)] {
         4 => &[
             ("1 Manifest checks", Place::Manifest),
             ("2 Diagnostics", Place::Action(Action::Diagnostics)),
-        ],
-        5 => &[
-            ("1 Status", Place::Action(Action::GitStatus)),
-            ("2 Unstaged", Place::Action(Action::GitUnstaged)),
-            ("3 Staged", Place::Action(Action::GitStaged)),
         ],
         6 => &[
             ("1 Declared", Place::Destination(Tab::Tools)),
@@ -167,11 +161,7 @@ pub fn location(app: &App) -> &'static str {
         Tab::Recovery => "Recovery / All repositories",
         Tab::Checks if app.showing_diagnostics => "Checks / Diagnostics",
         Tab::Checks => "Checks / Manifest",
-        Tab::Git => match app.git_view.comparison {
-            super::git::Comparison::Status => "Git / Status",
-            super::git::Comparison::Unstaged => "Git / Unstaged",
-            super::git::Comparison::Staged => "Git / Staged",
-        },
+        Tab::Git => "Git / Status",
     }
 }
 impl App {
@@ -246,11 +236,6 @@ fn current(app: &App, group: usize) -> Place {
         Tab::Files => Place::Files(app.files_page),
         Tab::Checks if app.showing_diagnostics => Place::Action(Action::Diagnostics),
         Tab::Checks => Place::Manifest,
-        Tab::Git => Place::Action(match app.git_view.comparison {
-            super::git::Comparison::Status => Action::GitStatus,
-            super::git::Comparison::Unstaged => Action::GitUnstaged,
-            super::git::Comparison::Staged => Action::GitStaged,
-        }),
         Tab::Tools if app.tools_view.installed_open => Place::Action(Action::ToolsInstalled),
         Tab::Tools if app.tools_view.install_open => Place::Action(Action::ToolAttempts),
         tab => Place::Destination(tab),

@@ -1,4 +1,4 @@
-use super::{Comparison, Topic};
+use super::Topic;
 use crate::tui::components::help::{Guide, Section};
 
 macro_rules! guide {
@@ -180,23 +180,14 @@ impl Topic {
                     "What to fix" => "Check the session repository and manifest path first. Read any history or write warning before trying another change. If recovery is required, open Recovery and inspect the record.",
                 )
             }
-            Self::Git(Comparison::Status) => {
+            Self::Git => {
                 guide!("Git status", "See which paths changed in the Git repository. Pick a row to compare Staged changes prepared for a commit with Unstaged changes still in the working files. Untracked means Git has not added the path.";
                     "Read one entry" => GIT_PATCH,
+                    "Manage Git" => "Press l to open Lazygit in this repository. Quit Lazygit to return here. Install Lazygit separately.",
                     "Choose the repository" => "Use More to choose a Git root or return to the current file repository. Refresh after changing files outside Dort.",
                     "Check incoming" => "Choose Check incoming (i) for a repository with pins. Review the remote and branch before fetching. Approve activation separately after reviewing the exact commit.",
                     "Restore a version" => "Choose Versions (v), select a previous pinned commit, and press Enter to review. Read the effects, then press y to restore or Esc to cancel.",
                     "Clean up old versions" => "Choose Clean up old versions (x) to review stored copies to remove permanently. The active and most recent restorable versions stay. Read the effects, then press y to remove or Esc to cancel.",
-                )
-            }
-            Self::Git(Comparison::Unstaged) => {
-                guide!("Git unstaged changes", "See changes in the working files that are not staged for the next commit. Select a path to see what changed.";
-                    "Read one entry" => GIT_PATCH,
-                )
-            }
-            Self::Git(Comparison::Staged) => {
-                guide!("Git staged changes", "See changes already staged for the next commit. Select a path to compare the staged copy with the last commit.";
-                    "Read one entry" => GIT_PATCH,
                 )
             }
             Self::GitRoot => {

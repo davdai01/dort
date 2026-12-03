@@ -284,7 +284,6 @@ fn earlier_operation_blocker_has_its_own_message_scope_and_recovery_action() {
 fn git_activity_copies_only_public_independent_scope_and_progress_uses_actual_event() {
     let mut app = App::new(false);
     app.repository = Some("/synthetic/files-scope".into());
-    app.git_view.comparison = super::git::Comparison::Unstaged;
     let task = app.git_view.request(
         "/synthetic/git-scope".into(),
         "/synthetic/trusted-git".into(),
@@ -302,7 +301,6 @@ fn git_activity_copies_only_public_independent_scope_and_progress_uses_actual_ev
     assert_eq!(progress.boundary, "Mutation boundary");
     let cells = task_cells(&mut app);
     assert!(cells.contains("/synthetic/git-scope"));
-    assert!(cells.contains("Unstaged (worktree vs index)"));
     assert!(!cells.contains("files-scope") && !cells.contains("later-view-root"));
 }
 #[test]

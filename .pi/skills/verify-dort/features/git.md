@@ -4,8 +4,8 @@ Inspect changes in the checkout, or check incoming commits for pinned files. Sta
 
 ## Sub-features
 
-- **Status** (`1`): changed paths with staged/unstaged kind.
-- **Unstaged** (`2`) and **Staged** (`3`): per-side change lists.
+- **Status**: staged, unstaged, and untracked paths in one list.
+- **Open Lazygit** (`l`): hand over the terminal for the selected repository. On return, read Status again.
 - **Choose Git scope** (`P` / `g`): which repository the view covers.
 - **Patch preview**: highlight a tracked change to see its patch. CLI `git diff` lists paths unless you pass `--patch`.
 - **Filter** (`/`): narrow the list. Numbers are text inside a filter.
@@ -49,6 +49,12 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label git-patch --size 30
   "wait:loaded." "send:'g'" "wait:+new A" "snap:first" \
   "send:'\x1b[B'" "wait:+new B" "snap:second"
 ```
+
+### Prove the Lazygit handoff
+
+`python3 scripts/test-terminal.py` drives the handoff with a disposable Lazygit command. It checks the terminal and selected repository, then verifies that Dort reflects a change when the command exits. It also checks the missing-tool message.
+
+With Lazygit installed, open a disposable run, press `g`, then `l`. Stage a disposable file in Lazygit, then quit. Check that Dort shows the file as staged and confirm with `git diff --cached --name-only` in the disposable checkout.
 
 ### Prove pin and sync
 
@@ -104,4 +110,4 @@ Run `cargo test -p dort-core --lib git::sync::ssh::tests --locked` for supported
 - **Untracked files have no patch.** Add a tracked change to the fixture to test patch previews.
 - **The header root is truncated** to the terminal width. Use `dort git status --json` or the repository path from `run.json` when you need the full path.
 - **Scope and filter are separate.** `P` picks the repository. `/` filters the displayed paths.
-- **The Git executable is resolved once at startup.** A run with `git` off `PATH` fails repository workflows at startup rather than at the first Git call.
+- **Git and Lazygit are separate installs.** Use absolute entries on `PATH`. Dort can show Status with no Lazygit installed. Lazygit uses your Git settings.

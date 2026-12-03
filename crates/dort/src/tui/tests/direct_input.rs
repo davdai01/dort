@@ -2,7 +2,6 @@
 use super::{
     actions::{Data, ManagedRow, Output},
     app::{App, Tab},
-    git::Metadata,
     tests::render,
 };
 use dort_core::{
@@ -58,7 +57,7 @@ fn fixture(tab: Tab) -> App {
         ..Default::default()
     })));
     app.tab = tab;
-    app.git_view.accept(Metadata::Status(Status {
+    app.git_view.accept(Status {
         schema: 1,
         read_only: true,
         branch: vec!["branch.head main".into()],
@@ -71,7 +70,7 @@ fn fixture(tab: Tab) -> App {
                 original_path: Some(format!("{}/original-end", long_path("original"))),
             })
             .collect(),
-    }));
+    });
     app
 }
 

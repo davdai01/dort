@@ -26,7 +26,7 @@ fn draft_git_metadata_is_complete_escaped_and_enter_cannot_read_hidden_fields() 
     assert!(seen.contains("\\u{202e}") && seen.contains("\\u{1b}"));
     assert!(!seen.contains('\u{202e}') && !seen.contains('\u{1b}'));
     assert!(key(&mut app, KeyCode::Enter).is_none());
-    assert!(app.error.is_none() && app.git_view.metadata.is_none());
+    assert!(app.error.is_none() && app.git_view.status.is_none());
     assert!(key(&mut app, KeyCode::Esc).is_none());
     assert!(!app.git_view.root_metadata() && app.git_view.editing_root);
     assert_eq!(app.git_view.draft, draft);
