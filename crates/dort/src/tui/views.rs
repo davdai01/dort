@@ -56,6 +56,10 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
             "Review the changes to dort.toml before saving. Home files and packages stay in place."
                 .into()
         }
+        Overlay::Form(Form::Incoming) => format!(
+            "Repository: {:?}\nRemote: {:?}\nBranch: {:?}\n\nLeave fields blank for the upstream defaults. Review the resolved source before fetching.",
+            app.git_view.root, app.shell.incoming_fields[0], app.shell.incoming_fields[1]
+        ),
         Overlay::Form(Form::Clone) => format!(
             "Git source: {:?}\nNew folder: {:?}\n\nUse an HTTPS URL or an absolute local path.\nThe clone is registered only if dort.toml passes. Home files and tools stay in place.",
             app.shell.clone_fields[0], app.shell.clone_fields[1]
@@ -76,7 +80,7 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
             )
         }
         Overlay::About | Overlay::DraftAbout(_) => format!(
-            "Version: {}\nLicense: MIT\nHosts: macOS, Linux and WSL, ARM64 / x86_64\n\nWorks here:\nLocal repository create/attach, file discovery and links, recovery, manifest checks, read-only Git, and Homebrew/npm checks and installs.\n\nTool effects:\nChecks and installs can run package-manager code and change shared state. Homebrew installs its current formula; npm installs an exact package. No sandbox or rollback. Installs stop after 10 minutes.\n\nSafety:\nWrites need a fresh review. A failed write may leave partial effects. Git patches and selected-file previews show content on purpose. Secret backups are encrypted. Other backups are private. Recovery is manual.\n\nNot supported:\nSync, Git writes and other package managers.",
+            "Version: {}\nLicense: MIT\nHosts: macOS, Linux and WSL, ARM64 / x86_64\n\nWorks here:\nLocal repository create/attach, file discovery and links, recovery, manifest checks, Git inspection and pinned sync, and Homebrew/npm checks and installs.\n\nTool effects:\nChecks and installs can run package-manager code and change shared state. Homebrew installs its current formula; npm installs an exact package. No sandbox or rollback. Installs stop after 10 minutes.\n\nSafety:\nWrites need a fresh review. A failed write may leave partial effects. Git patches and selected-file previews show content on purpose. Secret backups are encrypted. Other backups are private. Recovery is manual.\n\nNot supported:\nStaging, commits, pushes and other package managers.",
             env!("CARGO_PKG_VERSION")
         ),
     }

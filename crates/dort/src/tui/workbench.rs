@@ -41,6 +41,8 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::Diagnostics => "r",
         Action::Profiles => "t",
         Action::GitStatus => "z",
+        Action::GitIncoming => "i",
+        Action::Pin | Action::RepairPin => "p",
         Action::GitUnstaged => "u",
         Action::GitStaged => "s",
         _ => "",
@@ -549,7 +551,8 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
     if frame.area().width >= 64
         && matches!(
             preview.pending,
-            Pending::GeneratedDeployment(_)
+            Pending::Sync(_)
+                | Pending::GeneratedDeployment(_)
                 | Pending::GeneratedUpdate(_)
                 | Pending::GeneratedRecovery(_)
                 | Pending::Conversion(_)
@@ -867,7 +870,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     app.templates.draw(frame, body, app)
                 }
                 Tab::Files => super::files::draw(frame, body, app),
-                Tab::Git => app.git_view.draw(frame, body, app.busy, &app.hits),
+                Tab::Git => {
+                    if !app.git_view.text_entry()
+                        && app.action_reason(Action::GitIncoming).is_none()
+                    {
+                        app.hits.present(ui::ActionButton {
+                            label: Action::GitIncoming.label(),
+                            key: "i",
+                            target: Target::Action(Action::GitIncoming),
+                        });
+                    }
+                    app.git_view.draw(frame, body, app.busy, &app.hits);
+                }
                 Tab::Tools if app.tools_view.landing() => {
                     super::declared_tools::draw(frame, body, app)
                 }

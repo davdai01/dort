@@ -1,0 +1,61 @@
+use dort_core::{Result, context::HostContext, sync};
+use std::path::Path;
+
+pub enum Preview {
+    Fetch(Box<sync::FetchPreview>),
+    Change(Box<sync::Preview>),
+}
+
+pub enum Approval {
+    Fetch(Box<sync::FetchApproval>),
+    Change(Box<sync::Approval>),
+}
+
+pub fn fetch(
+    host: &HostContext,
+    repo: &Path,
+    remote: Option<&str>,
+    branch: Option<&str>,
+) -> Result<sync::FetchPreview> {
+    sync::FetchPreview::prepare(
+        host,
+        repo,
+        &crate::environment::resolve_git()?,
+        remote,
+        branch,
+    )
+}
+
+pub fn pin(host: &HostContext, repo: &Path, id: &str) -> Result<sync::Preview> {
+    sync::Preview::pin(host, repo, &crate::environment::resolve_git()?, id)
+}
+
+impl Preview {
+    pub fn human(&self) -> String {
+        match self {
+            Self::Fetch(preview) => preview.review().human(),
+            Self::Change(preview) if preview.review().action == sync::Action::Activate => {
+                format!("New version available\n{}", preview.review().human())
+            }
+            Self::Change(preview) => preview.review().human(),
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Fetch(_) => "Check incoming",
+            Self::Change(preview) => match preview.review().action {
+                sync::Action::Pin => "Pin version",
+                sync::Action::Repair => "Repair pin",
+                sync::Action::Activate => "Activate pinned version",
+            },
+        }
+    }
+
+    pub fn approve(self) -> Approval {
+        match self {
+            Self::Fetch(preview) => Approval::Fetch(Box::new(preview.approve())),
+            Self::Change(preview) => Approval::Change(Box::new(preview.approve())),
+        }
+    }
+}

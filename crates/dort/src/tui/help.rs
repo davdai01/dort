@@ -124,6 +124,7 @@ impl Topic {
             Form::Check => Self::CheckForm,
             Form::Choose => Self::ChoosePath,
             Form::Clone => Self::Clone,
+            Form::Incoming => Self::Git(super::git::Comparison::Status),
             Form::Init => Self::Init,
             Form::KeepId => Self::KeepId,
             Form::RemoveId => Self::RemoveId,

@@ -7,6 +7,7 @@ pub enum Form {
     Choose,
     Init,
     Clone,
+    Incoming,
     Configure,
     Generated,
     TemplateFile,
@@ -123,6 +124,9 @@ pub enum Action {
     GitRoot,
     GitDefault,
     GitStatus,
+    GitIncoming,
+    Pin,
+    RepairPin,
     GitUnstaged,
     GitStaged,
     GitRefresh,
@@ -206,6 +210,9 @@ impl Action {
             Self::GitRoot => "Git: choose a root for this session",
             Self::GitDefault => "Git: use current file repository root",
             Self::GitStatus => "Git: Status",
+            Self::GitIncoming => "Check incoming",
+            Self::Pin => "Pin version",
+            Self::RepairPin => "Repair pin",
             Self::GitUnstaged => "Git: Unstaged summary",
             Self::GitStaged => "Git: Staged summary",
             Self::GitRefresh => "Git: Refresh",
@@ -271,6 +278,7 @@ pub struct Shell {
     pub page_rows: std::cell::Cell<u16>,
     pub init_draft: String,
     pub clone_fields: [String; 2],
+    pub incoming_fields: [String; 2],
     pub generated: Option<super::generated::Draft>,
     pub template_file: Option<super::templates::Screen>,
     pub local_inputs: Option<super::local_inputs::Panel>,
@@ -313,6 +321,7 @@ impl Shell {
             page_rows: std::cell::Cell::new(1),
             init_draft: String::new(),
             clone_fields: Default::default(),
+            incoming_fields: Default::default(),
             generated: None,
             template_file: None,
             local_inputs: None,
@@ -349,7 +358,7 @@ impl Shell {
         }
         matches!(
             self.overlay,
-            Some(Overlay::Form(Form::Clone | Form::Choose | Form::Init))
+            Some(Overlay::Form(Form::Clone | Form::Incoming | Form::Choose | Form::Init))
                 if self.path_focused < 2
         ) || matches!(
             self.overlay,
@@ -421,6 +430,7 @@ impl Shell {
             Form::Init => &self.init_draft,
             Form::Clone => &self.clone_fields[1],
             Form::Configure
+            | Form::Incoming
             | Form::Repair
             | Form::Generated
             | Form::LocalInputs
@@ -767,6 +777,12 @@ impl Shell {
                 KeyCode::Enter => return Some(Intent::Submit(Form::Configure)),
                 _ => self.configuration.as_mut()?.key(key),
             },
+            Overlay::Form(Form::Incoming) => match key.code {
+                KeyCode::Esc => self.back(),
+                KeyCode::Tab | KeyCode::BackTab => self.path_focused ^= 1,
+                KeyCode::Enter => return Some(Intent::Submit(Form::Incoming)),
+                _ => edit_text(&mut self.incoming_fields[self.path_focused], key),
+            },
             Overlay::Form(Form::Clone) => match key.code {
                 KeyCode::Esc => self.back(),
                 KeyCode::Tab | KeyCode::BackTab => self.path_focused ^= 1,
@@ -784,6 +800,7 @@ impl Shell {
                     | Form::TemplateFile
                     | Form::Repair
                     | Form::Clone
+                    | Form::Incoming
                     | Form::Adopt
                     | Form::Check
                     | Form::KeepId

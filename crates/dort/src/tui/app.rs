@@ -502,6 +502,20 @@ impl App {
                 None
             }
             Ok(Output::Git(report)) => self.accept_git(report),
+            Ok(Output::Incoming(incoming)) => {
+                self.shell.back();
+                match incoming {
+                    dort_core::sync::Incoming::Available { review } => self.accept_preview(
+                        Pending::Sync(crate::services::sync::Preview::Change(review)),
+                    ),
+                    other => {
+                        self.result = Some(other.human());
+                        self.show_result = true;
+                        self.details_scroll = 0;
+                        None
+                    }
+                }
+            }
             Ok(Output::Data(data)) => self.accept_data(data),
             Ok(Output::Checked { report, standalone }) => {
                 self.manifest_tool_results.clear();
@@ -1099,7 +1113,9 @@ impl App {
                     Some(Overlay::Form(Form::KeepId | Form::RemoveId)) => {
                         self.shell.unmanage_focused = 0
                     }
-                    Some(Overlay::Form(Form::Clone)) => self.shell.path_focused = index.min(1),
+                    Some(Overlay::Form(Form::Clone | Form::Incoming)) => {
+                        self.shell.path_focused = index.min(1)
+                    }
                     Some(Overlay::Form(Form::Repair)) => {
                         self.shell.repair.as_mut()?.focus_at(index)
                     }
@@ -2140,6 +2156,7 @@ impl App {
             let action = match key.code {
                 KeyCode::Char('g') => Some(Action::GitRoot),
                 KeyCode::Char('z') => Some(Action::GitStatus),
+                KeyCode::Char('i') => Some(Action::GitIncoming),
                 KeyCode::Char('u') => Some(Action::GitUnstaged),
                 KeyCode::Char('s') => Some(Action::GitStaged),
                 KeyCode::Char('r') => Some(Action::GitRefresh),
@@ -2567,6 +2584,14 @@ impl App {
                     None
                 }
             },
+            Intent::Submit(Form::Incoming) => {
+                let root = self.git_view.root.clone()?;
+                Some(Task::ReviewIncoming {
+                    root,
+                    remote: self.shell.incoming_fields[0].trim().into(),
+                    branch: self.shell.incoming_fields[1].trim().into(),
+                })
+            }
             Intent::Submit(form) => {
                 let draft = self.shell.draft(form);
                 if draft.is_empty() {
@@ -2579,7 +2604,8 @@ impl App {
                     &self.launch_directory,
                 );
                 match form {
-                    Form::Configure
+                    Form::Incoming
+                    | Form::Configure
                     | Form::Generated
                     | Form::LocalInputs
                     | Form::TemplateFile
@@ -2842,6 +2868,17 @@ impl App {
                 return self.git_task();
             }
             Action::GitRefresh => return self.git_task(),
+            Action::GitIncoming => {
+                self.shell.path_focused = 0;
+                self.shell.overlay = Some(Overlay::Form(Form::Incoming));
+            }
+            Action::Pin | Action::RepairPin => {
+                let row = self.selected_managed_row()?;
+                return Some(Task::ReviewPin {
+                    id: row.id.clone(),
+                    repair: action == Action::RepairPin,
+                });
+            }
             Action::Destination(tab) => {
                 if tab == Tab::Files {
                     self.go_files_page(FilesPage::Managed);
@@ -3140,6 +3177,7 @@ impl App {
                 Form::Choose => "choose",
                 Form::Init => "init",
                 Form::Clone => "clone",
+                Form::Incoming => "incoming Git settings",
                 Form::Configure => "configuration",
                 Form::Repair => "manifest repair",
                 Form::Generated => "generated file",
@@ -3581,6 +3619,18 @@ impl App {
     }
     pub fn action_reason(&self, action: Action) -> Option<&'static str> {
         match action {
+            Action::GitIncoming
+                if self.git_view.root.as_ref().is_none_or(|root| {
+                    self.data
+                        .as_ref()
+                        .is_none_or(|data| !data.known_roots.contains(root))
+                }) =>
+            {
+                Some("Choose a registered Git repository.")
+            }
+            Action::Pin | Action::RepairPin if !self.registered_repository() => {
+                Some("Choose a registered repository.")
+            }
             Action::Secrets
                 if self
                     .data

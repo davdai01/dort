@@ -119,6 +119,20 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
             0,
             "Review read-only preview",
         ),
+        Form::Incoming => (
+            vec![
+                (
+                    "Remote (blank uses upstream or origin)",
+                    &s.incoming_fields[0],
+                ),
+                (
+                    "Branch (blank uses upstream or current)",
+                    &s.incoming_fields[1],
+                ),
+            ],
+            s.path_focused,
+            "Review fetch",
+        ),
         Form::Clone => (
             vec![
                 ("Git source", &s.clone_fields[0]),

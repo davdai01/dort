@@ -568,7 +568,7 @@ fn bootstrap_abandon_is_explicit_and_available_without_a_selected_repository() {
 fn fake_git(fixture: &Fixture) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = fixture.root.parent().unwrap().join("git");
-    fs::write(&path, "#!/bin/sh\nfor arg do\ncase \"$arg\" in\ninit) /bin/mkdir .git || exit 90; printf 'ref: refs/heads/main\\n' > .git/HEAD; exit 0;;\nconfig) exit 1;;\nrev-parse) pwd -P; exit 0;;\nstatus) printf '# branch.head main\\000'; exit 0;;\nesac\ndone\nexit 94\n").unwrap();
+    fs::write(&path, "#!/bin/sh\nfor arg do\ncase \"$arg\" in\ninit) /bin/mkdir .git || exit 90; printf 'ref: refs/heads/main\\n' > .git/HEAD; exit 0;;\nconfig|grep|--verify) exit 1;;\nls-files) exit 0;;\n--show-toplevel) pwd -P; exit 0;;\n--git-path) printf '.git/info/attributes\\n'; exit 0;;\nstatus) printf '# branch.head main\\000'; exit 0;;\nesac\ndone\nexit 94\n").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     path
 }

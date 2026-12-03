@@ -439,6 +439,7 @@ fn managed_files_preview_without_opening_details_in_a_wide_split() {
     app.tab = Tab::Files;
     let mut data = super::actions::Data::default();
     data.managed.push(ManagedRow {
+        pinned: None,
         id: "a".into(),
         mode: dort_core::model::FileMode::Link,
         source: Some("/synthetic/source".into()),
@@ -469,6 +470,7 @@ fn already_managed_candidates_are_marked_and_cannot_be_adopted_again() {
     let target = f.host.home.join(".a");
     let mut data = super::actions::Data::default();
     data.managed.push(ManagedRow {
+        pinned: None,
         id: "existing".into(),
         mode: dort_core::model::FileMode::Link,
         source: Some("/synthetic/source".into()),

@@ -67,6 +67,7 @@ impl Topic {
                     "Template files" => "Press 5 to open Templates. Press 4 for Generated.",
                     "Choose which files to apply" => "Apply reviews the active profiles, even with a filter on screen. To review a subset, press Space to mark the mappings and use Apply marked. Marks can be hidden by the filter.",
                     "Change what Dort manages" => "Add file mapping or Edit file mapping saves a declaration for later apply. Unmanage leaves a regular copy at the destination. Delete link removes the link at the destination. Both keep the repository source.",
+                    "Pin a link" => "Select an installed live link and choose Pin version (p). In Git, choose Check incoming (i) to review updates. To restore a missing pinned link, choose Repair pin (p).",
                 )
             }
             Self::ManagedDetails => {
@@ -182,6 +183,7 @@ impl Topic {
                 guide!("Git status", "See which paths changed in the Git repository. Pick a row to compare Staged changes prepared for a commit with Unstaged changes still in the working files. Untracked means Git has not added the path.";
                     "Read one entry" => GIT_PATCH,
                     "Choose the repository" => "Use More to choose a Git root or return to the current file repository. Refresh after changing files outside Dort.",
+                    "Check incoming" => "Choose Check incoming (i) for a repository with pins. Review the remote and branch before fetching. Approve activation separately after reviewing the exact commit.",
                 )
             }
             Self::Git(Comparison::Unstaged) => {

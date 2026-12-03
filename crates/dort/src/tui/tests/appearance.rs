@@ -27,6 +27,7 @@ fn fixture() -> App {
         repository: Some("/synthetic/root".into()),
         files: vec![("é".into(), "synthetic metadata".into())],
         managed: vec![ManagedRow {
+            pinned: None,
             id: "é".into(),
             mode: dort_core::model::FileMode::Link,
             source: Some("/synthetic/source".into()),

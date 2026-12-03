@@ -24,7 +24,7 @@ impl Sandbox {
         fs::create_dir(repo.join(".git")).unwrap();
         fs::create_dir(&bin).unwrap();
         fs::write(repo.join("dort.toml"), "schema = 1\n").unwrap();
-        fs::write(bin.join("git"),"#!/bin/sh\nfor arg do\ncase \"$arg\" in\nconfig) exit 1;;\nrev-parse) pwd -P; exit 0;;\nstatus) printf '# branch.head main\\000';exit 0;;\nesac\ndone\nexit 94\n").unwrap();
+        fs::write(bin.join("git"),"#!/bin/sh\nfor arg do\ncase \"$arg\" in\nconfig|grep|--verify) exit 1;;\nls-files) exit 0;;\n--show-toplevel) pwd -P; exit 0;;\n--git-path) printf '.git/info/attributes\\n'; exit 0;;\nstatus) printf '# branch.head main\\000';exit 0;;\nesac\ndone\nexit 94\n").unwrap();
         fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
         Self {
             _temp: temp,
