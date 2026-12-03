@@ -145,6 +145,7 @@ impl WriteBlocker {
             Some(2 | 4) => "File changes",
             Some(3) => "Repository setup",
             Some(5 | 6) => "Tool declaration change",
+            Some(7) => "Pinned version change",
             _ => "Unknown operation",
         }
     }
@@ -638,7 +639,9 @@ pub fn diagnose(host: &HostContext) -> Result<Vec<Diagnosis>> {
                 continue;
             };
             match PrivateDir::open(&path.join(txid), false) {
-                Ok(Some(directory)) => reports.push(if crate::bootstrap::is_schema3(&directory) {
+                Ok(Some(directory)) => reports.push(if crate::pin_journal::is_pin(&directory) {
+                    crate::pin_journal::diagnose(&directory, id, txid)
+                } else if crate::bootstrap::is_schema3(&directory) {
                     crate::bootstrap::scan(&directory, id, txid).0
                 } else if crate::tool_journal::is_declaration(&directory) {
                     crate::tool_journal::scan(&directory, id, txid).0

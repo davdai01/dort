@@ -431,6 +431,7 @@ fn inspect_repository(host: &HostContext, root: &Path) -> Result<PathBuf> {
             "repository cannot be HOME or filesystem root, or overlap Dort metadata".into(),
         ));
     }
+    crate::pins::guard_target(host, &root)?;
     if !root
         .join(".git")
         .try_exists()

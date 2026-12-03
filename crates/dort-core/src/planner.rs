@@ -34,6 +34,8 @@ pub enum UnmanageMode {
 #[derive(Debug, Clone, Serialize)]
 pub struct FileSnapshot {
     pub mapping: ManagedFile,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<crate::pins::CommitOid>,
     pub source_path: Option<PathBuf>,
     pub target_path: PathBuf,
     pub source: Option<Entry>,
@@ -75,7 +77,7 @@ pub fn observe(
     profiles: &[String],
     request: Request,
 ) -> Result<Snapshot> {
-    observe_inner(host, repository, profiles, request, false)
+    observe_inner(host, repository, profiles, request, false, None)
 }
 
 pub(crate) fn observe_environment(
@@ -83,7 +85,16 @@ pub(crate) fn observe_environment(
     repository: &Path,
     profiles: &[String],
 ) -> Result<Snapshot> {
-    observe_inner(host, repository, profiles, Request::Apply, true)
+    observe_inner(host, repository, profiles, Request::Apply, true, None)
+}
+
+pub(crate) fn observe_file_apply(
+    host: &HostContext,
+    repository: &Path,
+    profiles: &[String],
+    id: &str,
+) -> Result<Snapshot> {
+    observe_inner(host, repository, profiles, Request::Apply, false, Some(id))
 }
 
 fn observe_inner(
@@ -92,6 +103,7 @@ fn observe_inner(
     profiles: &[String],
     request: Request,
     environment: bool,
+    only_file: Option<&str>,
 ) -> Result<Snapshot> {
     observation::validate_output_path(repository)?;
     let (manifest, manifest_entry) = observation::read_manifest(&repository.join("dort.toml"))?;
@@ -113,12 +125,17 @@ fn observe_inner(
         }
         validate_adoption(&manifest, mapping, host, &active, repository)?;
     }
+    crate::pin_journal::guard_pending(host)?;
+    let inventory = crate::pins::Inventory::load(host)?;
+    let local = crate::local::LocalConfig::load(host)?;
+    let repository_id = local.repository_id(repository);
+    let group = inventory.group(repository_id);
     let mappings: Vec<_> = match &request {
         Request::Adopt { mapping } => vec![mapping.clone()],
         Request::Apply => manifest
             .files
             .iter()
-            .filter(|f| selected(&f.profiles, &active))
+            .filter(|f| only_file.is_none_or(|id| f.id == id) && selected(&f.profiles, &active))
             .cloned()
             .collect(),
         Request::Unmanage { id, .. } => vec![
@@ -130,13 +147,64 @@ fn observe_inner(
                 .ok_or_else(|| Error::Invalid(format!("no file mapping: {id}")))?,
         ],
     };
+    if let Some(id) = only_file
+        && mappings.is_empty()
+    {
+        return Err(Error::Invalid(format!("{id}: no active file mapping")));
+    }
     let mut files = vec![];
     for mapping in mappings {
+        let target_path = host.target_path(&mapping.target, Some(repository))?;
+        let mut blockers = vec![];
+        let pin = group.and_then(|g| g.pins.get(&mapping.id));
+        if let (Some(group), Some(pin)) = (group, pin) {
+            let source_path = group.retained(host, repository_id.unwrap(), pin)?;
+            let mut source = None;
+            let mut destination = None;
+            let result: Result<()> = (|| {
+                if !matches!(request, Request::Apply) {
+                    return Err(Error::Invalid(
+                        "Pinned links cannot be adopted or unmanaged. Use Files to review the pin."
+                            .into(),
+                    ));
+                }
+                if !pin.matches(host, repository, &mapping) {
+                    return Err(Error::Invalid(
+                        "Pin no longer matches its file mapping.".into(),
+                    ));
+                }
+                source = Some(crate::pins::retained_entry(&source_path, &pin.blob)?);
+                observation::checked_parent(&target_path)?;
+                let entry = observation::inspect(&target_path, false)?;
+                if !crate::pins::owned_link(&entry, &source_path) {
+                    return Err(Error::Invalid(
+                        "Pinned Home link needs repair. Use Files to repair it.".into(),
+                    ));
+                }
+                destination = Some(entry);
+                Ok(())
+            })();
+            files.push(FileSnapshot {
+                mapping,
+                target_path,
+                source_path: Some(source_path),
+                source,
+                destination,
+                pinned: Some(group.active.clone()),
+                blockers: result
+                    .err()
+                    .map(|error| error.to_string())
+                    .into_iter()
+                    .collect(),
+            });
+            continue;
+        }
+        if let Err(error) = inventory.guard_target(&target_path) {
+            blockers.push(error.to_string());
+        }
         let source_path = mapping
             .source_for(host.platform)
             .map(|p| repository.join(p));
-        let target_path = host.target_path(&mapping.target, Some(repository))?;
-        let mut blockers = vec![];
         if !environment && !mapping.requires.is_empty() {
             blockers.push(format!(
                 "Requires {}. Choose Review environment in Files, or run dort environment plan.",
@@ -164,21 +232,29 @@ fn observe_inner(
             mapping,
             source_path,
             target_path,
+            pinned: None,
             source,
             destination,
             blockers,
         });
     }
     let mut inactive_links = vec![];
-    if matches!(request, Request::Apply) {
+    if matches!(request, Request::Apply) && only_file.is_none() {
         for mapping in manifest
             .files
             .iter()
             .filter(|f| f.mode == FileMode::Link && !selected(&f.profiles, &active))
         {
-            if let Some(source) = mapping
-                .source_for(host.platform)
-                .map(|p| repository.join(p))
+            if let Some(source) =
+                match group.and_then(|group| group.pins.get(&mapping.id).map(|pin| (group, pin))) {
+                    Some((group, pin)) if pin.matches(host, repository, mapping) => {
+                        Some(group.retained(host, repository_id.unwrap(), pin)?)
+                    }
+                    Some(_) => None,
+                    None => mapping
+                        .source_for(host.platform)
+                        .map(|p| repository.join(p)),
+                }
                 && let Ok(target) = host.target_path(&mapping.target, Some(repository))
                 && let Ok(entry) = observation::inspect(&target, false)
                 && observation::link_path(&entry).as_ref() == Some(&source)
@@ -385,7 +461,16 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
             destructive: false,
             requires_removal_acknowledgement: false,
         };
-        if generated {
+        if file.pinned.is_some() || generated {
+            if file.pinned.is_some() {
+                result.blockers = file.blockers.clone();
+                result.outcome = if result.blockers.is_empty() {
+                    Outcome::NoOp
+                } else {
+                    Outcome::Blocked
+                };
+                result.note = Some("Pinned version. Use Files or Git to review pinned changes.");
+            }
             files.push(result);
             continue;
         }

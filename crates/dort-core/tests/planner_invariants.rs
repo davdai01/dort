@@ -359,6 +359,7 @@ impl Case {
             active_profiles: BTreeSet::new(),
             request: request_of(self.request, mapping.clone()),
             files: vec![planner::FileSnapshot {
+                pinned: None,
                 mapping,
                 source_path: Some(PathBuf::from(source_path)),
                 target_path: PathBuf::from(TARGET),

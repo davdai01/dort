@@ -321,6 +321,7 @@ pub(super) fn destination_handle(
     local: &LocalConfig,
     destination: &Path,
 ) -> Result<ParentHandle> {
+    crate::pins::guard_target(host, destination)?;
     if observation::sensitive_path(destination)
         || destination.components().any(|part| {
             part.as_os_str().to_str().is_some_and(|name| {

@@ -628,6 +628,7 @@ impl Preview {
             ),
             error => error,
         })?;
+        crate::pins::guard_manifest(host, repository, &parsed)?;
         parsed.validate_file_targets(host, &parsed.profiles.known(), Some(repository), None)?;
         if let Some(secret) = &added_secret {
             secrets::validate_destination(host, repository, &secret.destination)?;
@@ -708,6 +709,7 @@ impl Preview {
             ),
             error => error,
         })?;
+        crate::pins::guard_manifest(host, repository, &parsed)?;
         parsed.validate_file_targets(host, &parsed.profiles.known(), Some(repository), None)?;
         let (generated, watched_source) = generated::Preview::from_manifest(
             host,
@@ -830,6 +832,7 @@ impl Approval {
             Ok(())
         };
         compare()?;
+        crate::pins::guard_manifest(host, &p.repository, &Manifest::parse(&p.replacement)?)?;
         if p.original == p.replacement.as_bytes() {
             return Ok(None);
         }

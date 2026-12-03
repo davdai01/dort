@@ -879,6 +879,8 @@ fn recover_pending(
                 .into(),
         ));
     }
+    crate::pin_journal::guard_pending(host)?;
+    crate::pins::guard_target(host, intent.destination())?;
     let outcome = (|| {
         let receipt = slot.load()?;
         let handle = open_destination(intent.destination(), &intent.scope.destination_parents)?;

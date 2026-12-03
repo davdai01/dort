@@ -708,6 +708,7 @@ pub fn rollback(
     mut observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     lock.check_context(host)?;
+    crate::pin_journal::guard_pending(host)?;
     let mut journal = Journal::open(host, repository_id, transaction_id)?;
     validate_record(host, &journal)?;
     if journal.record.phase == Phase::RolledBack {
@@ -762,6 +763,13 @@ fn validate_record(host: &HostContext, journal: &Journal) -> Result<()> {
         return Err(Error::Invalid(
             "journal paths do not match adoption scope".into(),
         ));
+    }
+    crate::pins::guard_target(host, &h.destination.path)?;
+    if !journal.record.operations.is_empty() {
+        let original = crate::journal::read_bytes(&journal.directory, "manifest.backup")?;
+        let text = std::str::from_utf8(&original)
+            .map_err(|_| Error::Invalid("Invalid manifest backup".into()))?;
+        crate::pins::guard_manifest(host, &h.repository, &Manifest::parse(text)?)?;
     }
     let mut minimal = Manifest::parse("schema=1\n")?;
     minimal.files.push(h.mapping.clone());

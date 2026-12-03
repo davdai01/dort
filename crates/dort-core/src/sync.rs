@@ -1,0 +1,880 @@
+use crate::{
+    Error, Manifest, Result,
+    adoption::Event,
+    context::HostContext,
+    error::io_error,
+    git::{Endpoint, Git, TreeEntry},
+    journal,
+    local::{LocalConfig, repository_state_path},
+    model::FileMode,
+    observation::{self, Entry, Kind},
+    pin_journal,
+    pins::{self, Blob, CommitOid, Inventory, Pin, PinGroup, invalid},
+    secrets::protection::ProtectedPaths,
+    state::{PrivateDir, WriterLock},
+};
+use rustix::fs::{self, Mode, OFlags, RenameFlags};
+use serde::Serialize;
+use std::os::unix::fs::PermissionsExt;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+struct Scope {
+    id: String,
+    config: Entry,
+    manifest: Manifest,
+    declaration: Entry,
+}
+
+fn scope(host: &HostContext, root: &Path) -> Result<Scope> {
+    observation::validate_output_path(root)?;
+    let (local, config) = LocalConfig::load_bound(host)?;
+    let id = local
+        .repository_id(root)
+        .ok_or_else(|| invalid("Choose a registered repository"))?
+        .to_owned();
+    let (manifest, declaration) = observation::read_manifest(&root.join("dort.toml"))
+        .map_err(|_| invalid("Cannot read the repository manifest. Run dort manifest check."))?;
+    Ok(Scope {
+        id,
+        config: config.stable_parents(),
+        manifest,
+        declaration: declaration.stable_parents(),
+    })
+}
+
+fn inbox(host: &HostContext, repo: &str) -> Result<PathBuf> {
+    Ok(repository_state_path(host, repo)?.join("inbox"))
+}
+
+fn executable(path: &Path) -> Result<Entry> {
+    Git::new(path.to_owned())?;
+    let value = observation::inspect(path, false)?.stable_parents();
+    if value.kind != Kind::Regular
+        || value
+            .fingerprint
+            .as_ref()
+            .is_none_or(|f| f.mode & 0o111 == 0)
+    {
+        return Err(invalid("Sync needs a regular Git executable"));
+    }
+    Ok(value)
+}
+
+#[derive(Serialize)]
+pub struct FetchReview {
+    pub remote: String,
+    pub branch: String,
+    pub source: String,
+    pub repository: PathBuf,
+}
+
+impl FetchReview {
+    pub fn human(&self) -> String {
+        format!(
+            "Check incoming for {:?}.\nRemote: {:?}\nBranch: {}\nSource: {:?}\nFetch into Dort's private inbox. No checkout, branch or Home changes.",
+            self.repository, self.remote, self.branch, self.source
+        )
+    }
+}
+
+pub struct FetchPreview {
+    host: HostContext,
+    repository: PathBuf,
+    id: String,
+    git: Entry,
+    config: Entry,
+    endpoint: Endpoint,
+    remote: Option<String>,
+    branch: Option<String>,
+}
+
+pub struct FetchApproval(FetchPreview);
+
+impl FetchPreview {
+    pub fn prepare(
+        host: &HostContext,
+        repository: &Path,
+        git: &Path,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<Self> {
+        pin_journal::guard_pending(host)?;
+        let scope = scope(host, repository)?;
+        if pins::active(host, &scope.id)?.0.is_none() {
+            return Err(invalid(
+                "Pin a file in this repository before checking incoming",
+            ));
+        }
+        let git_entry = executable(git)?;
+        let endpoint = Git::new(git.to_owned())?.endpoint(repository, remote, branch)?;
+        Ok(Self {
+            host: host.clone(),
+            repository: repository.to_owned(),
+            id: scope.id,
+            git: git_entry,
+            config: scope.config,
+            endpoint,
+            remote: remote.map(str::to_owned),
+            branch: branch.map(str::to_owned),
+        })
+    }
+
+    pub fn review(&self) -> FetchReview {
+        FetchReview {
+            remote: self.endpoint.remote.clone(),
+            branch: self.endpoint.branch.clone(),
+            source: self.endpoint.source.clone(),
+            repository: self.repository.clone(),
+        }
+    }
+
+    pub fn approve(self) -> FetchApproval {
+        FetchApproval(self)
+    }
+}
+
+impl FetchApproval {
+    pub fn execute(self) -> Result<Incoming> {
+        let p = self.0;
+        let _lock = WriterLock::acquire(&p.host)?;
+        journal::ensure_writable(&p.host)?;
+        let fresh = FetchPreview::prepare(
+            &p.host,
+            &p.repository,
+            &p.git.path,
+            p.remote.as_deref(),
+            p.branch.as_deref(),
+        )?;
+        if p.endpoint != fresh.endpoint
+            || p.id != fresh.id
+            || p.git != fresh.git
+            || p.config != fresh.config
+        {
+            return Err(invalid(
+                "Git source or repository changed. Review the fetch again.",
+            ));
+        }
+        let git = Git::new(p.git.path.clone())?;
+        let root = inbox(&p.host, &p.id)?;
+        let parent = PrivateDir::open(&root, true)?.expect("created inbox");
+        let stage = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .prefix(".fetch-")
+            .tempdir_in(&root)
+            .map_err(|e| io_error("stage Git fetch", &root, e))?;
+        let oid = git.fetch_inbox(stage.path(), &p.endpoint)?;
+        let source = observation::checked_parent(stage.path())?;
+        match fs::renameat_with(
+            &source.directory,
+            &source.name,
+            &parent.file,
+            oid.as_str(),
+            RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => parent.sync()?,
+            Err(rustix::io::Errno::EXIST) => git.verify_inbox(&root.join(oid.as_str()), &oid)?,
+            Err(e) => return Err(io_error("retain exact fetched commit", &root, e)),
+        }
+        incoming(&p.host, &p.repository, &p.git.path, oid)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Pin,
+    Activate,
+    Repair,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PathChange {
+    Added,
+    Changed,
+    Removed,
+}
+
+#[derive(Serialize)]
+pub struct ChangedPath {
+    pub path: String,
+    pub change: PathChange,
+}
+
+#[derive(Serialize)]
+pub struct LinkChange {
+    pub id: String,
+    pub target: PathBuf,
+    pub before: Option<PathBuf>,
+    pub after: PathBuf,
+    pub contents_or_mode_change: bool,
+}
+
+#[derive(Serialize)]
+pub struct Review {
+    pub action: Action,
+    pub active: Option<CommitOid>,
+    pub candidate: CommitOid,
+    pub paths: Vec<ChangedPath>,
+    pub live_links: Vec<PathBuf>,
+    pub pinned_links: Vec<LinkChange>,
+}
+
+impl Review {
+    pub fn human(&self) -> String {
+        let title = match self.action {
+            Action::Pin => "Pin version",
+            Action::Activate => "Activate pinned version",
+            Action::Repair => "Repair pinned link",
+        };
+        let mut lines = vec![format!(
+            "{title}\nActive commit: {}\nExact commit: {}",
+            self.active.as_ref().map_or("None", CommitOid::as_str),
+            self.candidate
+        )];
+        lines.extend(
+            self.paths
+                .iter()
+                .map(|p| format!("{:?} {:?}", p.change, p.path)),
+        );
+        lines.extend(
+            self.live_links
+                .iter()
+                .map(|path| format!("Live link stays in the checkout: {path:?}")),
+        );
+        lines.extend(self.pinned_links.iter().map(|link| {
+            format!(
+                "{}: {:?}\n  From: {}\n  To: {:?}{}",
+                link.id,
+                link.target,
+                link.before
+                    .as_ref()
+                    .map_or_else(|| "Missing link".into(), |path| format!("{path:?}")),
+                link.after,
+                if link.contents_or_mode_change {
+                    " (content or mode changes)"
+                } else {
+                    " (same pinned bytes and mode)"
+                }
+            )
+        }));
+        lines.join("\n")
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Incoming {
+    AlreadyCurrent {
+        active: CommitOid,
+    },
+    Available {
+        review: Box<Preview>,
+    },
+    NeedsAttention {
+        active: CommitOid,
+        candidate: CommitOid,
+        reason: String,
+    },
+}
+
+impl Incoming {
+    pub fn human(&self) -> String {
+        match self {
+            Self::AlreadyCurrent { active } => format!("Already current\nActive commit: {active}"),
+            Self::Available { review } => {
+                format!("New version available\n{}", review.review().human())
+            }
+            Self::NeedsAttention {
+                active,
+                candidate,
+                reason,
+            } => format!(
+                "Needs attention\nActive commit: {active}\nIncoming commit: {candidate}\n{reason}"
+            ),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Request {
+    Pin(String),
+    Repair(String),
+    Activate(CommitOid),
+}
+
+#[derive(Serialize, PartialEq, Eq)]
+struct Facts {
+    config: Entry,
+    git: Option<Entry>,
+    git_config: Option<Entry>,
+    manifest: Entry,
+    record: Entry,
+    watched: Vec<Entry>,
+    targets: Vec<(String, Entry)>,
+    next: PinGroup,
+}
+
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct Preview {
+    report: Review,
+    #[serde(skip)]
+    host: HostContext,
+    #[serde(skip)]
+    repository: PathBuf,
+    #[serde(skip)]
+    repository_id: String,
+    #[serde(skip)]
+    git: Option<PathBuf>,
+    #[serde(skip)]
+    request: Request,
+    #[serde(skip)]
+    previous: Option<PinGroup>,
+    #[serde(skip)]
+    facts: Facts,
+    #[serde(skip)]
+    blobs: Vec<(Blob, Vec<u8>)>,
+}
+
+pub struct Approval(Preview);
+
+#[derive(Serialize)]
+pub struct Applied {
+    pub transaction_id: String,
+    pub review: Review,
+}
+
+impl Preview {
+    pub fn pin(host: &HostContext, repository: &Path, git: &Path, id: &str) -> Result<Self> {
+        Self::prepare(host, repository, Some(git), Request::Pin(id.into()))?
+            .ok_or_else(|| invalid("The file is already pinned"))
+    }
+    pub fn repair(host: &HostContext, repository: &Path, id: &str) -> Result<Self> {
+        Self::prepare(host, repository, None, Request::Repair(id.into()))?
+            .ok_or_else(|| invalid("No link repair needed"))
+    }
+    pub fn review(&self) -> &Review {
+        &self.report
+    }
+    pub fn approve(self) -> Approval {
+        Approval(self)
+    }
+
+    fn prepare(
+        host: &HostContext,
+        repository: &Path,
+        git: Option<&Path>,
+        request: Request,
+    ) -> Result<Option<Self>> {
+        pin_journal::guard_pending(host)?;
+        let scope = scope(host, repository)?;
+        let inventory = Inventory::load(host)?;
+        inventory.verify_manifest(host, repository, Some(&scope.id), &scope.manifest)?;
+        let (previous, record) = pins::active(host, &scope.id)?;
+        let git_entry = git.map(executable).transpose()?;
+        let backend = git.map(|path| Git::new(path.to_owned())).transpose()?;
+        let git_config = backend
+            .as_ref()
+            .map(|git| git.guard_sync_checkout(repository))
+            .transpose()?;
+        let mut watched = Vec::new();
+        let mut targets = Vec::new();
+        let mut blobs = Vec::new();
+        let mut paths = Vec::new();
+        let mut live_links = Vec::new();
+        let mut pinned_links = Vec::new();
+        let action;
+        let mut next;
+        let protected = ProtectedPaths::load(host, Some(repository))?;
+        let local = LocalConfig::load(host)?;
+        match &request {
+            Request::Pin(id) => {
+                action = Action::Pin;
+                let git = backend.as_ref().expect("pin reads Git");
+                if previous
+                    .as_ref()
+                    .is_some_and(|group| group.pins.contains_key(id))
+                {
+                    return Ok(None);
+                }
+                let mapping = scope
+                    .manifest
+                    .files
+                    .iter()
+                    .find(|file| file.id == *id && file.mode == FileMode::Link)
+                    .ok_or_else(|| invalid("Choose an installed live link"))?;
+                let source = mapping
+                    .source_for(host.platform)
+                    .ok_or_else(|| invalid("This file has no source on this host"))?;
+                let target = host.target_path(&mapping.target, Some(repository))?;
+                if target
+                    .components()
+                    .any(|component| component.as_os_str().eq_ignore_ascii_case(".git"))
+                    || local
+                        .repositories
+                        .values()
+                        .any(|record| pins::overlap(&target, &record.root))
+                {
+                    return Err(invalid(
+                        "Pin a Home link outside Git metadata and registered repositories",
+                    ));
+                }
+                // A missing pin target remains reserved. Do not create pins over overlapping declarations.
+                inventory.guard_target(&target)?;
+                for file in scope.manifest.files.iter().filter(|file| file.id != *id) {
+                    let other = host.target_path(&file.target, Some(repository))?;
+                    if pins::overlap(&target, &other) {
+                        return Err(invalid("Another file mapping overlaps this Home path"));
+                    }
+                }
+                let live = repository.join(source);
+                let entry = target_entry(&target)?;
+                if !owned_current(&entry)
+                    || observation::link_path(&entry).as_deref() != Some(&live)
+                {
+                    return Err(invalid(
+                        "Install the live link before pinning. Dort will not replace a different Home file.",
+                    ));
+                }
+                if protected.entry(&entry)
+                    || protected.path(&live)
+                    || observation::sensitive_path(&target)
+                    || observation::sensitive_path(&live)
+                {
+                    return Err(invalid("Protected or sensitive files cannot be pinned"));
+                }
+                observation::checked_parent(&live)?;
+                let source_entry = observation::inspect(&live, true)?.stable_parents();
+                let (commit, object_root) = match &previous {
+                    Some(group) => {
+                        let inbox = inbox(host, &scope.id)?.join(group.active.as_str());
+                        if observation::inspect(&inbox, false)?.kind == Kind::Missing {
+                            (group.active.clone(), repository.to_owned())
+                        } else {
+                            git.verify_inbox(&inbox, &group.active)?;
+                            (group.active.clone(), inbox)
+                        }
+                    }
+                    None => (git.sync_head(repository)?, repository.to_owned()),
+                };
+                let tree = git.sync_tree(&object_root, &commit)?;
+                let (blob, bytes) = read_blob(git, &object_root, &tree, source, id)?;
+                if source_entry.sha256.as_ref() != Some(&blob.sha256)
+                    || source_entry.sensitive
+                    || source_entry.fingerprint.as_ref().is_none_or(|fp| {
+                        (fp.mode & 0o100 != 0) != blob.executable || fp.mode & 0o7000 != 0
+                    })
+                {
+                    return Err(invalid(
+                        "The live source differs from the pinned commit. Reconcile the source before pinning.",
+                    ));
+                }
+                next = previous.clone().unwrap_or(PinGroup {
+                    schema: 1,
+                    active: commit,
+                    pins: BTreeMap::new(),
+                });
+                next.pins.insert(
+                    id.clone(),
+                    Pin {
+                        source: source.to_owned(),
+                        target,
+                        blob: blob.clone(),
+                    },
+                );
+                blobs.push((blob, bytes));
+                watched.push(source_entry);
+                targets.push((id.clone(), entry));
+            }
+            Request::Repair(id) => {
+                action = Action::Repair;
+                next = previous
+                    .clone()
+                    .ok_or_else(|| invalid("No pinned files in this repository"))?;
+                let pin = next
+                    .pins
+                    .get(id)
+                    .ok_or_else(|| invalid("Choose a pinned file"))?;
+                let entry = target_entry(&pin.target)?;
+                let path = next.retained(host, &scope.id, pin)?;
+                watched.push(pins::retained_entry(&path, &pin.blob)?);
+                if pins::owned_link(&entry, &path) {
+                    return Ok(None);
+                }
+                if entry.kind != Kind::Missing {
+                    return Err(invalid(
+                        "Move the changed Home entry aside before repairing. Dort will not replace it.",
+                    ));
+                }
+                targets.push((id.clone(), entry));
+            }
+            Request::Activate(candidate) => {
+                action = Action::Activate;
+                let old = previous
+                    .as_ref()
+                    .ok_or_else(|| invalid("Pin a file before checking incoming"))?;
+                let git = backend.as_ref().expect("activation reads Git");
+                let root = inbox(host, &scope.id)?.join(candidate.as_str());
+                git.verify_inbox(&root, candidate)?;
+                git.require_forward(&root, &old.active, candidate)?;
+                let old_tree = git.sync_tree(&root, &old.active)?;
+                let new_tree = git.sync_tree(&root, candidate)?;
+                let mut changed = BTreeSet::new();
+                for path in old_tree
+                    .keys()
+                    .chain(new_tree.keys())
+                    .collect::<BTreeSet<_>>()
+                {
+                    let change = match (old_tree.get(path), new_tree.get(path)) {
+                        (None, Some(_)) => PathChange::Added,
+                        (Some(_), None) => PathChange::Removed,
+                        (Some(a), Some(b)) if a != b => PathChange::Changed,
+                        _ => continue,
+                    };
+                    changed.insert(Path::new(path));
+                    paths.push(ChangedPath {
+                        path: path.clone(),
+                        change,
+                    });
+                }
+                for mapping in scope.manifest.files.iter().filter(|mapping| {
+                    mapping.mode == FileMode::Link && !old.pins.contains_key(&mapping.id)
+                }) {
+                    if let Some(source) = mapping.source_for(host.platform)
+                        && changed.contains(source)
+                    {
+                        live_links.push(host.target_path(&mapping.target, Some(repository))?);
+                    }
+                }
+                next = old.clone();
+                next.active = candidate.clone();
+                let mut size = 0;
+                for (id, pin) in &mut next.pins {
+                    let (blob, bytes) = read_blob(git, &root, &new_tree, &pin.source, id)?;
+                    size += blob.size;
+                    if size > 32 * 1024 * 1024 {
+                        return Err(invalid("Pinned files exceed the total size limit"));
+                    }
+                    pin.blob = blob.clone();
+                    blobs.push((blob, bytes));
+                    targets.push((id.clone(), target_entry(&pin.target)?));
+                }
+            }
+        }
+        next.validate(host)?;
+        if let Some(old) = &previous {
+            for (id, pin) in &old.pins {
+                if matches!(&request, Request::Repair(repair) if repair != id) {
+                    continue;
+                }
+                if protected.path(&pin.target)
+                    || local
+                        .repositories
+                        .values()
+                        .any(|record| pins::overlap(&pin.target, &record.root))
+                {
+                    return Err(invalid(format!(
+                        "Pinned Home path for {id} now overlaps a protected path"
+                    )));
+                }
+                let path = old.retained(host, &scope.id, pin)?;
+                watched.push(pins::retained_entry(&path, &pin.blob)?);
+                let entry = target_entry(&pin.target)?;
+                if !pins::owned_link(&entry, &path)
+                    && !matches!(&request, Request::Repair(repair) if repair == id)
+                {
+                    return Err(invalid(format!(
+                        "Pinned Home link {id} changed. Move unexpected entries aside and repair the link in Files."
+                    )));
+                }
+                watched.push(entry);
+            }
+        }
+        if action == Action::Activate
+            && previous
+                .as_ref()
+                .is_some_and(|group| group.active == next.active)
+        {
+            return Ok(None);
+        }
+        for (id, entry) in &targets {
+            let pin = &next.pins[id];
+            let after = next.retained(host, &scope.id, pin)?;
+            if observation::inspect(&after, false)?.kind != Kind::Missing {
+                watched.push(pins::retained_entry(&after, &pin.blob)?);
+            }
+            let contents_or_mode_change = previous
+                .as_ref()
+                .and_then(|g| g.pins.get(id))
+                .is_some_and(|old| {
+                    old.blob.sha256 != pin.blob.sha256 || old.blob.executable != pin.blob.executable
+                });
+            pinned_links.push(LinkChange {
+                id: id.clone(),
+                target: entry.path.clone(),
+                before: entry.link_target.clone(),
+                after,
+                contents_or_mode_change,
+            });
+        }
+        let report = Review {
+            action,
+            active: previous.as_ref().map(|g| g.active.clone()),
+            candidate: next.active.clone(),
+            paths,
+            live_links,
+            pinned_links,
+        };
+        Ok(Some(Self {
+            report,
+            host: host.clone(),
+            repository: repository.to_owned(),
+            repository_id: scope.id,
+            git: git.map(Path::to_owned),
+            request,
+            previous,
+            facts: Facts {
+                config: scope.config,
+                git: git_entry,
+                git_config,
+                manifest: scope.declaration,
+                record,
+                watched,
+                targets,
+                next,
+            },
+            blobs,
+        }))
+    }
+}
+
+fn target_entry(path: &Path) -> Result<Entry> {
+    let handle = observation::checked_parent(path)?;
+    if handle.missing {
+        return Err(invalid(
+            "Create the missing Home parent folder before retrying",
+        ));
+    }
+    Ok(observation::inspect(path, false)?.stable_parents())
+}
+
+fn owned_current(entry: &Entry) -> bool {
+    entry
+        .link_target
+        .as_deref()
+        .is_some_and(|path| pins::owned_link(entry, path))
+}
+
+fn read_blob(
+    git: &Git,
+    root: &Path,
+    tree: &BTreeMap<String, TreeEntry>,
+    source: &Path,
+    id: &str,
+) -> Result<(Blob, Vec<u8>)> {
+    let entry = tree
+        .get(source.to_str().unwrap_or_default())
+        .ok_or_else(|| {
+            invalid(format!(
+                "Pinned source for {id} is missing from the exact commit"
+            ))
+        })?;
+    if observation::sensitive_path(source) {
+        return Err(invalid(
+            "Sensitive sources cannot be retained as pinned files",
+        ));
+    }
+    let bytes = git.sync_blob(root, entry)?;
+    if observation::sensitive_content(&bytes) || bytes.len() as u64 > pins::MAX_BLOB {
+        return Err(invalid(format!(
+            "Pinned source for {id} looks sensitive or is too large"
+        )));
+    }
+    let blob = Blob {
+        oid: entry.oid.clone(),
+        executable: entry.mode == "100755",
+        size: bytes.len() as u64,
+        sha256: journal::digest(&bytes),
+    };
+    Ok((blob, bytes))
+}
+
+pub fn incoming(
+    host: &HostContext,
+    repository: &Path,
+    git: &Path,
+    candidate: CommitOid,
+) -> Result<Incoming> {
+    let scope = scope(host, repository)?;
+    let active = pins::active(host, &scope.id)?
+        .0
+        .ok_or_else(|| invalid("No pinned files in this repository"))?
+        .active;
+    Ok(
+        match Preview::prepare(
+            host,
+            repository,
+            Some(git),
+            Request::Activate(candidate.clone()),
+        ) {
+            Ok(Some(review)) => Incoming::Available {
+                review: Box::new(review),
+            },
+            Ok(None) => Incoming::AlreadyCurrent { active },
+            Err(error) => Incoming::NeedsAttention {
+                active,
+                candidate,
+                reason: error.to_string(),
+            },
+        },
+    )
+}
+
+impl Approval {
+    pub fn execute(self) -> Result<Applied> {
+        self.execute_with_observer(|_| Ok(()))
+    }
+
+    pub fn execute_with_observer(
+        self,
+        observer: impl FnMut(&Event) -> Result<()>,
+    ) -> Result<Applied> {
+        let p = self.0;
+        let _lock = WriterLock::acquire(&p.host)?;
+        journal::ensure_writable(&p.host)?;
+        let fresh = Preview::prepare(&p.host, &p.repository, p.git.as_deref(), p.request)
+            .map_err(|error| invalid(format!("Pin review is stale. Review again. {error}")))?
+            .ok_or_else(|| invalid("Pin review is stale. Review again."))?;
+        if fresh.facts != p.facts
+            || fresh.repository_id != p.repository_id
+            || journal::encode(&fresh.report)? != journal::encode(&p.report)?
+        {
+            return Err(invalid("Pin review is stale. Review again."));
+        }
+        let mut retained = Vec::new();
+        for (blob, bytes) in fresh.blobs {
+            let pin = fresh
+                .facts
+                .next
+                .pins
+                .values()
+                .find(|pin| pin.blob == blob)
+                .expect("blob belongs to a pin");
+            let path = fresh.facts.next.retained(&p.host, &p.repository_id, pin)?;
+            retained.push((path, blob, bytes));
+        }
+        let tx = pin_journal::execute(
+            &p.host,
+            pin_journal::Change {
+                repository_id: p.repository_id,
+                repository: p.repository,
+                manifest: fresh.facts.manifest,
+                active: fresh.facts.record,
+                previous: fresh.previous,
+                next: fresh.facts.next,
+                targets: fresh.facts.targets,
+            },
+            || {
+                for (path, blob, bytes) in retained {
+                    retain(&path, &blob, &bytes)?;
+                }
+                Ok(())
+            },
+            observer,
+        )?;
+        Ok(Applied {
+            transaction_id: tx,
+            review: fresh.report,
+        })
+    }
+}
+
+fn retain(path: &Path, blob: &Blob, bytes: &[u8]) -> Result<()> {
+    if observation::inspect(path, false)?.kind != Kind::Missing {
+        return pins::retained_entry(path, blob).map(|_| ());
+    }
+    let directory =
+        PrivateDir::open(path.parent().unwrap(), true)?.expect("created retained directory");
+    let name = path.file_name().unwrap();
+    let stage = format!(".retain-{}", crate::adoption::transaction_id());
+    directory.create(&stage, bytes)?;
+    let file = fs::openat(
+        &directory.file,
+        stage.as_str(),
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| io_error("open retained file stage", path, e))?;
+    fs::fchmod(
+        &file,
+        Mode::from_bits_truncate(if blob.executable { 0o500 } else { 0o400 }),
+    )
+    .map_err(|e| io_error("set retained file permissions", path, e))?;
+    std::fs::File::from(file)
+        .sync_all()
+        .map_err(|e| io_error("sync retained file", path, e))?;
+    fs::renameat_with(
+        &directory.file,
+        stage.as_str(),
+        &directory.file,
+        name,
+        RenameFlags::NOREPLACE,
+    )
+    .map_err(|e| io_error("publish retained file", path, e))?;
+    directory.sync()?;
+    pins::retained_entry(path, blob)?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct PinStatus {
+    pub id: String,
+    pub target: PathBuf,
+    pub active: CommitOid,
+    pub problem: Option<String>,
+}
+
+pub fn status(host: &HostContext, repository: &Path) -> Result<Vec<PinStatus>> {
+    pin_journal::guard_pending(host)?;
+    let local = LocalConfig::load(host)?;
+    let Some(id) = local.repository_id(repository) else {
+        return Ok(vec![]);
+    };
+    let Some(group) = pins::active(host, id)?.0 else {
+        return Ok(vec![]);
+    };
+    let manifest = observation::read_manifest(&repository.join("dort.toml"))
+        .ok()
+        .map(|(manifest, _)| manifest);
+    group
+        .pins
+        .iter()
+        .map(|(file, pin)| {
+            let result = (|| {
+                if !manifest.as_ref().is_some_and(|manifest| {
+                    manifest.files.iter().any(|mapping| {
+                        mapping.id == *file && pin.matches(host, repository, mapping)
+                    })
+                }) {
+                    return Err(invalid("Pin no longer matches its file mapping"));
+                }
+                let path = group.retained(host, id, pin)?;
+                pins::retained_entry(&path, &pin.blob)?;
+                if !pins::owned_link(&target_entry(&pin.target)?, &path) {
+                    return Err(invalid("Pinned Home link needs repair"));
+                }
+                Ok(())
+            })();
+            Ok(PinStatus {
+                id: file.clone(),
+                target: pin.target.clone(),
+                active: group.active.clone(),
+                problem: result.err().map(|e: Error| e.to_string()),
+            })
+        })
+        .collect()
+}

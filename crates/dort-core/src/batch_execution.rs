@@ -220,6 +220,7 @@ pub fn execute(
         .items
         .iter()
         .flat_map(|s| &s.files)
+        .filter(|f| f.pinned.is_none())
         .map(|f| {
             Ok(Watch {
                 mapping: f.mapping.clone(),
@@ -243,7 +244,7 @@ pub fn execute(
         repository_id: repo_id,
         repository: inputs.repository.clone(),
         transaction_id: adoption::transaction_id(),
-        approved_plan_sha256: approval.digest,
+        approved_plan_sha256: batch::journal_binding(&fresh)?,
         action,
         acknowledged_ids: if action == Action::Remove {
             watches.iter().map(|w| w.mapping.id.clone()).collect()
@@ -723,6 +724,11 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
     let manifest = Manifest::parse(
         std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("manifest must be UTF-8".into()))?,
     )?;
+    let inventory = crate::pins::Inventory::load(host)?;
+    inventory.verify_manifest(host, &h.repository, Some(&h.repository_id), &manifest)?;
+    for watch in &h.watches {
+        inventory.guard_target(&watch.destination.path)?;
+    }
     let active = h.profiles.iter().cloned().collect();
     manifest.validate_selection(host, &active, Some(&h.repository))?;
     let mappings: Vec<_> = h.watches.iter().map(|w| w.mapping.clone()).collect();
@@ -781,6 +787,7 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
                 },
             },
             files: vec![planner::FileSnapshot {
+                pinned: None,
                 mapping: w.mapping.clone(),
                 source_path: Some(w.source.path.clone()),
                 target_path: w.destination.path.clone(),
@@ -860,6 +867,7 @@ pub fn rollback(
     mut observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     lock.check_context(host)?;
+    crate::pin_journal::guard_pending(host)?;
     let mut j = Journal::open(host, repository_id, transaction_id)?;
     validate_scope(host, &j)?;
     if j.record.phase == Phase::RolledBack {

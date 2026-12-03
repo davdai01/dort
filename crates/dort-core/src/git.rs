@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod sync;
+pub(crate) use sync::{Endpoint, TreeEntry, validate_endpoint};
+
 const LIMIT: usize = 4 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const DIFF_ARGS: &[&str] = &[
@@ -407,21 +410,8 @@ impl Git {
         if !source.starts_with("https://") {
             self.guard_local_clone_source(Path::new(source))?;
         }
-        let mut command = self.command(stage);
-        command.env_remove("GIT_EXEC_PATH");
+        let mut command = self.transport(stage, source);
         command.args([
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            if source.starts_with("https://") {
-                "protocol.https.allow=always"
-            } else {
-                "protocol.file.allow=always"
-            },
-            "-c",
-            "http.followRedirects=false",
-            "-c",
-            "credential.helper=",
             "clone",
             "--quiet",
             "--no-local",
@@ -446,6 +436,26 @@ impl Git {
             return Err(failure("Git clone checkout failed"));
         }
         Ok(())
+    }
+
+    fn transport(&self, stage: &Path, source: &str) -> Command {
+        let mut command = self.command(stage);
+        command.env_remove("GIT_EXEC_PATH");
+        command.args([
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            if source.starts_with("https://") {
+                "protocol.https.allow=always"
+            } else {
+                "protocol.file.allow=always"
+            },
+            "-c",
+            "http.followRedirects=false",
+            "-c",
+            "credential.helper=",
+        ]);
+        command
     }
 
     fn run(&self, root: &Path, args: &[&str]) -> Result<Output> {

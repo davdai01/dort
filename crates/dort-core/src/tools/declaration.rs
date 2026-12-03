@@ -402,6 +402,7 @@ fn validate_scope(host: &HostContext, j: &Journal) -> Result<()> {
     }
     j.verify_backup()?;
     let bytes = journal::read_bytes(&j.directory, "manifest.backup")?;
+    crate::pins::guard_manifest(host, &h.repository, &parse(&bytes)?)?;
     let active = match &h.active {
         Some(active) => active.clone(),
         None => parse(&bytes)?.active_profiles(host, &h.profiles)?,
@@ -638,6 +639,7 @@ pub(crate) fn rollback(
     mut observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     lock.check_context(host)?;
+    crate::pin_journal::guard_pending(host)?;
     let mut j = Journal::open(host, repository, tx)?;
     validate_scope(host, &j)?;
     if j.record.phase == Phase::RolledBack {
