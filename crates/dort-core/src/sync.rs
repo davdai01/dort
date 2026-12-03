@@ -188,6 +188,7 @@ pub enum Action {
     Pin,
     Activate,
     Repair,
+    SwitchToLive,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -229,15 +230,21 @@ impl Review {
             Action::Pin => "Pin version",
             Action::Activate => "Activate pinned version",
             Action::Repair => "Repair pinned link",
+            Action::SwitchToLive => "Switch to live",
         };
-        let mut lines = vec![format!(
-            "{title}\nActive commit: {}\nExact commit: {}",
-            self.active.as_ref().map_or("None", CommitOid::as_str),
-            self.candidate
-        )];
+        let mut lines = if self.action == Action::SwitchToLive {
+            vec![format!("{title}\n\nPlanned effects")]
+        } else {
+            vec![format!(
+                "{title}\nActive commit: {}\nExact commit: {}",
+                self.active.as_ref().map_or("None", CommitOid::as_str),
+                self.candidate
+            )]
+        };
         if self.action == Action::Pin {
             lines.push(
-                "Pinning keeps a read-only copy. Dort cannot switch this link back to live.".into(),
+                "Pinning keeps a read-only copy. Choose Switch to live to use the checkout again."
+                    .into(),
             );
         }
         lines.extend(
@@ -261,11 +268,16 @@ impl Review {
                 link.after,
                 if link.contents_or_mode_change {
                     " (content or mode changes)"
+                } else if self.action == Action::SwitchToLive {
+                    ""
                 } else {
                     " (same pinned bytes and mode)"
                 }
             )
         }));
+        if self.action == Action::SwitchToLive {
+            lines.push("\nFuture checkout edits appear immediately at this Home path. Other pins, retained files, and the checkout stay unchanged.".into());
+        }
         lines.join("\n")
     }
 }
@@ -308,6 +320,7 @@ impl Incoming {
 enum Request {
     Pin(String),
     Repair(String),
+    SwitchToLive(String),
     Activate(CommitOid),
 }
 
@@ -321,6 +334,7 @@ struct Facts {
     watched: Vec<Entry>,
     targets: Vec<(String, Entry)>,
     next: PinGroup,
+    transition: pin_journal::Transition,
 }
 
 #[derive(Serialize)]
@@ -362,6 +376,10 @@ impl Preview {
         Self::prepare(host, repository, None, Request::Repair(id.into()))?
             .ok_or_else(|| invalid("No link repair needed"))
     }
+    pub fn switch_to_live(host: &HostContext, repository: &Path, id: &str) -> Result<Self> {
+        Self::prepare(host, repository, None, Request::SwitchToLive(id.into()))?
+            .ok_or_else(|| invalid("Choose a pinned file"))
+    }
     pub fn review(&self) -> &Review {
         &self.report
     }
@@ -379,7 +397,7 @@ impl Preview {
         let scope = scope(host, repository)?;
         let inventory = Inventory::load(host)?;
         inventory.verify_manifest(host, repository, Some(&scope.id), &scope.manifest)?;
-        let (previous, record) = pins::active(host, &scope.id)?;
+        let (previous, record) = pins::pin_record(host, &scope.id)?;
         let git_entry = git.map(executable).transpose()?;
         let backend = git.map(|path| Git::new(path.to_owned())).transpose()?;
         let git_config = backend
@@ -392,6 +410,7 @@ impl Preview {
         let mut paths = Vec::new();
         let mut live_links = Vec::new();
         let mut pinned_links = Vec::new();
+        let mut transition = pin_journal::Transition::KeepPinned;
         let action;
         let mut next;
         let protected = ProtectedPaths::load(host, Some(repository))?;
@@ -435,18 +454,19 @@ impl Preview {
                 }
                 observation::checked_parent(&live)?;
                 let source_entry = observation::inspect(&live, true)?.stable_parents();
-                let (commit, object_root) = match &previous {
-                    Some(group) => {
-                        let inbox = inbox(host, &scope.id)?.join(group.active.as_str());
-                        if observation::inspect(&inbox, false)?.kind == Kind::Missing {
-                            (group.active.clone(), repository.to_owned())
-                        } else {
-                            git.verify_inbox(&inbox, &group.active)?;
-                            (group.active.clone(), inbox)
+                let (commit, object_root) =
+                    match previous.as_ref().filter(|group| !group.pins.is_empty()) {
+                        Some(group) => {
+                            let inbox = inbox(host, &scope.id)?.join(group.active.as_str());
+                            if observation::inspect(&inbox, false)?.kind == Kind::Missing {
+                                (group.active.clone(), repository.to_owned())
+                            } else {
+                                git.verify_inbox(&inbox, &group.active)?;
+                                (group.active.clone(), inbox)
+                            }
                         }
-                    }
-                    None => (git.sync_head(repository)?, repository.to_owned()),
-                };
+                        None => (git.sync_head(repository)?, repository.to_owned()),
+                    };
                 let tree = git.sync_tree(&object_root, &commit)?;
                 let (blob, bytes) = read_blob(git, &object_root, &tree, source, id)?;
                 if source_entry.sha256.as_ref() != Some(&blob.sha256)
@@ -459,11 +479,13 @@ impl Preview {
                         "The live source differs from the pinned commit. Reconcile the source before pinning.",
                     ));
                 }
-                next = previous.clone().unwrap_or(PinGroup {
+                next = PinGroup {
                     schema: 1,
                     active: commit,
-                    pins: BTreeMap::new(),
-                });
+                    pins: previous
+                        .as_ref()
+                        .map_or_else(BTreeMap::new, |group| group.pins.clone()),
+                };
                 next.pins.insert(
                     id.clone(),
                     Pin {
@@ -498,10 +520,34 @@ impl Preview {
                 }
                 targets.push((id.clone(), entry));
             }
+            Request::SwitchToLive(id) => {
+                action = Action::SwitchToLive;
+                next = previous
+                    .clone()
+                    .ok_or_else(|| invalid("Choose a pinned file"))?;
+                let pin = next
+                    .pins
+                    .remove(id)
+                    .ok_or_else(|| invalid("Choose a pinned file"))?;
+                let entry = target_entry(&pin.target)?;
+                let retained = next.retained(host, &scope.id, &pin)?;
+                if !pins::owned_link(&entry, &retained) {
+                    return Err(invalid(
+                        "Restore the pinned Home link before switching to live. Dort will not replace a different Home entry.",
+                    ));
+                }
+                let source =
+                    pins::live_source(repository, &repository.join(&pin.source), &protected)?;
+                transition = pin_journal::Transition::SwitchToLive {
+                    source: Box::new(source),
+                };
+                targets.push((id.clone(), entry));
+            }
             Request::Activate(candidate) => {
                 action = Action::Activate;
                 let old = previous
                     .as_ref()
+                    .filter(|group| !group.pins.is_empty())
                     .ok_or_else(|| invalid("Pin a file before checking incoming"))?;
                 let git = backend.as_ref().expect("activation reads Git");
                 let root = inbox(host, &scope.id)?.join(candidate.as_str());
@@ -557,7 +603,8 @@ impl Preview {
         }
         if let Some(old) = &previous {
             for (id, pin) in &old.pins {
-                if matches!(&request, Request::Repair(repair) if repair != id) {
+                if matches!(&request, Request::Repair(selected) | Request::SwitchToLive(selected) if selected != id)
+                {
                     continue;
                 }
                 let path = old.retained(host, &scope.id, pin)?;
@@ -581,17 +628,32 @@ impl Preview {
             return Ok(None);
         }
         for (id, entry) in &targets {
-            let pin = &next.pins[id];
-            let after = next.retained(host, &scope.id, pin)?;
-            if observation::inspect(&after, false)?.kind != Kind::Missing {
-                watched.push(pins::retained_entry(&after, &pin.blob)?);
-            }
-            let contents_or_mode_change = previous
-                .as_ref()
-                .and_then(|g| g.pins.get(id))
-                .is_some_and(|old| {
-                    old.blob.sha256 != pin.blob.sha256 || old.blob.executable != pin.blob.executable
-                });
+            let old = previous.as_ref().and_then(|group| group.pins.get(id));
+            let (after, contents_or_mode_change) = match &transition {
+                pin_journal::Transition::KeepPinned => {
+                    let pin = &next.pins[id];
+                    let after = next.retained(host, &scope.id, pin)?;
+                    if observation::inspect(&after, false)?.kind != Kind::Missing {
+                        watched.push(pins::retained_entry(&after, &pin.blob)?);
+                    }
+                    (
+                        after,
+                        old.is_some_and(|old| {
+                            old.blob.sha256 != pin.blob.sha256
+                                || old.blob.executable != pin.blob.executable
+                        }),
+                    )
+                }
+                pin_journal::Transition::SwitchToLive { source } => {
+                    let blob = &old.expect("switch requires an existing pin").blob;
+                    let changed = source.sha256.as_ref() != Some(&blob.sha256)
+                        || source
+                            .fingerprint
+                            .as_ref()
+                            .is_some_and(|fp| (fp.mode & 0o100 != 0) != blob.executable);
+                    (source.path.clone(), changed)
+                }
+            };
             pinned_links.push(LinkChange {
                 id: id.clone(),
                 target: entry.path.clone(),
@@ -602,7 +664,10 @@ impl Preview {
         }
         let report = Review {
             action,
-            active: previous.as_ref().map(|g| g.active.clone()),
+            active: previous
+                .as_ref()
+                .filter(|group| !group.pins.is_empty())
+                .map(|g| g.active.clone()),
             candidate: next.active.clone(),
             paths,
             live_links,
@@ -625,6 +690,7 @@ impl Preview {
                 watched,
                 targets,
                 next,
+                transition,
             },
             blobs,
         }))
@@ -684,7 +750,7 @@ pub fn incoming(
     let scope = scope(host, repository)?;
     let active = pins::active(host, &scope.id)?
         .0
-        .ok_or_else(|| invalid("No pinned files in this repository"))?
+        .ok_or_else(|| invalid("Pin a file before checking incoming"))?
         .active;
     Ok(
         match Preview::prepare(
@@ -748,6 +814,7 @@ impl Approval {
                 active: fresh.facts.record,
                 previous: fresh.previous,
                 next: fresh.facts.next,
+                transition: fresh.facts.transition,
                 targets: fresh.facts.targets,
             },
             || {

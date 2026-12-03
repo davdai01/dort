@@ -167,8 +167,11 @@ impl Activity {
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Read Git",
             Task::ReviewIncoming { .. } => "Review incoming fetch",
-            Task::ReviewPin { repair: true, .. } => "Review pin repair",
-            Task::ReviewPin { .. } => "Review pin",
+            Task::ReviewPin { action, .. } => match action {
+                crate::services::sync::FileAction::Pin => "Review pin",
+                crate::services::sync::FileAction::Repair => "Review pin repair",
+                crate::services::sync::FileAction::SwitchToLive => "Review switch to live",
+            },
             Task::ToolAttempts => "Read install records (no execution)",
             Task::ToolClosePrepare(_) => "Review fresh check and record close",
             Task::ToolClose(_) => "Check package manager and close an unchanged record",

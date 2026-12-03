@@ -2872,11 +2872,17 @@ impl App {
                 self.shell.path_focused = 0;
                 self.shell.overlay = Some(Overlay::Form(Form::Incoming));
             }
-            Action::Pin | Action::RepairPin => {
+            Action::Pin | Action::RepairPin | Action::SwitchToLive => {
+                use crate::services::sync::FileAction;
                 let row = self.selected_managed_row()?;
+                let action = match action {
+                    Action::Pin => FileAction::Pin,
+                    Action::RepairPin => FileAction::Repair,
+                    _ => FileAction::SwitchToLive,
+                };
                 return Some(Task::ReviewPin {
                     id: row.id.clone(),
-                    repair: action == Action::RepairPin,
+                    action,
                 });
             }
             Action::Destination(tab) => {
@@ -3628,8 +3634,17 @@ impl App {
             {
                 Some("Choose a registered Git repository.")
             }
-            Action::Pin | Action::RepairPin if !self.registered_repository() => {
+            Action::Pin | Action::RepairPin | Action::SwitchToLive
+                if !self.registered_repository() =>
+            {
                 Some("Choose a registered repository.")
+            }
+            Action::SwitchToLive
+                if !self
+                    .selected_managed_row()
+                    .is_some_and(|row| row.pinned.is_some() && row.state != "Blocked") =>
+            {
+                Some("Choose an intact pinned link in Files / Managed.")
             }
             Action::Secrets
                 if self

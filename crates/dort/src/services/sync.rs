@@ -26,8 +26,21 @@ pub fn fetch(
     )
 }
 
-pub fn pin(host: &HostContext, repo: &Path, id: &str) -> Result<sync::Preview> {
-    sync::Preview::pin(host, repo, &crate::environment::resolve_git()?, id)
+#[derive(Clone, Copy)]
+pub enum FileAction {
+    Pin,
+    Repair,
+    SwitchToLive,
+}
+
+impl FileAction {
+    pub fn review(self, host: &HostContext, repo: &Path, id: &str) -> Result<sync::Preview> {
+        match self {
+            Self::Pin => sync::Preview::pin(host, repo, &crate::environment::resolve_git()?, id),
+            Self::Repair => sync::Preview::repair(host, repo, id),
+            Self::SwitchToLive => sync::Preview::switch_to_live(host, repo, id),
+        }
+    }
 }
 
 impl Preview {
@@ -48,6 +61,7 @@ impl Preview {
                 sync::Action::Pin => "Pin version",
                 sync::Action::Repair => "Repair pin",
                 sync::Action::Activate => "Activate pinned version",
+                sync::Action::SwitchToLive => "Switch to live",
             },
         }
     }

@@ -68,6 +68,7 @@ impl Topic {
                     "Choose which files to apply" => "Apply reviews the active profiles, even with a filter on screen. To review a subset, press Space to mark the mappings and use Apply marked. Marks can be hidden by the filter.",
                     "Change what Dort manages" => "Add file mapping or Edit file mapping saves a declaration for later apply. Unmanage leaves a regular copy at the destination. Delete link removes the link at the destination. Both keep the repository source.",
                     "Pin a link" => "Select an installed live link and choose Pin version (p). In Git, choose Check incoming (i) to review updates. To restore a missing pinned link, choose Repair pin (p).",
+                    "Switch to live" => "Select a pinned link and choose Switch to live (s). Review the checkout source before approving. Future edits to that source appear at the Home path.",
                 )
             }
             Self::ManagedDetails => {

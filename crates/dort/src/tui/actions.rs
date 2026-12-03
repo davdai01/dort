@@ -673,7 +673,13 @@ impl Approved {
                 sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
                 sync::Approval::Change(approval) => {
                     let result = approval.execute_with_observer(observer)?;
-                    ("Pinned version change", Some(result.transaction_id), None)
+                    let operation = if result.review.action == dort_core::sync::Action::SwitchToLive
+                    {
+                        "Switch to live"
+                    } else {
+                        "Pinned version change"
+                    };
+                    (operation, Some(result.transaction_id), None)
                 }
             },
             Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
@@ -944,7 +950,7 @@ pub enum Task {
     },
     ReviewPin {
         id: String,
-        repair: bool,
+        action: sync::FileAction,
     },
     GitPreview(super::git::PreviewRead),
     ToolsSettingsDetect {
@@ -1384,13 +1390,9 @@ pub fn perform_scoped_with_install_progress(
                 Box::new(preview),
             ))))
         }
-        Task::ReviewPin { id, repair } => {
+        Task::ReviewPin { id, action } => {
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
-            let preview = if repair {
-                dort_core::sync::Preview::repair(host, &root, &id)?
-            } else {
-                sync::pin(host, &root, &id)?
-            };
+            let preview = action.review(host, &root, &id)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
                 Box::new(preview),
             ))))

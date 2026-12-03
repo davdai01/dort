@@ -38,7 +38,39 @@ struct Record {
     manifest: Entry,
     previous: Option<PinGroup>,
     next: PinGroup,
+    #[serde(default, skip_serializing_if = "Transition::is_keep_pinned")]
+    transition: Transition,
     steps: Vec<Step>,
+}
+
+#[derive(Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Transition {
+    #[default]
+    KeepPinned,
+    SwitchToLive {
+        source: Box<Entry>,
+    },
+}
+
+impl Transition {
+    fn is_keep_pinned(&self) -> bool {
+        matches!(self, Self::KeepPinned)
+    }
+
+    fn recheck_source(&self, host: &HostContext, repository: &Path) -> Result<()> {
+        if let Self::SwitchToLive { source } = self {
+            let protected = ProtectedPaths::load(host, Some(repository))?;
+            if pins::live_source(repository, &source.path, &protected)
+                .as_ref()
+                .ok()
+                != Some(source.as_ref())
+            {
+                return Err(invalid("The checkout source changed. Review again."));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,6 +88,7 @@ pub(crate) struct Change {
     pub active: Entry,
     pub previous: Option<PinGroup>,
     pub next: PinGroup,
+    pub transition: Transition,
     pub targets: Vec<(String, Entry)>,
 }
 
@@ -214,23 +247,47 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             .as_ref()
             .filter(|id| seen.insert(*id))
             .ok_or_else(|| invalid("Duplicate pin operation target"))?;
-        let pin = r
-            .next
+        let (group, live_source) = match &r.transition {
+            Transition::KeepPinned => (&r.next, None),
+            Transition::SwitchToLive { source } => (
+                r.previous
+                    .as_ref()
+                    .ok_or_else(|| invalid("Missing prior pin group"))?,
+                Some(source),
+            ),
+        };
+        let pin = group
             .pins
             .get(id)
             .ok_or_else(|| invalid("Unbound pin operation target"))?;
+        let retained = group.retained(host, &r.repository_id, pin)?;
+        let after = live_source.map_or(retained.as_path(), |source| source.path.as_path());
         if step.before.path != pin.target
             || !manifest
                 .files
                 .iter()
                 .any(|file| file.id == *id && pin.matches(host, &r.repository, file))
-            || !pins::owned_link(&step.stage, &r.next.retained(host, &r.repository_id, pin)?)
+            || !pins::owned_link(&step.stage, after)
         {
             return Err(invalid(
                 "Pin operation no longer matches its reviewed mapping",
             ));
         }
         pins::guard_target_scope(&pin.target, &local, &protected)?;
+        if let Some(source) = live_source {
+            let mut expected = group.clone();
+            expected.pins.remove(id);
+            if r.steps.len() != 2
+                || r.next != expected
+                || !pins::owned_link(&step.before, &retained)
+                || source.path != r.repository.join(&pin.source)
+                || !pins::is_live_source(source)
+            {
+                return Err(invalid("Invalid switch to live operation"));
+            }
+            pins::retained_entry(&retained, &pin.blob)?;
+            continue;
+        }
         if let Some((group, old)) = r
             .previous
             .as_ref()
@@ -252,8 +309,12 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             ));
         }
     }
+    if !r.transition.is_keep_pinned() {
+        return Ok(());
+    }
     match &r.previous {
         None if r.next.pins.len() == 1 && seen.len() == 1 => {}
+        Some(old) if old.pins.is_empty() && r.next.pins.len() == 1 && seen.len() == 1 => {}
         Some(old)
             if old.active != r.next.active
                 && old.pins.len() == r.next.pins.len()
@@ -380,6 +441,7 @@ pub(crate) fn execute(
         active: reviewed_record,
         previous,
         next,
+        transition,
         targets,
     } = change;
     let txid = adoption::transaction_id();
@@ -434,9 +496,12 @@ pub(crate) fn execute(
         }
         let name = stage_name(index);
         if let Some(id) = &id {
-            let source = next.retained(host, &repository_id, &next.pins[id])?;
+            let source = match &transition {
+                Transition::KeepPinned => next.retained(host, &repository_id, &next.pins[id])?,
+                Transition::SwitchToLive { source } => source.path.clone(),
+            };
             fs::symlinkat(source, &staging.file, name.as_str())
-                .map_err(|e| io_error("stage pinned link", &before.path, e))?;
+                .map_err(|e| io_error("stage reviewed link", &before.path, e))?;
         } else {
             staging.create(&name, group_text.as_bytes())?;
         }
@@ -452,6 +517,7 @@ pub(crate) fn execute(
         transaction_id: txid.clone(),
         previous,
         next,
+        transition,
         steps,
     };
     let payload = journal::encode(&record)?;
@@ -491,6 +557,7 @@ pub(crate) fn execute(
     if applied_prefix(&directory, &record)? != 0 {
         return Err(invalid("Pin placement changed. Open Recovery."));
     }
+    record.transition.recheck_source(host, &record.repository)?;
     for (index, step) in record.steps.iter().enumerate() {
         exchange(&directory, step, index, false)?;
         observer(&Event {
@@ -502,10 +569,17 @@ pub(crate) fn execute(
     if applied_prefix(&directory, &record)? != record.steps.len() {
         return Err(invalid("Pin operation did not finish. Open Recovery."));
     }
-    for id in record.steps.iter().filter_map(|step| step.id.as_ref()) {
-        let pin = &record.next.pins[id];
-        let path = record.next.retained(host, &record.repository_id, pin)?;
-        pins::retained_entry(&path, &pin.blob)?;
+    match &record.transition {
+        Transition::KeepPinned => {
+            for id in record.steps.iter().filter_map(|step| step.id.as_ref()) {
+                let pin = &record.next.pins[id];
+                let path = record.next.retained(host, &record.repository_id, pin)?;
+                pins::retained_entry(&path, &pin.blob)?;
+            }
+        }
+        Transition::SwitchToLive { .. } => {
+            record.transition.recheck_source(host, &record.repository)?
+        }
     }
     directory.replace(COMPLETED, &digest)?;
     Ok(txid)

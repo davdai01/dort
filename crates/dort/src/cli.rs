@@ -246,6 +246,8 @@ enum ManifestCommand {
 enum FilesCommand {
     /// Review moving an installed live link to the pinned version.
     Pin { id: String },
+    /// Review switching a pinned link back to its live checkout source.
+    Unpin { id: String },
     /// Review restoring a missing pinned link from its retained file.
     RepairPin { id: String },
     /// Show pinned files, their active commit and any problems.
@@ -1423,13 +1425,17 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
         }
         Command::Secrets { command } => return secrets_command(cli, &host, &local, command),
         Command::Files { command } => match command {
-            FilesCommand::Pin { id } => {
+            FilesCommand::Pin { id }
+            | FilesCommand::RepairPin { id }
+            | FilesCommand::Unpin { id } => {
+                use crate::services::sync::FileAction;
                 let root = local.select_repository(cli.repo.as_deref())?;
-                return sync_change(cli, crate::services::sync::pin(&host, &root, id)?);
-            }
-            FilesCommand::RepairPin { id } => {
-                let root = local.select_repository(cli.repo.as_deref())?;
-                return sync_change(cli, dort_core::sync::Preview::repair(&host, &root, id)?);
+                let action = match command {
+                    FilesCommand::Pin { .. } => FileAction::Pin,
+                    FilesCommand::RepairPin { .. } => FileAction::Repair,
+                    _ => FileAction::SwitchToLive,
+                };
+                return sync_change(cli, action.review(&host, &root, id)?);
             }
             FilesCommand::Pins => {
                 let root = local.select_repository(cli.repo.as_deref())?;
@@ -1805,6 +1811,8 @@ fn sync_change(cli: &Cli, preview: dort_core::sync::Preview) -> dort_core::Resul
     let applied = preview.approve().execute()?;
     if cli.json {
         print_git_json(&applied)?;
+    } else if applied.review.action == dort_core::sync::Action::SwitchToLive {
+        println!("Switched to live. Operation: {}", applied.transaction_id);
     } else {
         println!(
             "Pinned version {}. Operation: {}",

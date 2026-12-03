@@ -43,6 +43,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::GitStatus => "z",
         Action::GitIncoming => "i",
         Action::Pin | Action::RepairPin => "p",
+        Action::SwitchToLive => "s",
         Action::GitUnstaged => "u",
         Action::GitStaged => "s",
         _ => "",

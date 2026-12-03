@@ -14,6 +14,7 @@ use dort_core::{
 };
 use std::{
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -128,6 +129,15 @@ mode = "link"
     fn fetch(&self) -> FetchPreview {
         FetchPreview::prepare(&self.home.host, &self.repo, &self.git, None, None).unwrap()
     }
+    fn unpin(&self) -> dort_core::Result<Preview> {
+        Preview::switch_to_live(&self.home.host, &self.repo, "pin")
+    }
+    fn state(&self) -> PathBuf {
+        dort_core::local::repository_state_path(&self.home.host, &self.repo_id).unwrap()
+    }
+    fn pin_record(&self) -> PathBuf {
+        self.state().join("pins/active.json")
+    }
     fn change(&self, content: &str) {
         fs::write(self.remote.join("settings"), content).unwrap();
         self.commit();
@@ -217,6 +227,249 @@ fn conflicts_block_and_repair_only_recreates_a_missing_link() {
 }
 
 #[test]
+fn switch_last_pin_is_read_only_until_approved_and_next_pin_reads_current_head() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let target = f.target("pin");
+    let manifest = f.repo.join("dort.toml");
+    let checkout = f.repo.join("settings");
+    let index = f.repo.join(".git/index");
+    f.pin().approve().execute().unwrap();
+    let retained = fs::read_link(&target).unwrap();
+    let old = f.head(&f.repo);
+    fs::write(&checkout, "new head\n").unwrap();
+    f.run(&f.repo, &["add", "settings"]);
+    f.run(&f.repo, &["commit", "-m", "advance checkout"]);
+    let (manifest_bytes, index_bytes, record_bytes) = (
+        fs::read(&manifest).unwrap(),
+        fs::read(&index).unwrap(),
+        fs::read(f.pin_record()).unwrap(),
+    );
+    let transactions = journal::diagnose(host).unwrap().len();
+    let preview = f.unpin().unwrap();
+    let review = preview.review();
+    assert_eq!(review.action, sync::Action::SwitchToLive);
+    let effect = &review.pinned_links[0];
+    assert_eq!(effect.target, target);
+    assert_eq!(effect.before.as_ref(), Some(&retained));
+    assert_eq!(effect.after, checkout);
+    assert!(effect.contents_or_mode_change);
+    assert!(review.human().contains("Future checkout edits"));
+    assert_eq!(fs::read_link(&target).unwrap(), retained);
+    assert_eq!(fs::read(&target).unwrap(), b"first\n");
+    assert_eq!(fs::read(&checkout).unwrap(), b"new head\n");
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_bytes);
+    assert_eq!(fs::read(f.pin_record()).unwrap(), record_bytes);
+    assert_eq!(journal::diagnose(host).unwrap().len(), transactions);
+
+    preview.approve().execute().unwrap();
+    assert_eq!(fs::read_link(&target).unwrap(), checkout);
+    assert_eq!(fs::read(&target).unwrap(), b"new head\n");
+    assert_eq!(fs::read(&retained).unwrap(), b"first\n");
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_bytes);
+    assert_eq!(fs::read(&index).unwrap(), index_bytes);
+    assert!(sync::status(host, &f.repo).unwrap().is_empty());
+    let Err(error) = FetchPreview::prepare(host, &f.repo, &f.git, None, None) else {
+        panic!("fetch is not available without pins")
+    };
+    assert!(error.to_string().contains("Pin a file"));
+    let new = f.head(&f.repo);
+    assert!(sync::incoming(host, &f.repo, &f.git, CommitOid::parse(&new).unwrap()).is_err());
+
+    let active = f.pin_record();
+    let saved = active.with_extension("saved");
+    fs::rename(&active, &saved).unwrap();
+    assert!(sync::status(host, &f.repo).is_err());
+    assert!(planner::observe(host, &f.repo, &[], Request::Apply).is_err());
+    fs::rename(&saved, &active).unwrap();
+
+    let preview = f.pin();
+    assert_eq!(preview.review().active, None);
+    assert_ne!(preview.review().candidate.as_str(), old);
+    assert_eq!(preview.review().candidate.as_str(), new);
+    preview.approve().execute().unwrap();
+    assert_ne!(fs::read_link(&target).unwrap(), checkout);
+    assert_eq!(fs::read(&target).unwrap(), b"new head\n");
+}
+
+#[test]
+fn switch_only_releases_one_pin_and_apply_uses_live_source() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let target = f.target("pin");
+    let other = f.target("live");
+    let checkout = f.repo.join("settings");
+    f.pin().approve().execute().unwrap();
+    Preview::pin(host, &f.repo, &f.git, "live")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    let retained = fs::read_link(&other).unwrap();
+    let before = sync::status(host, &f.repo).unwrap();
+    assert_eq!(before.len(), 2);
+    f.unpin().unwrap().approve().execute().unwrap();
+    let after = sync::status(host, &f.repo).unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, "live");
+    assert_eq!(after[0].active, before[0].active);
+    fs::write(&checkout, "later edits\n").unwrap();
+    let check_links = || {
+        assert_eq!(fs::read_link(&target).unwrap(), checkout);
+        assert_eq!(fs::read(&target).unwrap(), b"later edits\n");
+        assert_eq!(fs::read_link(&other).unwrap(), retained);
+        assert_eq!(fs::read(&other).unwrap(), b"first\n");
+    };
+    check_links();
+    {
+        let lock = WriterLock::acquire(host).unwrap();
+        let plan = planner::plan(planner::observe(host, &f.repo, &[], Request::Apply).unwrap());
+        lifecycle::execute(
+            host,
+            &lock,
+            lifecycle::Approval::from_plan(plan).unwrap(),
+            |_| Ok(()),
+        )
+        .unwrap();
+        check_links();
+        let plan = dort_core::batch::plan(
+            dort_core::batch::observe(
+                host,
+                &f.repo,
+                &[],
+                dort_core::batch::Request::Apply(vec!["live".into(), "pin".into()]),
+            )
+            .unwrap(),
+        );
+        dort_core::batch::execute(
+            host,
+            &lock,
+            dort_core::batch::Approval::from_plan(plan).unwrap(),
+            |_| Ok(()),
+        )
+        .unwrap();
+        check_links();
+    }
+    fs::remove_file(&target).unwrap();
+    let run = dort_core::environment::Preview::prepare(host, &f.repo, &[], false)
+        .unwrap()
+        .approve()
+        .unwrap()
+        .execute(host, |_| Ok(()))
+        .unwrap();
+    assert!(run.complete(), "{}", run.human());
+    check_links();
+}
+
+#[test]
+fn switch_rechecks_source_and_home_and_refuses_unsafe_or_missing_entries() {
+    let Some(f) = Fixture::new() else { return };
+    let target = f.target("pin");
+    let source = f.repo.join("settings");
+    f.pin().approve().execute().unwrap();
+    let retained = fs::read_link(&target).unwrap();
+    let before_source_edit = f.unpin().unwrap().approve();
+    fs::write(&source, "edited\n").unwrap();
+    assert!(before_source_edit.execute().is_err());
+    assert_eq!(fs::read_link(&target).unwrap(), retained);
+
+    fs::remove_file(&source).unwrap();
+    std::os::unix::fs::symlink(f.remote.join("settings"), &source).unwrap();
+    assert!(f.unpin().is_err());
+    fs::remove_file(&source).unwrap();
+    fs::write(&source, "edited\n").unwrap();
+
+    let before_target_edit = f.unpin().unwrap().approve();
+    fs::remove_file(&target).unwrap();
+    assert!(f.unpin().is_err());
+    std::os::unix::fs::symlink(&source, &target).unwrap();
+    assert!(before_target_edit.execute().is_err());
+    assert!(f.unpin().is_err());
+    assert_eq!(fs::read_link(&target).unwrap(), source);
+    fs::remove_file(&target).unwrap();
+    fs::write(&target, "unrelated\n").unwrap();
+    assert!(f.unpin().is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"unrelated\n");
+    assert_eq!(fs::read(retained).unwrap(), b"first\n");
+}
+
+#[test]
+fn interrupted_switch_restores_exact_link_and_pin_record() {
+    for stop in 0..=2 {
+        let Some(f) = Fixture::new() else { return };
+        let host = &f.home.host;
+        let source = f.repo.join("settings");
+        let target = f.target("pin");
+        f.pin().approve().execute().unwrap();
+        let retained = fs::read_link(&target).unwrap();
+        let link_inode = fs::symlink_metadata(&target).unwrap().ino();
+        let record = fs::read(f.pin_record()).unwrap();
+        fs::write(&source, "checkout\n").unwrap();
+        let result = f.unpin().unwrap().approve().execute_with_observer(|event| {
+            if event.sequence == stop {
+                return Err(Error::Invalid("interrupted".into()));
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_link(&target).unwrap(),
+            if stop == 0 { &retained } else { &source }.as_path()
+        );
+        assert_eq!(fs::read(f.pin_record()).unwrap() == record, stop < 2);
+        assert!(sync::status(host, &f.repo).is_err());
+        let pending = journal::diagnose(host)
+            .unwrap()
+            .into_iter()
+            .find(|item| item.blocks_writes())
+            .unwrap();
+        assert_eq!(pending.journal_schema, Some(7));
+        fs::remove_file(&source).unwrap();
+        let rollback = recovery::preview(host, &f.repo_id, &pending.transaction_id).unwrap();
+        let lock = WriterLock::acquire(host).unwrap();
+        recovery::execute(
+            host,
+            &lock,
+            recovery::Approval::from_preview(rollback).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fs::read_link(&target).unwrap(), retained);
+        assert_eq!(fs::symlink_metadata(&target).unwrap().ino(), link_inode);
+        assert_eq!(fs::read(&target).unwrap(), b"first\n");
+        assert_eq!(fs::read(f.pin_record()).unwrap(), record);
+        assert_eq!(sync::status(host, &f.repo).unwrap()[0].id, "pin");
+    }
+}
+
+#[test]
+fn a_stranded_pin_blocks_switch_and_editing_its_unbound_mapping() {
+    use dort_core::manifest_edit::{Change, FileChange};
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let target = f.target("pin");
+    f.pin().approve().execute().unwrap();
+    let retained = fs::read_link(&target).unwrap();
+    let path = f.repo.join("dort.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    let moved = original.replace("~/.pin", "~/.stranded");
+    fs::write(&path, &moved).unwrap();
+    assert!(f.unpin().is_err());
+    let original = dort_core::Manifest::parse(&original)
+        .unwrap()
+        .files
+        .remove(1);
+    let current = dort_core::Manifest::parse(&moved).unwrap().files.remove(1);
+    let edit = Change::File(Box::new(FileChange {
+        mapping: original,
+        before: Some(current),
+    }));
+    assert!(dort_core::manifest_edit::Preview::prepare(host, &f.repo, &edit).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), moved);
+    assert_eq!(fs::read_link(target).unwrap(), retained);
+    assert!(!f.target("stranded").exists());
+}
+
+#[test]
 fn pin_requires_the_reviewed_live_link() {
     let Some(f) = Fixture::new() else { return };
     let target = f.target("pin");
@@ -299,6 +552,16 @@ fn interruption_after_home_or_record_exchange_rolls_back_and_reserves_the_target
         assert_eq!(pending.journal_schema, Some(7));
         assert!(sync::status(&f.home.host, &f.repo).is_err());
         assert!(recovery::preview(&f.home.host, &f.repo_id, &initial.transaction_id).is_err());
+        let intent_path = f
+            .state()
+            .join("transactions")
+            .join(&pending.transaction_id)
+            .join("pin-intent.json");
+        let intent = fs::read(&intent_path).unwrap();
+        let envelope: serde_json::Value = serde_json::from_slice(&intent).unwrap();
+        let payload: serde_json::Value =
+            serde_json::from_str(envelope["payload"].as_str().unwrap()).unwrap();
+        assert!(payload.get("transition").is_none());
         let preview = recovery::preview(&f.home.host, &f.repo_id, &pending.transaction_id).unwrap();
         let lock = WriterLock::acquire(&f.home.host).unwrap();
         recovery::execute(
@@ -308,6 +571,7 @@ fn interruption_after_home_or_record_exchange_rolls_back_and_reserves_the_target
         )
         .unwrap();
         assert_eq!(fs::read_link(f.target("pin")).unwrap(), old);
+        assert_eq!(fs::read(intent_path).unwrap(), intent);
         assert!(
             journal::diagnose(&f.home.host)
                 .unwrap()
