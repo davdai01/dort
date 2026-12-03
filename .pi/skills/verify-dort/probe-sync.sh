@@ -35,6 +35,17 @@ retained=$(readlink "$HOME/.pin")
 [ "$retained" != "$DORT_REPO/settings" ]
 head=$(git -C "$DORT_REPO" rev-parse HEAD)
 refs=$(git -C "$DORT_REPO" show-ref)
+record_state() {
+  {
+    git -C "$DORT_REPO" rev-parse HEAD
+    git -C "$DORT_REPO" show-ref
+    shasum "$DORT_REPO/.git/index"
+    for file in "$HOME/.live" "$HOME/.pin"; do
+      printf '%s -> %s: %s\n' "$file" "$(readlink "$file")" "$(<"$file")"
+    done
+  } > "$DORT_EVIDENCE/$1.txt"
+}
+record_state before-fetch
 shasum "$DORT_REPO/.git/index" > "$DORT_EVIDENCE/index.sha1"
 printf 'incoming settings\n' > "$upstream/settings"
 commit "$upstream" incoming
@@ -50,9 +61,12 @@ python3 "$driver" tui "$name" --label fetch-cancel --size 32 140 "wait:loaded." 
 [ "$(git -C "$DORT_REPO" rev-parse HEAD)" = "$head" ]
 [ "$(git -C "$DORT_REPO" show-ref)" = "$refs" ]
 shasum -c "$DORT_EVIDENCE/index.sha1"
+record_state after-fetch-cancel
+cmp "$DORT_EVIDENCE/before-fetch.txt" "$DORT_EVIDENCE/after-fetch-cancel.txt"
 printf 'working tree edit\n' > "$DORT_REPO/settings"
 [ "$(cat "$HOME/.live")" = 'working tree edit' ]
 [ "$(cat "$HOME/.pin")" = 'initial settings' ]
+record_state after-checkout-edit
 "$bin" --dry-run --json git activate "$incoming" > "$DORT_EVIDENCE/cli-activate-preview.json"
 python3 "$driver" tui "$name" --label fetch-activate --size 32 140 "wait:loaded." "send:'g'" "wait:Git / Status" "send:'i'" "wait:Review fetch" "send:'\r'" "wait:Source:" "wait:y Check incoming" "send:'y'" "wait:New version available" "send:'\x1b[F'" "wait:y Activate pinned version" "send:'y'" "wait:Pinned version change" "snap:activation-result"
 [ "$(cat "$HOME/.pin")" = 'incoming settings' ]
@@ -74,7 +88,24 @@ third=$(git -C "$upstream" rev-parse HEAD)
 [ "$(cat "$HOME/.live")" = 'working tree edit' ]
 [ "$(git -C "$DORT_REPO" show-ref)" = "$refs" ]
 shasum -c "$DORT_EVIDENCE/index.sha1"
-printf 'CLI activation and link checks passed.\n' > "$DORT_EVIDENCE/cli-outcome.txt"
+record_state after-activation
+check_blocked() {
+  local label=$1 reason=$2 status=0
+  "$bin" --yes git incoming > "$DORT_EVIDENCE/$label.txt" 2>&1 || status=$?
+  printf 'Exit: %s\n' "$status" >> "$DORT_EVIDENCE/$label.txt"
+  [ "$status" = 4 ]
+  grep -q "$reason" "$DORT_EVIDENCE/$label.txt"
+  record_state "after-$label"
+  cmp "$DORT_EVIDENCE/after-activation.txt" "$DORT_EVIDENCE/after-$label.txt"
+}
+rm "$upstream/settings"
+commit "$upstream" 'Remove pinned source'
+check_blocked missing-source 'missing'
+printf 'incoming settings\n' > "$upstream/settings"
+printf 'settings filter=required\n' > "$upstream/.gitattributes"
+commit "$upstream" 'Declare required filter'
+check_blocked content-filter 'external content filter'
+printf 'CLI activation, blocked incoming reviews and link checks passed.\n' > "$DORT_EVIDENCE/cli-outcome.txt"
 trap - EXIT
 python3 "$driver" cleanup "$name"
 python3 "$driver" doctor
