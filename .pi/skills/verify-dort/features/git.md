@@ -1,6 +1,6 @@
 # Git
 
-Read-only view of the repository's Git state. Fixed arguments, no network, no hooks, no writes.
+Inspect changes in the checkout, or check incoming commits for pinned files. Status and diff are read-only. Fetch uses a private inbox.
 
 ## Sub-features
 
@@ -49,6 +49,22 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label git-patch --size 30
   "wait:loaded." "send:'g'" "wait:+new A" "snap:first" \
   "send:'\x1b[B'" "wait:+new B" "snap:second"
 ```
+
+### Prove pin and sync
+
+```sh
+python3 .pi/skills/verify-dort/drive.py build
+bash .pi/skills/verify-dort/probe-sync.sh sync-proof
+cargo test -p dort-core --test sync --locked
+```
+
+The script uses a real local Git remote and a disposable HOME with two links to one source. It drives these TUI keys:
+
+- `f`, Down, `p`. Cancel one pin preview with `Esc`. Repeat and press `y` after the footer offers **Pin version**.
+- `g`, `i`, Enter. Inspect the configured fetch source and press `y` after the footer offers **Check incoming**.
+- Wait for **New version available**. Use `Esc` to leave the pin in place. Repeat the fetch, read the review with `End`, and press `y` after **Activate pinned version** appears.
+
+The script also previews and approves a later exact commit with the CLI. It compares both links and their bytes, the checkout's index and refs, the retained prior version, and operation history. It keeps the screen and CLI evidence under `temp/verify-dort/runs/sync-proof/evidence/`. The core tests exercise stale approvals, refused inputs, and recovery after interrupted exchanges.
 
 ## Observable end state
 

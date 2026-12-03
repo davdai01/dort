@@ -14,11 +14,11 @@ Working today:
 - Discover, adopt, link, keep and remove regular files with history and recovery.
 - Generate files from Jinja templates with manifest inputs, private machine-local values and six host values. Preview, deploy, update, replace and convert, with drift detection.
 - [Age-encrypted secrets](docs/user/secrets.md) with reviewed editing, deployment and encrypted backups.
-- Read-only Git status and diff, with patch previews in the terminal app.
+- Git status and diff, plus [reviewed updates to pinned files](docs/user/sync.md).
 - Homebrew and npm tool checks, missing-tool installs and declaration editing.
 - CLI and TUI workflows for the supported tasks.
 
-Not implemented: Git sync, staging/commit/push, and general package upgrades.
+Not implemented: Git staging, commits, pushes, or general package upgrades.
 
 ## Install
 

@@ -19,7 +19,7 @@ A service change usually reaches the CLI and TUI. State which surface you proved
 | [Secrets](secrets.md) | Files → Secrets | `dort secrets ...` |
 | [Tools: declared, installed, history](tools.md) | `t` Tools | `dort tools ...` |
 | [Checks: manifest and diagnostics](checks.md) | `c` Checks | `dort manifest check`, `dort doctor` |
-| [Git: read-only status and diff](git.md) | `g` Git | `dort git status`, `dort git diff` |
+| [Git: status, diff and pinned sync](git.md) | `g` Git | `dort git status`, `dort git incoming` |
 | [Recovery and history](recovery.md) | `r` Recovery | `dort history`, `dort recovery list` |
 
 ## Common setup
@@ -34,4 +34,4 @@ eval "$(python3 /abs/path/to/repo/.pi/skills/verify-dort/drive.py env <name>)"
 
 ## Not covered here
 
-Git sync, staging/commit/push and general package upgrades are not implemented. A journey that needs them fails at the declaration, not at a bug — record the block in that feature's Gotchas instead of weakening the journey.
+Git staging/commit/push and general package upgrades are not implemented. A journey that needs them fails at the declaration, not at a bug — record the block in that feature's Gotchas instead of weakening the journey.

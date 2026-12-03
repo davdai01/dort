@@ -24,6 +24,7 @@ Upgrading? See [Upgrade from v0.1.0](manifest.md#upgrade-from-v010).
 | Deploy a new generated file | **Files**, **Generated** (`4`), then **Review deployment** (`R` from preview). CLI: `files deploy-generated`. |
 | Create or attach a local repository | `init PATH`, Create/attach |
 | Inspect Git status and diff | Git page shows patch previews; CLI uses `git status` and `git diff --patch` |
+| [Update pinned files from Git](sync.md) | Files → Pin version, then Git → Check incoming |
 | Check installed tools | Tools **Check installed** (`C`), `tools check` |
 | Install missing Homebrew or npm tools | Tools **Install missing** (`i`), `tools install-missing` |
 | Browse installed packages | Tools **Installed** (`2`), `tools inspect` |
@@ -31,6 +32,6 @@ Upgrading? See [Upgrade from v0.1.0](manifest.md#upgrade-from-v010).
 | Add, edit or remove declarations | Tools `a` / `e` / `d`, `tools declare` / `edit` / `remove` |
 | Inspect or recover interrupted writes | `history`, `recovery list`, Recovery |
 
-Not implemented: Git sync, staging/commit/push, and general package upgrades.
+Not implemented: Git staging, commits, pushes, or general package upgrades.
 
 Every write needs a preview and confirmation. `--dry-run` previews without writing. Run `dort --help` for command syntax.

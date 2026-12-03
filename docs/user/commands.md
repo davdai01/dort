@@ -400,7 +400,17 @@ dort --repo PATH git diff --staged
 dort --repo PATH git diff --patch
 ```
 
-Status and paths by default. `--patch` prints escaped content and may expose secrets. Review privately. No network, hooks or writes.
+Status and diff list paths by default. `--patch` prints escaped content and may expose secrets. Review privately. These commands use no network, hooks or writes.
+
+```sh
+dort files pin ID
+dort files pins
+dort files repair-pin ID
+dort git incoming --remote REMOTE --branch BRANCH
+dort git activate FULL_COMMIT_ID
+```
+
+[Review updates to pinned files](sync.md). Fetch and activation require separate approvals.
 
 ## History and recovery
 
@@ -419,7 +429,7 @@ dort recovery resume REPOSITORY_ID OPERATION_ID --dry-run
 dort recovery abandon REPOSITORY_ID OPERATION_ID --dry-run
 ```
 
-- `rollback`: reverse an unchanged file or declaration operation.
+- `rollback`: reverse an unchanged file or declaration operation, or restore an interrupted pin change.
 - `resume`: continue an intact repository setup.
 - `abandon`: mark an incomplete setup abandoned. It keeps any published repository and registration.
 
