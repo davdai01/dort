@@ -167,6 +167,7 @@ impl Activity {
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Read Git",
             Task::Versions(_) => "Read pinned versions",
+            Task::ReviewCleanup(_) => "Review old versions to remove",
             Task::ReviewRestoreVersion(..) => "Review pinned version restore",
             Task::ReviewIncoming { .. } => "Review incoming fetch",
             Task::ReviewPin { action, .. } => match action {
@@ -301,7 +302,9 @@ impl Activity {
                 ));
                 scope.push(("Comparison", app.git_view.comparison.label().into()));
             }
-            Task::Versions(root) | Task::ReviewRestoreVersion(root, _) => {
+            Task::Versions(root)
+            | Task::ReviewRestoreVersion(root, _)
+            | Task::ReviewCleanup(root) => {
                 scope.push(("Git root", root.display().to_string()));
             }
             Task::History | Task::Diagnostics => {

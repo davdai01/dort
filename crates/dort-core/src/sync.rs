@@ -21,6 +21,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cleanup;
+pub use cleanup::{
+    CleanupApproval, CleanupFailure, CleanupOutcome, CleanupPreview, CleanupReview, CleanupStore,
+    CleanupTarget,
+};
+
 struct Scope {
     id: String,
     config: Entry,
@@ -844,35 +850,51 @@ pub fn versions(host: &HostContext, repository: &Path) -> Result<Versions> {
     let scope = scope(host, repository)?;
     let (current, _) = pins::active(host, &scope.id)?;
     let history = pin_journal::completed_history(host, &scope.id, repository)?;
-    let problem = if let Some(current) = &current {
-        (|| {
-            Inventory::load(host)?.verify_manifest(
-                host,
-                repository,
-                Some(&scope.id),
-                &scope.manifest,
-            )?;
-            let local = LocalConfig::load(host)?;
-            let protected = ProtectedPaths::load(host, Some(repository))?;
-            for (id, pin) in &current.pins {
-                pins::guard_target_scope(&pin.target, &local, &protected)?;
-                check_pin(host, &scope.id, current, id, pin)?;
-            }
-            Ok::<_, Error>(())
-        })()
-        .err()
-        .map(|error| error.to_string())
-    } else {
-        Some("No pinned files to restore.".into())
-    };
+    let problem = current.as_ref().map_or_else(
+        || Some("No pinned files to restore.".into()),
+        |current| {
+            validate_current(host, repository, &scope, current)
+                .err()
+                .map(|error| error.to_string())
+        },
+    );
+    Ok(version_rows(
+        host,
+        &scope.id,
+        current.as_ref(),
+        &history,
+        problem,
+    ))
+}
+
+fn validate_current(
+    host: &HostContext,
+    repository: &Path,
+    scope: &Scope,
+    current: &PinGroup,
+) -> Result<()> {
+    Inventory::load(host)?.verify_manifest(host, repository, Some(&scope.id), &scope.manifest)?;
+    let local = LocalConfig::load(host)?;
+    let protected = ProtectedPaths::load(host, Some(repository))?;
+    for (id, pin) in &current.pins {
+        pins::guard_target_scope(&pin.target, &local, &protected)?;
+        check_pin(host, &scope.id, current, id, pin)?;
+    }
+    Ok(())
+}
+
+fn version_rows(
+    host: &HostContext,
+    repository_id: &str,
+    current: Option<&PinGroup>,
+    history: &[pin_journal::CompletedPins],
+    problem: Option<String>,
+) -> Versions {
     let mut indexed = BTreeMap::new();
     let mut order = Vec::new();
-    for record in &history {
+    for record in history {
         let commit = &record.group.active;
-        if current
-            .as_ref()
-            .is_some_and(|group| &group.active == commit)
-        {
+        if current.is_some_and(|group| &group.active == commit) {
             continue;
         }
         let records: &mut Vec<_> = indexed.entry(commit.as_str()).or_insert_with(|| {
@@ -886,17 +908,23 @@ pub fn versions(host: &HostContext, repository: &Path) -> Result<Versions> {
         .map(|commit| PreviousVersion {
             commit: commit.clone(),
             problem: problem.clone().or_else(|| {
-                let current = current.as_ref().expect("no problem requires current pins");
-                restore_group(host, &scope.id, current, commit, &indexed[commit.as_str()])
-                    .err()
-                    .map(|error| error.to_string())
+                let current = current.expect("no problem requires current pins");
+                restore_group(
+                    host,
+                    repository_id,
+                    current,
+                    commit,
+                    &indexed[commit.as_str()],
+                )
+                .err()
+                .map(|error| error.to_string())
             }),
         })
         .collect();
-    Ok(Versions {
-        active: current.map(|group| group.active),
+    Versions {
+        active: current.map(|group| group.active.clone()),
         previous,
-    })
+    }
 }
 
 fn target_entry(path: &Path) -> Result<Entry> {

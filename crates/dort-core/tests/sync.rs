@@ -148,6 +148,15 @@ mode = "link"
     fn restore(&self, commit: &CommitOid) -> dort_core::Result<Preview> {
         Preview::restore_version(&self.home.host, &self.repo, commit.clone())
     }
+    fn cleanup(&self) -> dort_core::Result<sync::CleanupPreview> {
+        sync::CleanupPreview::prepare(&self.home.host, &self.repo)
+    }
+    fn retained(&self, commit: &CommitOid) -> PathBuf {
+        self.state().join("pins/versions").join(commit.as_str())
+    }
+    fn inbox(&self, commit: &CommitOid) -> PathBuf {
+        self.state().join("inbox").join(commit.as_str())
+    }
     fn versions(&self) -> sync::Versions {
         sync::versions(&self.home.host, &self.repo).unwrap()
     }
@@ -279,6 +288,167 @@ fn restores_a_completed_version_offline_without_changing_membership_or_checkout(
     assert_eq!(f.head(&f.repo), head);
     assert_eq!(f.run(&f.repo, &["show-ref"]), refs);
     assert_eq!(fs::read(f.repo.join(".git/index")).unwrap(), index);
+}
+
+#[test]
+fn cleanup_keeps_active_and_latest_usable_prior_and_removes_only_reviewed_copies() {
+    let Some(f) = Fixture::new() else { return };
+    f.pin().approve().execute().unwrap();
+    let oldest = f.activate("second\n");
+    let prior = f.activate("third\n");
+    let active = f.activate("fourth\n");
+    f.change("fetch only\n");
+    let Incoming::Available { review } = f.fetch().approve().execute().unwrap() else {
+        panic!()
+    };
+    let unused = &review.review().candidate;
+    let pin = fs::read_link(f.target("pin")).unwrap();
+    let record = fs::read(f.pin_record()).unwrap();
+    let manifest = fs::read(f.repo.join("dort.toml")).unwrap();
+    let index = fs::read(f.repo.join(".git/index")).unwrap();
+    let refs = f.run(&f.repo, &["show-ref"]);
+    let history = journal::diagnose(&f.home.host).unwrap().len();
+    let staged = f.state().join("inbox/.fetch-test01");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("keep"), "staged").unwrap();
+    let preview = f.cleanup().unwrap();
+    assert_eq!(
+        preview.review().protected,
+        [active.clone(), prior.clone()].into()
+    );
+    let kept = |path| {
+        preview
+            .review()
+            .keep
+            .iter()
+            .any(|target| target.path == path)
+    };
+    for commit in [&active, &prior] {
+        assert!(kept(f.retained(commit)));
+        assert!(kept(f.inbox(commit)));
+    }
+    assert!(
+        preview
+            .review()
+            .remove
+            .iter()
+            .any(|target| target.path == f.inbox(unused))
+    );
+    drop(preview);
+    assert!(f.retained(&oldest).exists());
+    assert!(f.inbox(&oldest).exists());
+    assert!(f.inbox(unused).exists());
+    let preview = f.cleanup().unwrap();
+    let targets = preview.review().remove.clone();
+    let result = preview.approve().unwrap().execute().unwrap();
+    assert_eq!(result.removed, targets);
+    assert!(result.failure.is_none());
+    assert!(targets.iter().all(|target| !target.path.exists()));
+    assert_eq!(fs::read(staged.join("keep")).unwrap(), b"staged");
+    assert!(f.cleanup().unwrap().approve().is_none());
+    assert_eq!(fs::read(f.pin_record()).unwrap(), record);
+    assert_eq!(fs::read(f.repo.join("dort.toml")).unwrap(), manifest);
+    assert_eq!(fs::read(f.repo.join(".git/index")).unwrap(), index);
+    assert_eq!(f.run(&f.repo, &["show-ref"]), refs);
+    assert_eq!(journal::diagnose(&f.home.host).unwrap().len(), history);
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), pin);
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"fourth\n");
+    assert_eq!(fs::read(f.target("live")).unwrap(), b"first\n");
+    assert!(f.restore(&oldest).is_err());
+    assert_eq!(f.versions().most_recent_usable().unwrap().commit, prior);
+    f.restore(&prior).unwrap().approve().execute().unwrap();
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"third\n");
+    assert!(matches!(
+        f.fetch().approve().execute().unwrap(),
+        Incoming::Available { .. }
+    ));
+    assert!(f.inbox(unused).exists());
+}
+
+#[test]
+fn cleanup_refuses_redirected_swapped_or_stale_targets_and_recovery() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    let second = f.activate("second\n");
+    let third = f.activate("third\n");
+    let oldest = f.retained(&first);
+    let prior = f.retained(&second);
+    let active = f.retained(&third);
+    let away = f.state().join("retained-away");
+    let approval = f.cleanup().unwrap().approve().unwrap();
+    fs::rename(&oldest, &away).unwrap();
+    std::os::unix::fs::symlink(&active, &oldest).unwrap();
+    assert!(f.cleanup().is_err());
+    assert!(approval.execute().is_err());
+    assert!(active.exists());
+    fs::remove_file(&oldest).unwrap();
+    fs::rename(&prior, &oldest).unwrap();
+    fs::rename(&away, &prior).unwrap();
+    assert!(f.cleanup().is_err());
+    fs::rename(&prior, &away).unwrap();
+    fs::rename(&oldest, &prior).unwrap();
+    fs::rename(&away, &oldest).unwrap();
+
+    f.change("fetch only\n");
+    let approval = f.cleanup().unwrap().approve().unwrap();
+    let Incoming::Available { review } = f.fetch().approve().execute().unwrap() else {
+        panic!()
+    };
+    assert!(approval.execute().is_err());
+    let unused = f.inbox(&review.review().candidate);
+    let wrong = unused.with_file_name("a".repeat(40));
+    fs::rename(&unused, &wrong).unwrap();
+    assert!(f.cleanup().is_err());
+    fs::rename(&wrong, &unused).unwrap();
+    let approval = f.cleanup().unwrap().approve().unwrap();
+    assert!(
+        review
+            .approve()
+            .execute_with_observer(|_| Err(Error::Invalid("interrupted".into())))
+            .is_err()
+    );
+    assert!(matches!(f.cleanup(), Err(Error::RecoveryRequired(_))));
+    assert!(matches!(
+        approval.execute(),
+        Err(Error::RecoveryRequired(_))
+    ));
+    for path in [oldest, prior, active, unused] {
+        assert!(path.exists());
+    }
+}
+
+#[test]
+fn last_unpin_makes_old_versions_eligible_but_missing_pin_record_blocks_cleanup() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    let second = f.activate("second\n");
+    f.unpin().unwrap().approve().execute().unwrap();
+    assert_eq!(
+        fs::read_link(f.target("pin")).unwrap(),
+        f.repo.join("settings")
+    );
+    let approval = f.cleanup().unwrap().approve().unwrap();
+    let record = f.pin_record();
+    let away = record.with_extension("away");
+    fs::rename(&record, &away).unwrap();
+    assert!(f.cleanup().is_err());
+    assert!(approval.execute().is_err());
+    assert!(f.retained(&first).exists() && f.retained(&second).exists());
+    fs::rename(&away, &record).unwrap();
+    let preview = f.cleanup().unwrap();
+    assert!(preview.review().protected.is_empty());
+    assert!(
+        preview
+            .approve()
+            .unwrap()
+            .execute()
+            .unwrap()
+            .failure
+            .is_none()
+    );
+    assert!(!f.retained(&first).exists() && !f.retained(&second).exists());
+    assert!(!f.inbox(&second).exists());
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"first\n");
 }
 
 #[test]

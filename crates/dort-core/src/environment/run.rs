@@ -55,6 +55,10 @@ impl Run {
             .find(|(_, record)| record.root == root)
             .map(|(id, _)| id)
             .ok_or_else(|| invalid("Choose a registered repository."))?;
+        Self::for_repository(host, id)
+    }
+
+    pub(crate) fn for_repository(host: &HostContext, id: &str) -> Result<Option<Self>> {
         directory(host, id, false)?
             .map(|dir| read(&dir, "run.json"))
             .transpose()

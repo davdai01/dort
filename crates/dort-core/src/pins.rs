@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct CommitOid(String);
 
@@ -166,16 +166,16 @@ impl PinGroup {
         Ok(root(host, id)?
             .join("versions")
             .join(self.active.as_str())
-            .join(format!(
-                "{}-{}",
-                pin.blob.oid,
-                if pin.blob.executable {
-                    "exec"
-                } else {
-                    "regular"
-                },
-            )))
+            .join(retained_name(&pin.blob)))
     }
+}
+
+pub(crate) fn retained_name(blob: &Blob) -> String {
+    format!(
+        "{}-{}",
+        blob.oid,
+        if blob.executable { "exec" } else { "regular" }
+    )
 }
 
 impl Pin {

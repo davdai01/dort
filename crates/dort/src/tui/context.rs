@@ -83,7 +83,7 @@ pub fn entries(app: &App) -> Vec<Entry> {
             ],
             vec![StandaloneProfiles, Refresh],
         ),
-        Tab::Git => (vec![GitRefresh], vec![GitVersions, ClearFilter]),
+        Tab::Git => (vec![GitRefresh], vec![GitVersions, GitCleanup, ClearFilter]),
         Tab::Tools => (
             vec![ToolsCheck, ToolsInstallMissing],
             vec![

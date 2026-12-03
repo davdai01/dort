@@ -509,6 +509,20 @@ impl App {
                 });
                 None
             }
+            Ok(Output::Cleanup(outcome)) => {
+                self.shell.back();
+                self.receipt = None;
+                self.result = Some(outcome.human());
+                self.show_result = true;
+                self.details_scroll = 0;
+                self.status = if outcome.failure.is_some() {
+                    "Cleanup stopped"
+                } else {
+                    "Cleanup complete"
+                }
+                .into();
+                None
+            }
             Ok(Output::Incoming(incoming)) => {
                 self.shell.back();
                 match incoming {
@@ -2175,6 +2189,7 @@ impl App {
                 KeyCode::Char('z') => Some(Action::GitStatus),
                 KeyCode::Char('i') => Some(Action::GitIncoming),
                 KeyCode::Char('v') => Some(Action::GitVersions),
+                KeyCode::Char('x') => Some(Action::GitCleanup),
                 KeyCode::Char('u') => Some(Action::GitUnstaged),
                 KeyCode::Char('s') => Some(Action::GitStaged),
                 KeyCode::Char('r') => Some(Action::GitRefresh),
@@ -2891,6 +2906,7 @@ impl App {
             }
             Action::GitRefresh => return self.git_task(),
             Action::GitVersions => return self.git_view.root.clone().map(Task::Versions),
+            Action::GitCleanup => return self.git_view.root.clone().map(Task::ReviewCleanup),
             Action::GitIncoming => {
                 self.shell.path_focused = 0;
                 self.shell.overlay = Some(Overlay::Form(Form::Incoming));
@@ -3648,7 +3664,7 @@ impl App {
     }
     pub fn action_reason(&self, action: Action) -> Option<&'static str> {
         match action {
-            Action::GitIncoming | Action::GitVersions
+            Action::GitIncoming | Action::GitVersions | Action::GitCleanup
                 if self.git_view.root.as_ref().is_none_or(|root| {
                     self.data
                         .as_ref()

@@ -195,6 +195,8 @@ enum GitCommand {
     Versions,
     /// Review and restore a previously used pinned commit.
     RestoreVersion { full_commit_id: String },
+    /// Review and permanently remove unused retained versions and fetched copies.
+    CleanupVersions,
     /// Working-tree and index status, including untracked names.
     Status,
     /// Tracked diff. Untracked files are excluded.
@@ -1395,6 +1397,31 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                     let commit = dort_core::pins::CommitOid::parse(full_commit_id)?;
                     let preview = dort_core::sync::Preview::restore_version(&host, &root, commit)?;
                     return sync_change(cli, preview);
+                }
+                GitCommand::CleanupVersions => {
+                    let preview = dort_core::sync::CleanupPreview::prepare(&host, &root)?;
+                    if !cli.json {
+                        println!("{}", preview.review().human());
+                    }
+                    if cli.dry_run || preview.review().remove.is_empty() {
+                        if cli.json {
+                            print_git_json(preview.review())?;
+                        }
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    approve(cli)?;
+                    let outcome = preview
+                        .approve()
+                        .expect("review has copies to remove")
+                        .execute()?;
+                    if cli.json {
+                        print_git_json(&outcome)?;
+                    } else {
+                        println!("{}", outcome.human());
+                    }
+                    if outcome.failure.is_some() {
+                        return Ok(ExitCode::from(1));
+                    }
                 }
                 GitCommand::Status => {
                     let report =

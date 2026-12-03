@@ -2,15 +2,18 @@ use dort_core::{Result, context::HostContext, sync};
 use std::path::Path;
 
 pub const RESTORE_LABEL: &str = "Restore pinned version";
+pub const CLEANUP_LABEL: &str = "Clean up old versions";
 
 pub enum Preview {
     Fetch(Box<sync::FetchPreview>),
     Change(Box<sync::Preview>),
+    Cleanup(Box<sync::CleanupPreview>),
 }
 
 pub enum Approval {
     Fetch(Box<sync::FetchApproval>),
     Change(Box<sync::Approval>),
+    Cleanup(Box<sync::CleanupApproval>),
 }
 
 pub fn fetch(
@@ -49,6 +52,7 @@ impl Preview {
     pub fn human(&self) -> String {
         match self {
             Self::Fetch(preview) => preview.review().human(),
+            Self::Cleanup(preview) => preview.review().human(),
             Self::Change(preview) if preview.review().action == sync::Action::Activate => {
                 format!("New version available\n{}", preview.review().human())
             }
@@ -59,6 +63,7 @@ impl Preview {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Fetch(_) => "Check incoming",
+            Self::Cleanup(_) => CLEANUP_LABEL,
             Self::Change(preview) => match preview.review().action {
                 sync::Action::Pin => "Pin version",
                 sync::Action::Repair => "Repair pin",
@@ -69,10 +74,18 @@ impl Preview {
         }
     }
 
-    pub fn approve(self) -> Approval {
+    pub fn blocked(&self) -> bool {
+        matches!(self, Self::Cleanup(preview) if preview.review().remove.is_empty())
+    }
+
+    pub fn approve(self) -> Result<Approval> {
         match self {
-            Self::Fetch(preview) => Approval::Fetch(Box::new(preview.approve())),
-            Self::Change(preview) => Approval::Change(Box::new(preview.approve())),
+            Self::Fetch(preview) => Ok(Approval::Fetch(Box::new(preview.approve()))),
+            Self::Change(preview) => Ok(Approval::Change(Box::new(preview.approve()))),
+            Self::Cleanup(preview) => preview
+                .approve()
+                .map(|approval| Approval::Cleanup(Box::new(approval)))
+                .ok_or_else(|| dort_core::Error::Invalid("No unused copies to remove.".into())),
         }
     }
 }

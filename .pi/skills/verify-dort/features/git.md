@@ -72,6 +72,17 @@ The same script activates two updates, then runs `dort git versions` and `dort -
 
 In the TUI, press `g`, `v`, Down, then Enter to review the original commit. Press Esc to cancel. Repeat, press End to read the last effect, then press `y` when **Restore pinned version** appears. The script checks the exact link and its bytes, then runs `dort --yes --json git restore-version FULL_COMMIT_ID` with Git off `PATH`. The live link, checkout edit, refs, and index stay unchanged.
 
+### Prove cleanup
+
+```sh
+python3 .pi/skills/verify-dort/drive.py build
+bash .pi/skills/verify-dort/probe-cleanup.sh cleanup-proof
+```
+
+The script pins three commits in a disposable HOME and fetches one more without activating it. The CLI uses `dort --dry-run --json git cleanup-versions` to show which copies stay and which go. It refuses a write in JSON mode without `--yes`.
+
+In the TUI, press `g`, then `x` for **Clean up old versions**. Press Esc to cancel, or press End to read the last effect and `y` when the footer offers approval. Check `temp/verify-dort/runs/cleanup-proof/evidence/` for the terminal captures, both stores before and after approval, and the successful restore of the kept prior version.
+
 ## Observable end state
 
 - Status lists each changed path with a kind (`untracked`, `modified`, `added`, …).

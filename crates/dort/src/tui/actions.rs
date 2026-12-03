@@ -555,6 +555,7 @@ impl Pending {
     }
     pub fn blocked(&self) -> bool {
         match self {
+            Self::Sync(preview) => preview.blocked(),
             Self::Files(plan) => plan.has_blockers(),
             Self::Batch(plan) => plan.has_blockers(),
             Self::Environment(p) => p.blocked(),
@@ -566,7 +567,7 @@ impl Pending {
     }
     pub fn approve(self, removal: Option<&str>) -> Result<Approved> {
         match self {
-            Self::Sync(preview) => Ok(Approved::Sync(preview.approve())),
+            Self::Sync(preview) => preview.approve().map(Approved::Sync),
             Self::Secret(prepared) => Ok(Approved::Secret(prepared.approve())),
             Self::AddSecret(root, preview) => {
                 let id = preview
@@ -671,6 +672,9 @@ impl Approved {
         let (operation, transaction_id, repository) = match self {
             Self::Sync(approval) => match approval {
                 sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
+                sync::Approval::Cleanup(approval) => {
+                    return approval.execute().map(Output::Cleanup);
+                }
                 sync::Approval::Change(approval) => {
                     let result = approval.execute_with_observer(observer)?;
                     let operation = match result.review.action {
@@ -943,6 +947,7 @@ pub enum Task {
     HostValues,
     Git(super::git::Read),
     Versions(PathBuf),
+    ReviewCleanup(PathBuf),
     ReviewRestoreVersion(PathBuf, dort_core::pins::CommitOid),
     ReviewIncoming {
         root: PathBuf,
@@ -1046,6 +1051,7 @@ pub enum Output {
     HostValues(Vec<dort_core::generated::HostValue>),
     Git(super::git::Metadata),
     Versions(dort_core::sync::Versions),
+    Cleanup(dort_core::sync::CleanupOutcome),
     Incoming(dort_core::sync::Incoming),
     GitPreview(super::git::PreviewReport),
     ToolsSettingsDetected(crate::services::inspection_defaults::SettingsEditor),
@@ -1378,6 +1384,12 @@ pub fn perform_scoped_with_install_progress(
         Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
         Task::Git(read) => read.perform().map(Output::Git),
         Task::Versions(root) => dort_core::sync::versions(host, &root).map(Output::Versions),
+        Task::ReviewCleanup(root) => {
+            let preview = dort_core::sync::CleanupPreview::prepare(host, &root)?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Cleanup(
+                Box::new(preview),
+            ))))
+        }
         Task::ReviewRestoreVersion(root, commit) => {
             let preview = dort_core::sync::Preview::restore_version(host, &root, commit)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Change(

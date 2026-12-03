@@ -43,6 +43,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::GitStatus => "z",
         Action::GitIncoming => "i",
         Action::GitVersions => "v",
+        Action::GitCleanup => "x",
         Action::Pin | Action::RepairPin => "p",
         Action::SwitchToLive => "s",
         Action::GitUnstaged => "u",
@@ -874,7 +875,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 Tab::Files => super::files::draw(frame, body, app),
                 Tab::Git => {
                     if !app.git_view.text_entry() {
-                        for action in [Action::GitVersions, Action::GitIncoming] {
+                        for action in [Action::GitVersions, Action::GitIncoming, Action::GitCleanup]
+                        {
                             if app.action_reason(action).is_none() {
                                 app.presented(
                                     action.label(),
