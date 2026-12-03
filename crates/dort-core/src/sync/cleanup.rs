@@ -5,7 +5,6 @@ use crate::{
     error::io_error,
     journal,
     local::LocalConfig,
-    observation,
     observation::{Entry, Fingerprint},
     pin_journal,
     pins::{self, Blob, CommitOid, invalid},
@@ -361,7 +360,7 @@ fn stores(host: &HostContext, id: &str) -> Result<(Stores, Roots)> {
         return Ok((stores, roots));
     };
     #[cfg(target_os = "macos")]
-    observation::acl::require_private_stage(&state.file, &state.path)?;
+    crate::observation::acl::require_private_stage(&state.file, &state.path)?;
     let state_fp = fingerprint(&state.file, &state.path)?;
     roots.insert(state.path.clone(), identity(&state_fp));
     let repo_path = state.path.join("repositories");
@@ -460,7 +459,7 @@ fn open(parent: &File, path: &Path, directory: bool, private: bool) -> Result<(F
         return Err(unexpected(path));
     }
     #[cfg(target_os = "macos")]
-    observation::acl::require_private_stage(&file, path)?;
+    crate::observation::acl::require_private_stage(&file, path)?;
     Ok((file, fp))
 }
 
