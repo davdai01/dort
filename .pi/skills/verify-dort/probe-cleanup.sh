@@ -80,6 +80,15 @@ record_state cleaned
 record_stores copies-cleaned
 cmp "$DORT_EVIDENCE/before.txt" "$DORT_EVIDENCE/cleaned.txt"
 python3 "$driver" cli "$name" --label cleanup-no-op -- --json git cleanup-versions
+python3 "$driver" tui "$name" --label cleanup-no-op --size 25 100 \
+  "wait:loaded." "send:'g'" "wait:x Clean up old versions" "send:'x'" \
+  "send:'\x1b[F'" "wait:No unused copies to remove." "send:'y'" "snap:unchanged" "send:'\x1b'"
+"$bin" --yes --json git incoming > "$DORT_EVIDENCE/refetch-unused.json"
+[ -d "$state_repo/inbox/$unused" ]
+python3 "$driver" cli "$name" --label cleanup-approve -- --yes --json git cleanup-versions
+[ ! -e "$state_repo/inbox/$unused" ]
+record_state cleaned-cli
+cmp "$DORT_EVIDENCE/before.txt" "$DORT_EVIDENCE/cleaned-cli.txt"
 if "$bin" --dry-run git restore-version "$first" > "$DORT_EVIDENCE/restore-old.txt" 2>&1; then
   echo 'Cleaned version was still restorable.' >&2
   exit 1

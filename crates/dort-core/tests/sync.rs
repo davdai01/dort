@@ -418,6 +418,144 @@ fn cleanup_refuses_redirected_swapped_or_stale_targets_and_recovery() {
 }
 
 #[test]
+fn cleanup_skips_a_newer_incompatible_version_when_choosing_what_to_keep() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    let pin_live = || {
+        Preview::pin(host, &f.repo, &f.git, "live")
+            .unwrap()
+            .approve()
+            .execute()
+            .unwrap()
+    };
+    pin_live();
+    Preview::switch_to_live(host, &f.repo, "live")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    let second = f.activate("second\n");
+    let third = f.activate("third\n");
+    fs::write(f.repo.join("settings"), "third\n").unwrap();
+    pin_live();
+    let versions = f.versions();
+    assert_eq!(versions.previous[0].commit, second);
+    assert!(versions.previous[0].problem.is_some());
+    assert_eq!(versions.most_recent_usable().unwrap().commit, first);
+    let preview = f.cleanup().unwrap();
+    assert_eq!(preview.review().protected, [first.clone(), third].into());
+    assert_eq!(
+        preview
+            .review()
+            .remove
+            .iter()
+            .map(|row| row.path.clone())
+            .collect::<Vec<_>>(),
+        [f.retained(&second), f.inbox(&second)]
+    );
+    assert!(
+        preview
+            .approve()
+            .unwrap()
+            .execute()
+            .unwrap()
+            .failure
+            .is_none()
+    );
+    f.restore(&first).unwrap().approve().execute().unwrap();
+    assert_eq!(fs::read(f.target("live")).unwrap(), b"first\n");
+}
+
+#[test]
+fn cleanup_reports_partial_removal_and_a_fresh_review_can_retry() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let Some(f) = Fixture::new() else { return };
+    let first = f.pin().approve().execute().unwrap().review.candidate;
+    let prior = f.activate("second\n");
+    f.activate("third\n");
+    f.change("fetch only\n");
+    let Incoming::Available { review } = f.fetch().approve().execute().unwrap() else {
+        panic!()
+    };
+    let unused = f.inbox(&review.review().candidate);
+    let objects = unused.join("objects");
+    fs::set_permissions(&objects, fs::Permissions::from_mode(0o500)).unwrap();
+    let outcome = f.cleanup().unwrap().approve().unwrap().execute().unwrap();
+    let failure = outcome.failure.unwrap();
+    assert_eq!(failure.target.path, unused);
+    assert!(failure.removed_entries.contains(&unused.join("HEAD")));
+    assert!(failure.removed_entries.iter().all(|path| !path.exists()));
+    assert_eq!(outcome.removed[0].path, f.retained(&first));
+    assert!(!f.retained(&first).exists());
+    assert!(unused.join("refs/dort/incoming").exists());
+    assert!(f.inbox(&prior).exists());
+    fs::set_permissions(&objects, fs::Permissions::from_mode(0o755)).unwrap();
+    let retry = f.cleanup().unwrap().approve().unwrap().execute().unwrap();
+    assert!(retry.failure.is_none());
+    assert_eq!(retry.removed[0].path, unused);
+    assert!(f.cleanup().unwrap().approve().is_none());
+}
+
+#[test]
+fn cleanup_can_remove_a_stored_copy_after_recovery_rolls_back_activation() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let active = f.pin().approve().execute().unwrap().review.candidate;
+    f.change("reverted\n");
+    let Incoming::Available { review } = f.fetch().approve().execute().unwrap() else {
+        panic!()
+    };
+    let rolled_back = review.review().candidate.clone();
+    assert!(
+        review
+            .approve()
+            .execute_with_observer(|event| {
+                if event.sequence == 1 {
+                    return Err(Error::Invalid("interrupted".into()));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(f.retained(&rolled_back).exists());
+    assert!(matches!(f.cleanup(), Err(Error::RecoveryRequired(_))));
+    let operation = journal::diagnose(host)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.blocks_writes())
+        .unwrap();
+    let rollback = recovery::preview(host, &f.repo_id, &operation.transaction_id).unwrap();
+    {
+        let lock = WriterLock::acquire(host).unwrap();
+        recovery::execute(
+            host,
+            &lock,
+            recovery::Approval::from_preview(rollback).unwrap(),
+        )
+        .unwrap();
+    }
+    assert!(f.versions().previous.is_empty());
+    let preview = f.cleanup().unwrap();
+    assert_eq!(preview.review().protected, [active.clone()].into());
+    assert!(
+        preview
+            .approve()
+            .unwrap()
+            .execute()
+            .unwrap()
+            .failure
+            .is_none()
+    );
+    assert!(!f.retained(&rolled_back).exists());
+    assert!(!f.inbox(&rolled_back).exists());
+    assert!(f.retained(&active).exists());
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"first\n");
+}
+
+#[test]
 fn last_unpin_makes_old_versions_eligible_but_missing_pin_record_blocks_cleanup() {
     let Some(f) = Fixture::new() else { return };
     let first = f.pin().approve().execute().unwrap().review.candidate;

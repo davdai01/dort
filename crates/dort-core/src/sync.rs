@@ -763,7 +763,7 @@ fn restore_group(
     repository_id: &str,
     current: &PinGroup,
     candidate: &CommitOid,
-    records: &[&pin_journal::CompletedPins],
+    records: &[&pin_journal::HistoricalPins],
 ) -> Result<(PinGroup, Vec<Entry>)> {
     if records.is_empty() {
         return Err(invalid("This commit has no completed pin history"));
@@ -887,12 +887,15 @@ fn version_rows(
     host: &HostContext,
     repository_id: &str,
     current: Option<&PinGroup>,
-    history: &[pin_journal::CompletedPins],
+    history: &[pin_journal::HistoricalPins],
     problem: Option<String>,
 ) -> Versions {
     let mut indexed = BTreeMap::new();
     let mut order = Vec::new();
-    for record in history {
+    for record in history
+        .iter()
+        .filter(|record| record.phase == journal::Phase::Completed)
+    {
         let commit = &record.group.active;
         if current.is_some_and(|group| &group.active == commit) {
             continue;

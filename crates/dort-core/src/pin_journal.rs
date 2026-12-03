@@ -374,16 +374,26 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
     Ok(())
 }
 
-pub(crate) struct CompletedPins {
+pub(crate) struct HistoricalPins {
     pub group: PinGroup,
     pub checksum: String,
+    pub phase: Phase,
 }
 
 pub(crate) fn completed_history(
     host: &HostContext,
     id: &str,
     repository: &Path,
-) -> Result<Vec<CompletedPins>> {
+) -> Result<Vec<HistoricalPins>> {
+    history(host, id, repository, false)
+}
+
+pub(crate) fn history(
+    host: &HostContext,
+    id: &str,
+    repository: &Path,
+    include_rolled_back: bool,
+) -> Result<Vec<HistoricalPins>> {
     let path = journal::transactions(host, id)?;
     if PrivateDir::open(&path, false)?.is_none() {
         return Ok(vec![]);
@@ -400,7 +410,7 @@ pub(crate) fn completed_history(
             .filter(|name| journal::valid_id(name))
             .ok_or_else(|| invalid("Invalid pin operation folder. Open Recovery."))?;
         let (record, checksum, phase) = load(&directory, id, txid)?;
-        if phase != Phase::Completed {
+        if !(phase == Phase::Completed || (include_rolled_back && phase == Phase::RolledBack)) {
             continue;
         }
         if record.repository != repository {
@@ -419,9 +429,10 @@ pub(crate) fn completed_history(
             records.push((
                 modified,
                 record.transaction_id,
-                CompletedPins {
+                HistoricalPins {
                     group: record.next,
                     checksum,
+                    phase,
                 },
             ));
         }

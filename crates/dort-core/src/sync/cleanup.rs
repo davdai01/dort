@@ -155,7 +155,7 @@ struct Facts {
     config: Entry,
     declaration: Entry,
     record: Entry,
-    history: Vec<String>,
+    history: Vec<(journal::Phase, String)>,
     roots: Roots,
     copies: BTreeMap<(CleanupStore, CommitOid), Tree>,
 }
@@ -178,7 +178,7 @@ impl CleanupPreview {
         ensure_writable(host)?;
         let scope = scope(host, repository)?;
         let (group, record) = pins::pin_record(host, &scope.id)?;
-        let history = pin_journal::completed_history(host, &scope.id, repository)?;
+        let history = pin_journal::history(host, &scope.id, repository, true)?;
         let current = group.as_ref().filter(|group| !group.pins.is_empty());
         let versions = if let Some(current) = current {
             validate_current(host, repository, &scope, current)?;
@@ -258,7 +258,10 @@ impl CleanupPreview {
             config: scope.config,
             declaration: scope.declaration,
             record,
-            history: history.into_iter().map(|record| record.checksum).collect(),
+            history: history
+                .into_iter()
+                .map(|record| (record.phase, record.checksum))
+                .collect(),
             roots,
             copies,
         };

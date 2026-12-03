@@ -403,17 +403,19 @@ impl App {
                 };
                 self.reviewed_activity =
                     Some(crate::tui::task_surfaces::Activity::for_pending(&pending));
+                self.status = match &pending {
+                    Pending::Sync(preview) if preview.blocked() => "No unused copies to remove.",
+                    _ if pending.adoption() => {
+                        "Review all mappings; Adopt all approves this exact set once."
+                    }
+                    _ => "Review effects before confirming this exact change.",
+                }
+                .into();
                 self.preview = Some(Preview {
                     pending,
                     text,
                     reader: ReviewScroll::default(),
                 });
-                self.status = if self.preview.as_ref().is_some_and(|p| p.pending.adoption()) {
-                    "Review all mappings; Adopt all approves this exact set once."
-                } else {
-                    "Review effects before confirming this exact change."
-                }
-                .into();
             }
             Err(error) => {
                 let text = crate::tui::actions::diagnostic(&error);
