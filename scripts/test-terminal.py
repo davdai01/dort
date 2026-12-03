@@ -291,7 +291,6 @@ class Session:
         pages = {
             'Files': {'Managed': b'1', 'Discover': b'2', 'Ignored paths': b'3'},
             'Checks': {'Manifest checks': b'1', 'Diagnostics': b'2'},
-            'Git': {'Status': b'1', 'Unstaged': b'2', 'Staged': b'3'},
             'Tools': {'Declared tools': b'1', 'Installed packages': b'2',
                       'Installation history': b'3'},
         }
@@ -1093,9 +1092,15 @@ def run():
             session.wait(b"Git details")
             session.send(b'\x1b')
             session.wait(b"PATH")
-            session.resize((30, 140))
-            (base / "tracked-view").touch()
-            session.send(b"R")
+            session.send(b"q")
+            session.finish()
+
+        (base / "tracked-view").touch()
+        with Session([binary, "tui"], dict(env, PATH=str(bin_dir)), (30, 140)) as session:
+            session.wait(b"loaded.")
+            session.navigate("Git", "Choose Git scope [g]")
+            session.edit_fields('Exact Git root')
+            session.send(os.fsencode(git_only) + b"\r")
             session.wait(b"PRIVATE-PATCH\\x1b[31m")
             session.resize((14, 48))
             session.wait(b"q?name")
