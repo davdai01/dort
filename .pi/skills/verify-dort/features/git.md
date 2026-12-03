@@ -66,6 +66,31 @@ The script uses a real local Git remote and a disposable HOME with two links to 
 
 The script also previews and approves a later exact commit with the CLI. It compares both links and their bytes, the checkout's index and refs, the retained prior version, and operation history. It keeps the screen and CLI evidence under `temp/verify-dort/runs/sync-proof/evidence/`. The core tests exercise stale approvals, refused inputs, and recovery after interrupted exchanges.
 
+### Prove restore
+
+The same script activates two updates, then runs `dort git versions` and `dort --dry-run --json git restore-version FULL_COMMIT_ID`. It checks that a write without `--yes` is refused in JSON mode.
+
+In the TUI, press `g`, `v`, Down, then Enter to review the original commit. Press Esc to cancel. Repeat, press End to read the last effect, then press `y` when **Restore pinned version** appears. The script checks the exact link and its bytes, then runs `dort --yes --json git restore-version FULL_COMMIT_ID` with Git off `PATH`. The live link, checkout edit, refs, and index stay unchanged.
+
+### Prove switching back to live
+
+The same script uses **Files / Managed**, selects the pin, and presses `s` for **Switch to live**. It cancels once, approves once, then exercises `dort files unpin ID`. It checks the target link and bytes each time. It also runs Git pull outside Dort and proves that only the live link changes until the pulled commit is approved in Dort.
+
+### Prove cleanup
+
+```sh
+python3 .pi/skills/verify-dort/drive.py build
+bash .pi/skills/verify-dort/probe-cleanup.sh cleanup-proof
+```
+
+The script pins three commits in a disposable HOME and fetches one more without activating it. The CLI uses `dort --dry-run --json git cleanup-versions` to show which copies stay and which go. It refuses a write in JSON mode without `--yes`.
+
+In the TUI, press `g`, then `x` for **Clean up old versions**. Press Esc to cancel, or press End to read the last effect and `y` when the footer offers approval. Check `temp/verify-dort/runs/cleanup-proof/evidence/` for the terminal captures, both stores before and after approval, and the successful restore of the kept prior version.
+
+### Check SSH sources
+
+Run `cargo test -p dort-core --lib git::sync::ssh::tests --locked` for supported SSH source formats. For a fetch proof, use a disposable Git server, SSH agent and `known_hosts`. Approve **Check incoming** for the SSH source. Observe the fetched commit and compare checkout refs, index and Home targets before and after. Repeat with an untrusted host key and verify the fetch stops before saving a commit.
+
 ## Observable end state
 
 - Status lists each changed path with a kind (`untracked`, `modified`, `added`, …).

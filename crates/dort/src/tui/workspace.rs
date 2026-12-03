@@ -37,6 +37,7 @@ pub enum Scope {
     Ignored,
     Repositories,
     Profiles,
+    Versions,
 }
 
 #[derive(Clone, Copy)]

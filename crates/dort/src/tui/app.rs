@@ -502,6 +502,27 @@ impl App {
                 None
             }
             Ok(Output::Git(report)) => self.accept_git(report),
+            Ok(Output::Versions(report)) => {
+                self.shell.overlay = Some(Overlay::Versions {
+                    report,
+                    selected: 0,
+                });
+                None
+            }
+            Ok(Output::Cleanup(outcome)) => {
+                self.shell.back();
+                self.receipt = None;
+                self.result = Some(outcome.human());
+                self.show_result = true;
+                self.details_scroll = 0;
+                self.status = if outcome.failure.is_some() {
+                    "Cleanup stopped"
+                } else {
+                    "Cleanup complete"
+                }
+                .into();
+                None
+            }
             Ok(Output::Incoming(incoming)) => {
                 self.shell.back();
                 match incoming {
@@ -1164,7 +1185,11 @@ impl App {
             Target::PickerDetails => {
                 if !matches!(
                     self.shell.overlay,
-                    Some(Overlay::Profiles(_) | Overlay::Repositories { .. })
+                    Some(
+                        Overlay::Profiles(_)
+                            | Overlay::Repositories { .. }
+                            | Overlay::Versions { .. }
+                    )
                 ) {
                     return None;
                 }
@@ -1193,6 +1218,11 @@ impl App {
                             picker.selected = index;
                             key = KeyCode::Char(' ');
                         }
+                    }
+                    Some(Overlay::Versions { report, selected })
+                        if index < report.previous.len() =>
+                    {
+                        *selected = index;
                     }
                     Some(Overlay::Ignored { paths, selected }) if index < paths.len() => {
                         *selected = index
@@ -1253,7 +1283,8 @@ impl App {
             return match (scope, overlay) {
                 (Scope::Ignored, Overlay::Ignored { .. })
                 | (Scope::Repositories, Overlay::Repositories { .. })
-                | (Scope::Profiles, Overlay::Profiles(_)) => {
+                | (Scope::Profiles, Overlay::Profiles(_))
+                | (Scope::Versions, Overlay::Versions { .. }) => {
                     Some(Region::from_details(self.shell.picker_details))
                 }
                 _ => None,
@@ -1290,7 +1321,7 @@ impl App {
         if self.workspace_region(scope).is_some() {
             match scope {
                 Scope::Recovery => self.history_region = region,
-                Scope::Ignored | Scope::Repositories | Scope::Profiles => {
+                Scope::Ignored | Scope::Repositories | Scope::Profiles | Scope::Versions => {
                     self.shell.picker_details = region == Region::Details
                 }
                 Scope::Files(page) => {
@@ -2157,6 +2188,8 @@ impl App {
                 KeyCode::Char('g') => Some(Action::GitRoot),
                 KeyCode::Char('z') => Some(Action::GitStatus),
                 KeyCode::Char('i') => Some(Action::GitIncoming),
+                KeyCode::Char('v') => Some(Action::GitVersions),
+                KeyCode::Char('x') => Some(Action::GitCleanup),
                 KeyCode::Char('u') => Some(Action::GitUnstaged),
                 KeyCode::Char('s') => Some(Action::GitStaged),
                 KeyCode::Char('r') => Some(Action::GitRefresh),
@@ -2584,6 +2617,10 @@ impl App {
                     None
                 }
             },
+            Intent::RestoreVersion(commit) => Some(Task::ReviewRestoreVersion(
+                self.git_view.root.clone()?,
+                commit,
+            )),
             Intent::Submit(Form::Incoming) => {
                 let root = self.git_view.root.clone()?;
                 Some(Task::ReviewIncoming {
@@ -2868,15 +2905,23 @@ impl App {
                 return self.git_task();
             }
             Action::GitRefresh => return self.git_task(),
+            Action::GitVersions => return self.git_view.root.clone().map(Task::Versions),
+            Action::GitCleanup => return self.git_view.root.clone().map(Task::ReviewCleanup),
             Action::GitIncoming => {
                 self.shell.path_focused = 0;
                 self.shell.overlay = Some(Overlay::Form(Form::Incoming));
             }
-            Action::Pin | Action::RepairPin => {
+            Action::Pin | Action::RepairPin | Action::SwitchToLive => {
+                use crate::services::sync::FileAction;
                 let row = self.selected_managed_row()?;
+                let action = match action {
+                    Action::Pin => FileAction::Pin,
+                    Action::RepairPin => FileAction::Repair,
+                    _ => FileAction::SwitchToLive,
+                };
                 return Some(Task::ReviewPin {
                     id: row.id.clone(),
-                    repair: action == Action::RepairPin,
+                    action,
                 });
             }
             Action::Destination(tab) => {
@@ -3619,7 +3664,7 @@ impl App {
     }
     pub fn action_reason(&self, action: Action) -> Option<&'static str> {
         match action {
-            Action::GitIncoming
+            Action::GitIncoming | Action::GitVersions | Action::GitCleanup
                 if self.git_view.root.as_ref().is_none_or(|root| {
                     self.data
                         .as_ref()
@@ -3628,8 +3673,17 @@ impl App {
             {
                 Some("Choose a registered Git repository.")
             }
-            Action::Pin | Action::RepairPin if !self.registered_repository() => {
+            Action::Pin | Action::RepairPin | Action::SwitchToLive
+                if !self.registered_repository() =>
+            {
                 Some("Choose a registered repository.")
+            }
+            Action::SwitchToLive
+                if !self
+                    .selected_managed_row()
+                    .is_some_and(|row| row.pinned.is_some() && row.state != "Blocked") =>
+            {
+                Some("Choose an intact pinned link in Files / Managed.")
             }
             Action::Secrets
                 if self
@@ -3976,6 +4030,9 @@ impl App {
         };
         match approval {
             Ok(approval) => {
+                if matches!(self.shell.overlay, Some(Overlay::Versions { .. })) {
+                    self.shell.back();
+                }
                 self.return_to_discover = adopting;
                 Some(Task::Execute(approval))
             }

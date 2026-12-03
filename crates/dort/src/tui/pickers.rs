@@ -164,6 +164,23 @@ pub fn repository_details(app: &App, selected: usize) -> Text<'static> {
     Text::from(lines)
 }
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
+    if let Overlay::Versions { report, .. } = overlay
+        && report.previous.is_empty()
+    {
+        ui::reader::Reader::new(&app.hits).report(
+            frame,
+            area,
+            "Previous versions",
+            Text::raw(
+                report
+                    .empty_message()
+                    .expect("empty versions have an explanation"),
+            ),
+            0,
+            true,
+        );
+        return;
+    }
     let (scope, title, details) = match overlay {
         Overlay::Profiles(picker) => (
             Scope::Profiles,
@@ -179,6 +196,24 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
             "Repository choices",
             repository_details(app, *selected),
         ),
+        Overlay::Versions { report, selected } => {
+            let mut lines = vec![fact(
+                "Active commit",
+                report
+                    .active
+                    .as_ref()
+                    .map_or("None", dort_core::pins::CommitOid::as_str),
+            )];
+            if let Some(version) = report.previous.get(*selected) {
+                lines.push(fact("Selected commit", version.commit.as_str()));
+                if let Some(problem) = &version.problem {
+                    lines.push(Line::styled(ui::inline(problem), Tone::Attention.style()));
+                } else {
+                    lines.push(Line::raw("Available to restore."));
+                }
+            }
+            (Scope::Versions, "Previous versions", Text::from(lines))
+        }
         _ => unreachable!("only typed pickers use this renderer"),
     };
     let mut actions = vec![];
@@ -208,6 +243,19 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
                     target: Target::Picker(count, true),
                 });
             }
+            Overlay::Versions { report, selected } => {
+                if report
+                    .previous
+                    .get(*selected)
+                    .is_some_and(|version| version.problem.is_none())
+                {
+                    actions.push(ui::ActionButton {
+                        label: "Review restore",
+                        key: "Enter",
+                        target: Target::Picker(*selected, true),
+                    });
+                }
+            }
             _ => unreachable!(),
         }
         actions.push(ui::ActionButton {
@@ -229,6 +277,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
                     text,
                     tone: Tone::Attention,
                 }),
+                Overlay::Versions { report, .. } => {
+                    report.empty_message().map(|text| ui::Feedback {
+                        text,
+                        tone: Tone::Attention,
+                    })
+                }
                 _ => None,
             },
         },
@@ -325,6 +379,35 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
                 list,
                 rows.into_iter().enumerate(),
                 Selection::at(Some((*selected).min(roots.len() + 1))),
+                RowTargets {
+                    hits: &app.hits,
+                    wheel: Some(Wheel::Choices),
+                    target: |index| Target::Picker(index, false),
+                },
+            );
+        }
+        Overlay::Versions { report, selected } => {
+            let rows = report.previous.iter().map(|version| {
+                Row::new([
+                    version.commit.as_str()[..12].to_owned(),
+                    if version.problem.is_some() {
+                        "Unavailable"
+                    } else {
+                        "Available"
+                    }
+                    .into(),
+                ])
+            });
+            Collection::new(
+                [Constraint::Length(12), Constraint::Min(11)],
+                Header::Quiet(["COMMIT", "RESTORE"]),
+            )
+            .titled(title, active == Region::Queue)
+            .draw(
+                frame,
+                list,
+                rows.enumerate(),
+                Selection::at(Some(*selected)),
                 RowTargets {
                     hits: &app.hits,
                     wheel: Some(Wheel::Choices),

@@ -1,22 +1,38 @@
 use super::*;
 use crate::{
+    context::HostContext,
     observation::{self, Entry, Kind},
     pins::CommitOid,
     state::PrivateDir,
 };
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+mod ssh;
+
+#[derive(Clone, PartialEq, Eq)]
+enum Transport {
+    Https,
+    Local(Box<(Entry, Entry)>),
+    Ssh(Box<ssh::Trust>),
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Endpoint {
     pub remote: String,
     pub branch: String,
-    pub source: String,
+    source: String,
     #[serde(skip)]
     config: Entry,
     #[serde(skip)]
-    local: Option<(Entry, Entry)>,
+    transport: Transport,
     #[serde(skip)]
     format: String,
+}
+
+impl Endpoint {
+    pub(crate) fn source(&self) -> &str {
+        &self.source
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +158,7 @@ impl Git {
 
     pub(crate) fn endpoint(
         &self,
+        host: &HostContext,
         root: &Path,
         remote: Option<&str>,
         branch: Option<&str>,
@@ -189,28 +206,34 @@ impl Git {
         {
             return Err(failure("Choose a valid Git branch name"));
         }
-        let source = if Path::new(remote).is_absolute() || remote.starts_with("https://") {
+        let local_or_https =
+            |source: &str| Path::new(source).is_absolute() || source.starts_with("https://");
+        let source = if local_or_https(remote) || ssh::is_source(remote) {
             remote
         } else {
             if !safe_name(remote) || remote == "." {
                 return Err(failure(
-                    "Choose a configured remote, absolute local Git path or credential-free HTTPS URL",
+                    "Choose a configured remote, absolute local Git path, credential-free HTTPS URL or SSH source",
                 ));
             }
-            one(&format!("remote.{remote}.url"))?.ok_or_else(|| failure("Git remote not configured. Choose a remote, absolute path or credential-free HTTPS URL."))?
+            one(&format!("remote.{remote}.url"))?
+                .ok_or_else(|| failure("Git remote not configured. Choose a name from git remote or enter a Git source."))?
         };
-        let local = validate_endpoint(source)?
-            .map(|entry| {
-                let config = self.guard_file_remote(&entry.path)?;
-                Ok::<_, Error>((entry, config))
-            })
-            .transpose()?;
+        let transport = if !local_or_https(source) && ssh::is_source(source) {
+            ssh::validate_source(source)?;
+            Transport::Ssh(Box::new(ssh::Trust::capture(host)?))
+        } else if let Some(entry) = validate_endpoint(source)? {
+            let config = self.guard_file_remote(&entry.path)?;
+            Transport::Local(Box::new((entry, config)))
+        } else {
+            Transport::Https
+        };
         Ok(Endpoint {
             remote: remote.into(),
             branch: branch.into(),
             source: source.into(),
             config: entry,
-            local,
+            transport,
             format: self.object_format(root)?,
         })
     }
@@ -224,20 +247,41 @@ impl Git {
         Ok(entry)
     }
 
-    pub(crate) fn fetch_inbox(&self, stage: &Path, endpoint: &Endpoint) -> Result<CommitOid> {
+    pub(crate) fn fetch_inbox(
+        &self,
+        host: &HostContext,
+        stage: &Path,
+        endpoint: &Endpoint,
+    ) -> Result<CommitOid> {
         let format = format!("--object-format={}", endpoint.format);
         self.checked(
             stage,
             &["init", "--bare", "--quiet", "--template=", &format, "."],
         )?;
-        if let Some((root, config)) = &endpoint.local
-            && self.guard_file_remote(&root.path)? != *config
-        {
-            return Err(failure(
-                "The local Git source configuration changed. Review again.",
-            ));
-        }
-        let mut command = self.transport(stage, &endpoint.source);
+        let (mut command, host_keys) = match &endpoint.transport {
+            Transport::Ssh(trust) => {
+                let mut command = self.command(stage);
+                command.env_remove("GIT_EXEC_PATH");
+                command.args([
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "protocol.ssh.allow=always",
+                ]);
+                let keys = trust.configure(host, stage, &mut command)?;
+                (command, Some(keys))
+            }
+            Transport::Local(local) => {
+                let (root, config) = local.as_ref();
+                if self.guard_file_remote(&root.path)? != *config {
+                    return Err(failure(
+                        "The local Git source configuration changed. Review again.",
+                    ));
+                }
+                (self.transport(stage, &endpoint.source), None)
+            }
+            Transport::Https => (self.transport(stage, &endpoint.source), None),
+        };
         command.args([
             "-c",
             "fetch.fsckObjects=true",
@@ -258,10 +302,18 @@ impl Git {
             &endpoint.source,
             &format!("+refs/heads/{}:refs/dort/incoming", endpoint.branch),
         ]);
-        if run_bounded(command, LIMIT, Duration::from_secs(120))?.code != Some(0) {
-            return Err(failure(
-                "Git fetch failed. Check the remote, branch and access.",
-            ));
+        let output = run_bounded(command, LIMIT, Duration::from_secs(120))?;
+        if let Some(keys) = host_keys {
+            keys.close()
+                .map_err(|_| failure("Could not remove staged SSH host keys."))?;
+        }
+        if output.code != Some(0) {
+            return Err(failure(match endpoint.transport {
+                Transport::Ssh(_) => {
+                    "SSH Git fetch failed. Verify the server key in ~/.ssh/known_hosts, load your key with ssh-add, and check the remote and branch."
+                }
+                _ => "Git fetch failed. Check the remote, branch and access.",
+            }));
         }
         let bytes = self.checked(stage, &["rev-parse", "--verify", "refs/dort/incoming"])?;
         let oid = CommitOid::parse(text(&bytes)?.strip_suffix('\n').unwrap_or_default())?;

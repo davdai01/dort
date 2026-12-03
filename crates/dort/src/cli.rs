@@ -182,7 +182,7 @@ enum ProfileChoice {
 enum GitCommand {
     /// Review and fetch one branch into Dort's private inbox.
     Incoming {
-        /// Configured remote, absolute local Git path or credential-free HTTPS URL.
+        /// Configured remote, absolute local Git path, HTTPS URL or SSH remote.
         #[arg(long)]
         remote: Option<String>,
         /// Branch on the remote. Defaults to the upstream or current branch.
@@ -191,6 +191,12 @@ enum GitCommand {
     },
     /// Review and activate an exact fetched commit.
     Activate { commit: String },
+    /// List previously used pinned commits and restore availability.
+    Versions,
+    /// Review and restore a previously used pinned commit.
+    RestoreVersion { full_commit_id: String },
+    /// Review and permanently remove unused retained versions and fetched copies.
+    CleanupVersions,
     /// Working-tree and index status, including untracked names.
     Status,
     /// Tracked diff. Untracked files are excluded.
@@ -246,6 +252,8 @@ enum ManifestCommand {
 enum FilesCommand {
     /// Review moving an installed live link to the pinned version.
     Pin { id: String },
+    /// Review switching a pinned link back to its live checkout source.
+    Unpin { id: String },
     /// Review restoring a missing pinned link from its retained file.
     RepairPin { id: String },
     /// Show pinned files, their active commit and any problems.
@@ -1377,6 +1385,44 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
                         }
                     }
                 }
+                GitCommand::Versions => {
+                    let versions = dort_core::sync::versions(&host, &root)?;
+                    if cli.json {
+                        print_git_json(&versions)?;
+                    } else {
+                        println!("{}", versions.human());
+                    }
+                }
+                GitCommand::RestoreVersion { full_commit_id } => {
+                    let commit = dort_core::pins::CommitOid::parse(full_commit_id)?;
+                    let preview = dort_core::sync::Preview::restore_version(&host, &root, commit)?;
+                    return sync_change(cli, preview);
+                }
+                GitCommand::CleanupVersions => {
+                    let preview = dort_core::sync::CleanupPreview::prepare(&host, &root)?;
+                    if !cli.json {
+                        println!("{}", preview.review().human());
+                    }
+                    if cli.dry_run || preview.review().remove.is_empty() {
+                        if cli.json {
+                            print_git_json(preview.review())?;
+                        }
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    approve(cli)?;
+                    let outcome = preview
+                        .approve()
+                        .expect("review has copies to remove")
+                        .execute()?;
+                    if cli.json {
+                        print_git_json(&outcome)?;
+                    } else {
+                        println!("{}", outcome.human());
+                    }
+                    if outcome.failure.is_some() {
+                        return Ok(ExitCode::from(1));
+                    }
+                }
                 GitCommand::Status => {
                     let report =
                         git::Git::new(crate::environment::resolve_git()?)?.status(&root)?;
@@ -1423,13 +1469,17 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
         }
         Command::Secrets { command } => return secrets_command(cli, &host, &local, command),
         Command::Files { command } => match command {
-            FilesCommand::Pin { id } => {
+            FilesCommand::Pin { id }
+            | FilesCommand::RepairPin { id }
+            | FilesCommand::Unpin { id } => {
+                use crate::services::sync::FileAction;
                 let root = local.select_repository(cli.repo.as_deref())?;
-                return sync_change(cli, crate::services::sync::pin(&host, &root, id)?);
-            }
-            FilesCommand::RepairPin { id } => {
-                let root = local.select_repository(cli.repo.as_deref())?;
-                return sync_change(cli, dort_core::sync::Preview::repair(&host, &root, id)?);
+                let action = match command {
+                    FilesCommand::Pin { .. } => FileAction::Pin,
+                    FilesCommand::RepairPin { .. } => FileAction::Repair,
+                    _ => FileAction::SwitchToLive,
+                };
+                return sync_change(cli, action.review(&host, &root, id)?);
             }
             FilesCommand::Pins => {
                 let root = local.select_repository(cli.repo.as_deref())?;
@@ -1805,6 +1855,13 @@ fn sync_change(cli: &Cli, preview: dort_core::sync::Preview) -> dort_core::Resul
     let applied = preview.approve().execute()?;
     if cli.json {
         print_git_json(&applied)?;
+    } else if applied.review.action == dort_core::sync::Action::SwitchToLive {
+        println!("Switched to live. Operation: {}", applied.transaction_id);
+    } else if applied.review.action == dort_core::sync::Action::RestoreVersion {
+        println!(
+            "Restored pinned version {}. Operation: {}",
+            applied.review.candidate, applied.transaction_id
+        );
     } else {
         println!(
             "Pinned version {}. Operation: {}",

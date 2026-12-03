@@ -197,11 +197,18 @@ impl PrivateDir {
     }
 }
 
-/// Advisory process lock. The lock inode is never removed; OS closure releases it.
+/// Advisory process lock. The lock inode is never removed.
 pub struct WriterLock {
-    _file: File,
+    file: File,
     config_dir: PathBuf,
     state_dir: PathBuf,
+}
+
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        // A child can inherit the descriptor until exec closes it.
+        let _ = self.file.unlock();
+    }
 }
 
 impl WriterLock {
@@ -224,7 +231,7 @@ impl WriterLock {
         directory.check_file(&file, "lock")?;
         match file.try_lock() {
             Ok(()) => Ok(Self {
-                _file: file,
+                file,
                 config_dir: host.config_dir.clone(),
                 state_dir: host.state_dir.clone(),
             }),
@@ -244,5 +251,31 @@ impl WriterLock {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Architecture, Platform};
+
+    #[test]
+    fn writer_releases_lock_even_if_another_descriptor_is_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = HostContext::new(
+            temp.path().canonicalize().unwrap(),
+            None,
+            None,
+            Platform::Linux,
+            Architecture::X86_64,
+        )
+        .unwrap();
+        let first = WriterLock::acquire(&host).unwrap();
+        let inherited = first.file.try_clone().unwrap();
+        assert!(matches!(WriterLock::acquire(&host), Err(Error::Locked)));
+        drop(first);
+        let second = WriterLock::acquire(&host).unwrap();
+        drop(inherited);
+        drop(second);
     }
 }

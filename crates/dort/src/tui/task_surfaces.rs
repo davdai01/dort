@@ -166,9 +166,15 @@ impl Activity {
             Task::Rollback(..) => "Preview guarded rollback",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Read Git",
+            Task::Versions(_) => "Read pinned versions",
+            Task::ReviewCleanup(_) => "Review old versions to remove",
+            Task::ReviewRestoreVersion(..) => "Review pinned version restore",
             Task::ReviewIncoming { .. } => "Review incoming fetch",
-            Task::ReviewPin { repair: true, .. } => "Review pin repair",
-            Task::ReviewPin { .. } => "Review pin",
+            Task::ReviewPin { action, .. } => match action {
+                crate::services::sync::FileAction::Pin => "Review pin",
+                crate::services::sync::FileAction::Repair => "Review pin repair",
+                crate::services::sync::FileAction::SwitchToLive => "Review switch to live",
+            },
             Task::ToolAttempts => "Read install records (no execution)",
             Task::ToolClosePrepare(_) => "Review fresh check and record close",
             Task::ToolClose(_) => "Check package manager and close an unchanged record",
@@ -295,6 +301,11 @@ impl Activity {
                         .unwrap_or_else(|| "Unavailable".into()),
                 ));
                 scope.push(("Comparison", app.git_view.comparison.label().into()));
+            }
+            Task::Versions(root)
+            | Task::ReviewRestoreVersion(root, _)
+            | Task::ReviewCleanup(root) => {
+                scope.push(("Git root", root.display().to_string()));
             }
             Task::History | Task::Diagnostics => {
                 scope.push(("Scope", "All local repositories".into()))
@@ -714,7 +725,13 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
         if app.busy {
             lines.push(Line::raw("Refreshing read-only data. Result kept."));
         }
-        lines.push(Line::raw("Open Recovery for history. Rollback is manual."));
+        lines.push(Line::raw(
+            if receipt.operation == crate::services::sync::RESTORE_LABEL {
+                "Open Versions in Git to review another pinned version."
+            } else {
+                "Open Recovery for history. Rollback is manual."
+            },
+        ));
         panel(
             frame,
             area,

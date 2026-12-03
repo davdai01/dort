@@ -404,10 +404,14 @@ Status and diff list paths by default. `--patch` prints escaped content and may 
 
 ```sh
 dort files pin ID
+dort files unpin ID
 dort files pins
 dort files repair-pin ID
 dort git incoming --remote REMOTE --branch BRANCH
 dort git activate FULL_COMMIT_ID
+dort git versions
+dort git restore-version FULL_COMMIT_ID
+dort git cleanup-versions
 ```
 
 [Review updates to pinned files](sync.md). Fetch and activation require separate approvals.

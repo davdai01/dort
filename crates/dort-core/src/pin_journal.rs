@@ -38,7 +38,39 @@ struct Record {
     manifest: Entry,
     previous: Option<PinGroup>,
     next: PinGroup,
+    #[serde(default, skip_serializing_if = "Transition::is_keep_pinned")]
+    transition: Transition,
     steps: Vec<Step>,
+}
+
+#[derive(Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Transition {
+    #[default]
+    KeepPinned,
+    SwitchToLive {
+        source: Box<Entry>,
+    },
+}
+
+impl Transition {
+    fn is_keep_pinned(&self) -> bool {
+        matches!(self, Self::KeepPinned)
+    }
+
+    fn recheck_source(&self, host: &HostContext, repository: &Path) -> Result<()> {
+        if let Self::SwitchToLive { source } = self {
+            let protected = ProtectedPaths::load(host, Some(repository))?;
+            if pins::live_source(repository, &source.path, &protected)
+                .as_ref()
+                .ok()
+                != Some(source.as_ref())
+            {
+                return Err(invalid("The checkout source changed. Review again."));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,6 +88,7 @@ pub(crate) struct Change {
     pub active: Entry,
     pub previous: Option<PinGroup>,
     pub next: PinGroup,
+    pub transition: Transition,
     pub targets: Vec<(String, Entry)>,
 }
 
@@ -166,25 +199,24 @@ pub(crate) fn has_completion_marker(host: &HostContext, id: &str) -> Result<bool
     Ok(false)
 }
 
-fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Result<()> {
-    journal::registered_root(host, &r.repository_id, &r.repository)?;
-    r.next.validate(host)?;
-    if let Some(group) = &r.previous {
+fn validate_record(host: &HostContext, directory: &PrivateDir, r: &Record) -> Result<()> {
+    for group in std::iter::once(&r.next).chain(r.previous.as_ref()) {
         group.validate(host)?;
+        if group
+            .pins
+            .values()
+            .any(|pin| pins::overlap(&pin.target, &r.repository))
+        {
+            return Err(invalid("Pin operation targets its repository"));
+        }
     }
-    let (manifest, entry) = observation::read_manifest(&r.repository.join("dort.toml"))
-        .map_err(|_| invalid("Restore the reviewed manifest before recovering this pin change"))?;
-    if entry.path != r.manifest.path
-        || entry.sha256 != r.manifest.sha256
-        || !observation::same_parent_identity_and_access(&entry.parents, &r.manifest.parents)
+    if r.manifest.path != r.repository.join("dort.toml")
+        || r.manifest.kind != Kind::Regular
+        || !r.manifest.sha256.as_deref().is_some_and(journal::valid_id)
     {
-        return Err(invalid(
-            "Restore the reviewed manifest before recovering this pin change",
-        ));
+        return Err(invalid("Invalid pin operation manifest"));
     }
     let group_path = pins::active_path(host, &r.repository_id)?;
-    let local = LocalConfig::load(host)?;
-    let protected = ProtectedPaths::load(host, Some(&r.repository))?;
     let digest =
         |group: &PinGroup| journal::encode(group).map(|text| journal::digest(text.as_bytes()));
     let mut seen = std::collections::BTreeSet::new();
@@ -196,6 +228,7 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             if step.id.is_some()
                 || step.before.path != group_path
                 || step.stage.kind != Kind::Regular
+                || step.stage.fingerprint.is_none()
                 || step.stage.sha256 != Some(digest(&r.next)?)
                 || match &r.previous {
                     Some(group) => {
@@ -214,23 +247,37 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             .as_ref()
             .filter(|id| seen.insert(*id))
             .ok_or_else(|| invalid("Duplicate pin operation target"))?;
-        let pin = r
-            .next
+        let (group, live_source) = match &r.transition {
+            Transition::KeepPinned => (&r.next, None),
+            Transition::SwitchToLive { source } => (
+                r.previous
+                    .as_ref()
+                    .ok_or_else(|| invalid("Missing prior pin group"))?,
+                Some(source),
+            ),
+        };
+        let pin = group
             .pins
             .get(id)
             .ok_or_else(|| invalid("Unbound pin operation target"))?;
-        if step.before.path != pin.target
-            || !manifest
-                .files
-                .iter()
-                .any(|file| file.id == *id && pin.matches(host, &r.repository, file))
-            || !pins::owned_link(&step.stage, &r.next.retained(host, &r.repository_id, pin)?)
-        {
-            return Err(invalid(
-                "Pin operation no longer matches its reviewed mapping",
-            ));
+        let retained = group.retained(host, &r.repository_id, pin)?;
+        let after = live_source.map_or(retained.as_path(), |source| source.path.as_path());
+        if step.before.path != pin.target || !pins::owned_link(&step.stage, after) {
+            return Err(invalid("Invalid pin operation link replacement"));
         }
-        pins::guard_target_scope(&pin.target, &local, &protected)?;
+        if let Some(source) = live_source {
+            let mut expected = group.clone();
+            expected.pins.remove(id);
+            if r.steps.len() != 2
+                || r.next != expected
+                || !pins::owned_link(&step.before, &retained)
+                || source.path != r.repository.join(&pin.source)
+                || !pins::is_live_source(source)
+            {
+                return Err(invalid("Invalid switch to live operation"));
+            }
+            continue;
+        }
         if let Some((group, old)) = r
             .previous
             .as_ref()
@@ -240,11 +287,8 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             if old.source != pin.source || old.target != pin.target {
                 return Err(invalid("Pin operation does not bind the old link"));
             }
-            if step.before.kind != Kind::Missing {
-                if !pins::owned_link(&step.before, &retained) {
-                    return Err(invalid("Pin operation does not bind the old link"));
-                }
-                pins::retained_entry(&retained, &old.blob)?;
+            if step.before.kind != Kind::Missing && !pins::owned_link(&step.before, &retained) {
+                return Err(invalid("Pin operation does not bind the old link"));
             }
         } else if !pins::owned_link(&step.before, &r.repository.join(&pin.source)) {
             return Err(invalid(
@@ -252,8 +296,12 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
             ));
         }
     }
+    if !r.transition.is_keep_pinned() {
+        return Ok(());
+    }
     match &r.previous {
         None if r.next.pins.len() == 1 && seen.len() == 1 => {}
+        Some(old) if old.pins.is_empty() && r.next.pins.len() == 1 && seen.len() == 1 => {}
         Some(old)
             if old.active != r.next.active
                 && old.pins.len() == r.next.pins.len()
@@ -280,6 +328,117 @@ fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Res
         }
     }
     Ok(())
+}
+
+fn validate_scope(host: &HostContext, directory: &PrivateDir, r: &Record) -> Result<()> {
+    journal::registered_root(host, &r.repository_id, &r.repository)?;
+    validate_record(host, directory, r)?;
+    let manifest_changed =
+        || invalid("Restore the reviewed manifest before recovering this pin change");
+    let (manifest, entry) = observation::read_manifest(&r.repository.join("dort.toml"))
+        .map_err(|_| manifest_changed())?;
+    if entry.sha256 != r.manifest.sha256
+        || !observation::same_parent_identity_and_access(&entry.parents, &r.manifest.parents)
+    {
+        return Err(manifest_changed());
+    }
+    let local = LocalConfig::load(host)?;
+    let protected = ProtectedPaths::load(host, Some(&r.repository))?;
+    for step in &r.steps {
+        let Some(id) = &step.id else { continue };
+        let old = r
+            .previous
+            .as_ref()
+            .and_then(|group| group.pins.get(id).map(|pin| (group, pin)));
+        let pin = if r.transition.is_keep_pinned() {
+            &r.next.pins[id]
+        } else {
+            old.expect("validated switch requires an existing pin").1
+        };
+        if !manifest
+            .files
+            .iter()
+            .any(|file| file.id == *id && pin.matches(host, &r.repository, file))
+        {
+            return Err(invalid(
+                "Pin operation no longer matches its reviewed mapping",
+            ));
+        }
+        pins::guard_target_scope(&pin.target, &local, &protected)?;
+        if let Some((group, pin)) = old
+            && step.before.kind != Kind::Missing
+        {
+            pins::retained_entry(&group.retained(host, &r.repository_id, pin)?, &pin.blob)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) struct HistoricalPins {
+    pub group: PinGroup,
+    pub checksum: String,
+    pub phase: Phase,
+}
+
+pub(crate) fn completed_history(
+    host: &HostContext,
+    id: &str,
+    repository: &Path,
+) -> Result<Vec<HistoricalPins>> {
+    history(host, id, repository, false)
+}
+
+pub(crate) fn history(
+    host: &HostContext,
+    id: &str,
+    repository: &Path,
+    include_rolled_back: bool,
+) -> Result<Vec<HistoricalPins>> {
+    let path = journal::transactions(host, id)?;
+    if PrivateDir::open(&path, false)?.is_none() {
+        return Ok(vec![]);
+    }
+    journal::registered_root(host, id, repository)?;
+    let mut records = Vec::new();
+    for name in observation::names(&path, 4096)? {
+        let directory = owned_directory(&path.join(&name))?;
+        if !is_pin(&directory) {
+            continue;
+        }
+        let txid = name
+            .to_str()
+            .filter(|name| journal::valid_id(name))
+            .ok_or_else(|| invalid("Invalid pin operation folder. Open Recovery."))?;
+        let (record, checksum, phase) = load(&directory, id, txid)?;
+        if !(phase == Phase::Completed || (include_rolled_back && phase == Phase::RolledBack)) {
+            continue;
+        }
+        if record.repository != repository {
+            return Err(invalid(
+                "Pin operation belongs to a different repository root",
+            ));
+        }
+        validate_record(host, &directory, &record)?;
+        if !record.next.pins.is_empty() {
+            let staged_record = &record.steps.last().expect("validated record step").stage;
+            let modified = staged_record
+                .fingerprint
+                .as_ref()
+                .expect("validated record metadata")
+                .modified;
+            records.push((
+                modified,
+                record.transaction_id,
+                HistoricalPins {
+                    group: record.next,
+                    checksum,
+                    phase,
+                },
+            ));
+        }
+    }
+    records.sort_unstable_by(|a, b| (&b.0, &b.1).cmp(&(&a.0, &a.1)));
+    Ok(records.into_iter().map(|(_, _, record)| record).collect())
 }
 
 fn moved(expected: &Entry, actual: &Entry) -> bool {
@@ -367,6 +526,22 @@ fn exchange(directory: &PrivateDir, step: &Step, index: usize, undo: bool) -> Re
     Ok(())
 }
 
+fn check_after_sources(host: &HostContext, record: &Record) -> Result<()> {
+    match &record.transition {
+        Transition::KeepPinned => {
+            for id in record.steps.iter().filter_map(|step| step.id.as_ref()) {
+                let pin = &record.next.pins[id];
+                let path = record.next.retained(host, &record.repository_id, pin)?;
+                pins::retained_entry(&path, &pin.blob)?;
+            }
+            Ok(())
+        }
+        Transition::SwitchToLive { .. } => {
+            record.transition.recheck_source(host, &record.repository)
+        }
+    }
+}
+
 pub(crate) fn execute(
     host: &HostContext,
     change: Change,
@@ -380,6 +555,7 @@ pub(crate) fn execute(
         active: reviewed_record,
         previous,
         next,
+        transition,
         targets,
     } = change;
     let txid = adoption::transaction_id();
@@ -434,9 +610,12 @@ pub(crate) fn execute(
         }
         let name = stage_name(index);
         if let Some(id) = &id {
-            let source = next.retained(host, &repository_id, &next.pins[id])?;
+            let source = match &transition {
+                Transition::KeepPinned => next.retained(host, &repository_id, &next.pins[id])?,
+                Transition::SwitchToLive { source } => source.path.clone(),
+            };
             fs::symlinkat(source, &staging.file, name.as_str())
-                .map_err(|e| io_error("stage pinned link", &before.path, e))?;
+                .map_err(|e| io_error("stage reviewed link", &before.path, e))?;
         } else {
             staging.create(&name, group_text.as_bytes())?;
         }
@@ -452,6 +631,7 @@ pub(crate) fn execute(
         transaction_id: txid.clone(),
         previous,
         next,
+        transition,
         steps,
     };
     let payload = journal::encode(&record)?;
@@ -491,6 +671,7 @@ pub(crate) fn execute(
     if applied_prefix(&directory, &record)? != 0 {
         return Err(invalid("Pin placement changed. Open Recovery."));
     }
+    check_after_sources(host, &record)?;
     for (index, step) in record.steps.iter().enumerate() {
         exchange(&directory, step, index, false)?;
         observer(&Event {
@@ -502,11 +683,7 @@ pub(crate) fn execute(
     if applied_prefix(&directory, &record)? != record.steps.len() {
         return Err(invalid("Pin operation did not finish. Open Recovery."));
     }
-    for id in record.steps.iter().filter_map(|step| step.id.as_ref()) {
-        let pin = &record.next.pins[id];
-        let path = record.next.retained(host, &record.repository_id, pin)?;
-        pins::retained_entry(&path, &pin.blob)?;
-    }
+    check_after_sources(host, &record)?;
     directory.replace(COMPLETED, &digest)?;
     Ok(txid)
 }

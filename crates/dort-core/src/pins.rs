@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct CommitOid(String);
 
@@ -140,7 +140,7 @@ pub(crate) fn guard_target_scope(
 
 impl PinGroup {
     pub(crate) fn validate(&self, host: &HostContext) -> Result<()> {
-        if self.schema != 1 || self.pins.is_empty() || self.pins.len() > MAX_PINS {
+        if self.schema != 1 || self.pins.len() > MAX_PINS {
             return Err(invalid("Invalid local pin group"));
         }
         let mut targets = Vec::new();
@@ -166,16 +166,16 @@ impl PinGroup {
         Ok(root(host, id)?
             .join("versions")
             .join(self.active.as_str())
-            .join(format!(
-                "{}-{}",
-                pin.blob.oid,
-                if pin.blob.executable {
-                    "exec"
-                } else {
-                    "regular"
-                },
-            )))
+            .join(retained_name(&pin.blob)))
     }
+}
+
+pub(crate) fn retained_name(blob: &Blob) -> String {
+    format!(
+        "{}-{}",
+        blob.oid,
+        if blob.executable { "exec" } else { "regular" }
+    )
 }
 
 impl Pin {
@@ -194,6 +194,11 @@ impl Pin {
 }
 
 pub(crate) fn active(host: &HostContext, id: &str) -> Result<(Option<PinGroup>, Entry)> {
+    let (group, entry) = pin_record(host, id)?;
+    Ok((group.filter(|group| !group.pins.is_empty()), entry))
+}
+
+pub(crate) fn pin_record(host: &HostContext, id: &str) -> Result<(Option<PinGroup>, Entry)> {
     let path = active_path(host, id)?;
     let before = observation::inspect(&path, false)?.stable_parents();
     if before.kind == Kind::Missing {
@@ -319,7 +324,48 @@ pub(crate) fn guard_manifest(
         return Ok(());
     }
     let local = LocalConfig::load(host)?;
-    inventory.verify_manifest(host, repository, local.repository_id(repository), manifest)
+    let id = local.repository_id(repository);
+    if inventory.group(id).is_some() {
+        let (current, _) = observation::read_manifest(&repository.join("dort.toml"))?;
+        inventory.verify_manifest(host, repository, id, &current)?;
+    }
+    inventory.verify_manifest(host, repository, id, manifest)
+}
+
+pub(crate) fn live_source(
+    repository: &Path,
+    path: &Path,
+    protected: &ProtectedPaths,
+) -> Result<Entry> {
+    if !path
+        .strip_prefix(repository)
+        .is_ok_and(|relative| valid_source(&fold_path(relative)))
+        || protected.pin_path(path)
+        || observation::sensitive_path(path)
+    {
+        return Err(invalid("Choose a checkout source outside protected paths"));
+    }
+    let handle = observation::checked_parent(path)?;
+    let entry = observation::inspect(path, true)?.stable_parents();
+    if !is_live_source(&entry)
+        || protected.entry(&entry)
+        || !observation::same_parent_identity_and_access(&handle.parents, &entry.parents)
+    {
+        return Err(invalid(
+            "Restore a safe, owned regular checkout source before switching to live",
+        ));
+    }
+    Ok(entry)
+}
+
+pub(crate) fn is_live_source(entry: &Entry) -> bool {
+    entry.kind == Kind::Regular
+        && !entry.sensitive
+        && entry.link_target.is_none()
+        && entry.sha256.as_deref().is_some_and(journal::valid_id)
+        && entry.fingerprint.as_ref().is_some_and(|fp| {
+            fp.links == 1 && fp.uid == rustix::process::geteuid().as_raw() && fp.mode & 0o7022 == 0
+        })
 }
 
 pub(crate) fn retained_entry(path: &Path, blob: &Blob) -> Result<Entry> {

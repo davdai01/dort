@@ -316,10 +316,16 @@ pub(super) fn controls(app: &App) -> impl Iterator<Item = ui::ActionButton> {
                         || row.pinned.is_some() && row.state == "Blocked")
             }),
     );
+    let live = (
+        Action::SwitchToLive.label(),
+        "s",
+        Action::SwitchToLive,
+        app.action_reason(Action::SwitchToLive).is_none(),
+    );
     let managed = if app.inventory.details {
-        [pin, environment, edit, add, convert]
+        [live, pin, environment, edit, add, convert]
     } else {
-        [pin, environment, add, edit, convert]
+        [live, pin, environment, add, edit, convert]
     };
     let generated = [
         (

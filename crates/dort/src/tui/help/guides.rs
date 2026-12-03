@@ -68,6 +68,7 @@ impl Topic {
                     "Choose which files to apply" => "Apply reviews the active profiles, even with a filter on screen. To review a subset, press Space to mark the mappings and use Apply marked. Marks can be hidden by the filter.",
                     "Change what Dort manages" => "Add file mapping or Edit file mapping saves a declaration for later apply. Unmanage leaves a regular copy at the destination. Delete link removes the link at the destination. Both keep the repository source.",
                     "Pin a link" => "Select an installed live link and choose Pin version (p). In Git, choose Check incoming (i) to review updates. To restore a missing pinned link, choose Repair pin (p).",
+                    "Switch to live" => "Select a pinned link and choose Switch to live (s). Review the checkout source before approving. Future edits to that source appear at the Home path.",
                 )
             }
             Self::ManagedDetails => {
@@ -184,6 +185,8 @@ impl Topic {
                     "Read one entry" => GIT_PATCH,
                     "Choose the repository" => "Use More to choose a Git root or return to the current file repository. Refresh after changing files outside Dort.",
                     "Check incoming" => "Choose Check incoming (i) for a repository with pins. Review the remote and branch before fetching. Approve activation separately after reviewing the exact commit.",
+                    "Restore a version" => "Choose Versions (v), select a previous pinned commit, and press Enter to review. Read the effects, then press y to restore or Esc to cancel.",
+                    "Clean up old versions" => "Choose Clean up old versions (x) to review stored copies to remove permanently. The active and most recent restorable versions stay. Read the effects, then press y to remove or Esc to cancel.",
                 )
             }
             Self::Git(Comparison::Unstaged) => {

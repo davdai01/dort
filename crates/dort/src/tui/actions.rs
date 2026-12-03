@@ -555,6 +555,7 @@ impl Pending {
     }
     pub fn blocked(&self) -> bool {
         match self {
+            Self::Sync(preview) => preview.blocked(),
             Self::Files(plan) => plan.has_blockers(),
             Self::Batch(plan) => plan.has_blockers(),
             Self::Environment(p) => p.blocked(),
@@ -566,7 +567,7 @@ impl Pending {
     }
     pub fn approve(self, removal: Option<&str>) -> Result<Approved> {
         match self {
-            Self::Sync(preview) => Ok(Approved::Sync(preview.approve())),
+            Self::Sync(preview) => preview.approve().map(Approved::Sync),
             Self::Secret(prepared) => Ok(Approved::Secret(prepared.approve())),
             Self::AddSecret(root, preview) => {
                 let id = preview
@@ -671,9 +672,17 @@ impl Approved {
         let (operation, transaction_id, repository) = match self {
             Self::Sync(approval) => match approval {
                 sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
+                sync::Approval::Cleanup(approval) => {
+                    return approval.execute().map(Output::Cleanup);
+                }
                 sync::Approval::Change(approval) => {
                     let result = approval.execute_with_observer(observer)?;
-                    ("Pinned version change", Some(result.transaction_id), None)
+                    let operation = match result.review.action {
+                        dort_core::sync::Action::SwitchToLive => "Switch to live",
+                        dort_core::sync::Action::RestoreVersion => sync::RESTORE_LABEL,
+                        _ => "Pinned version change",
+                    };
+                    (operation, Some(result.transaction_id), None)
                 }
             },
             Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
@@ -937,6 +946,9 @@ pub enum Task {
     Diagnostics,
     HostValues,
     Git(super::git::Read),
+    Versions(PathBuf),
+    ReviewCleanup(PathBuf),
+    ReviewRestoreVersion(PathBuf, dort_core::pins::CommitOid),
     ReviewIncoming {
         root: PathBuf,
         remote: String,
@@ -944,7 +956,7 @@ pub enum Task {
     },
     ReviewPin {
         id: String,
-        repair: bool,
+        action: sync::FileAction,
     },
     GitPreview(super::git::PreviewRead),
     ToolsSettingsDetect {
@@ -1038,6 +1050,8 @@ pub enum Output {
     Diagnostics(Diagnostics),
     HostValues(Vec<dort_core::generated::HostValue>),
     Git(super::git::Metadata),
+    Versions(dort_core::sync::Versions),
+    Cleanup(dort_core::sync::CleanupOutcome),
     Incoming(dort_core::sync::Incoming),
     GitPreview(super::git::PreviewReport),
     ToolsSettingsDetected(crate::services::inspection_defaults::SettingsEditor),
@@ -1369,6 +1383,19 @@ pub fn perform_scoped_with_install_progress(
         })),
         Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
         Task::Git(read) => read.perform().map(Output::Git),
+        Task::Versions(root) => dort_core::sync::versions(host, &root).map(Output::Versions),
+        Task::ReviewCleanup(root) => {
+            let preview = dort_core::sync::CleanupPreview::prepare(host, &root)?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Cleanup(
+                Box::new(preview),
+            ))))
+        }
+        Task::ReviewRestoreVersion(root, commit) => {
+            let preview = dort_core::sync::Preview::restore_version(host, &root, commit)?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
+                Box::new(preview),
+            ))))
+        }
         Task::ReviewIncoming {
             root,
             remote,
@@ -1384,13 +1411,9 @@ pub fn perform_scoped_with_install_progress(
                 Box::new(preview),
             ))))
         }
-        Task::ReviewPin { id, repair } => {
+        Task::ReviewPin { id, action } => {
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
-            let preview = if repair {
-                dort_core::sync::Preview::repair(host, &root, &id)?
-            } else {
-                sync::pin(host, &root, &id)?
-            };
+            let preview = action.review(host, &root, &id)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
                 Box::new(preview),
             ))))
