@@ -76,7 +76,9 @@ jobs:
           python3 scripts/check-prose.py --self-test
           python3 scripts/check-prose.py
       - name: Disposable HOME workflow
-        run: python3 .pi/skills/verify-dort/drive.py smoke
+        run: |
+          python3 .pi/skills/verify-dort/test_drive.py
+          python3 .pi/skills/verify-dort/drive.py smoke
       - name: Shared TUI design boundary
         run: |
           python3 scripts/check-tui-style.py --self-test

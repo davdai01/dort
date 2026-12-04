@@ -56,6 +56,21 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(list(self.scratch.iterdir()), [])
         self.assertEqual(list(drive.STORE.iterdir()), [])
 
+    def test_smoke_reports_a_cleanup_failure_without_marking_the_run_cleaned(self):
+        def denied(_path, ignore_errors=False):
+            if not ignore_errors:
+                raise PermissionError("denied")
+
+        with patch.object(drive.shutil, "rmtree", denied):
+            with self.assertRaises(SystemExit) as exit_status:
+                drive.command_smoke(None)
+        self.assertEqual(exit_status.exception.code, 1)
+        run, = drive.STORE.iterdir()
+        data = drive.load(run.name)
+        self.assertTrue(Path(data["home"]).is_dir())
+        self.assertFalse(data.get("cleaned", False))
+        self.assertEqual(len(list(drive.evidence_dir(run.name).glob("*.txt"))), 3)
+
     def test_smoke_cleans_its_scratch_after_doctor_failure(self):
         self.failure = "doctor"
         with self.assertRaises(SystemExit) as exit_status:
