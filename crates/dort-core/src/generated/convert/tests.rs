@@ -179,6 +179,91 @@ fn each_partial_boundary_resumes_twice_and_converges() {
 }
 
 #[test]
+fn recovery_refuses_completed_effects_that_changed_before_the_mapping_write() {
+    for changed in [
+        "missing destination",
+        "template bytes",
+        "template mode",
+        "template type",
+        "destination mode",
+        "destination bytes",
+        "receipt",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let f = Fixture::new(&root.path().canonicalize().unwrap());
+        let stopped = f
+            .approve()
+            .execute_at(|at| {
+                if at == Boundary::Mapping {
+                    Err(Errno::IO)
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        let ConvertOutcome::NeedsRecovery { completed, .. } = stopped else {
+            panic!("expected interrupted conversion before testing {changed}");
+        };
+        assert_eq!(
+            completed,
+            [ConversionStep::TemplateFile, ConversionStep::Destination]
+        );
+        match changed {
+            "missing destination" => fs::remove_file(&f.dest).unwrap(),
+            "template bytes" => fs::write(f.template(), "edited\n").unwrap(),
+            "template mode" => {
+                fs::set_permissions(f.template(), fs::Permissions::from_mode(0o600)).unwrap()
+            }
+            "template type" => {
+                fs::remove_file(f.template()).unwrap();
+                symlink(f.repo.join("source"), f.template()).unwrap();
+            }
+            "destination mode" => {
+                fs::set_permissions(&f.dest, fs::Permissions::from_mode(0o644)).unwrap()
+            }
+            "destination bytes" => fs::write(&f.dest, "edited\n").unwrap(),
+            "receipt" => f
+                .slot()
+                .replace(DeploymentRecord {
+                    deployed: Stamp::new(b"other bytes", Mode(0o640)),
+                    retained: Some(f.repo.join("source")),
+                    recreation: None,
+                })
+                .unwrap(),
+            _ => unreachable!(),
+        }
+        let before = pending_conversion(&f.host).unwrap().unwrap();
+        let outcome = recover_conversion(&f.host).unwrap().unwrap();
+        assert!(
+            matches!(outcome, ConvertOutcome::NeedsRecovery { .. }),
+            "{changed}: {outcome:?}"
+        );
+        assert_eq!(f.manifest().mode, FileMode::Link, "{changed}");
+        assert_eq!(
+            pending_conversion(&f.host).unwrap(),
+            Some(before),
+            "{changed}"
+        );
+    }
+}
+
+#[test]
+fn normal_write_gates_refuse_an_interrupted_conversion() {
+    let root = tempfile::tempdir().unwrap();
+    let f = Fixture::new(&root.path().canonicalize().unwrap());
+    let stopped = f.approve().execute_at(|_| Err(Errno::IO)).unwrap();
+    assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
+    let lock = WriterLock::acquire(&f.host);
+    let journal = journal::ensure_writable(&f.host);
+    assert!(
+        lock.is_err() && journal.is_err(),
+        "lock blocked: {}; journal blocked: {}",
+        lock.is_err(),
+        journal.is_err()
+    );
+}
+
+#[test]
 fn a_changed_source_refuses_the_stale_approval_and_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let f = Fixture::new(&root.path().canonicalize().unwrap());

@@ -362,6 +362,85 @@ fn remove_binds_selected_id_and_optional_guard_must_match_retaining_source() {
     );
 }
 #[test]
+fn interrupted_conversion_blocks_normal_init_until_explicit_recovery() {
+    use dort_core::{
+        context::HostContext,
+        local::{LocalConfig, repository_state_path},
+    };
+    let s = Sandbox::new();
+    s.init();
+    fs::write(s.repo.join("dort.toml"), "schema = 1\n[[files]]\nid = 'settings'\nmode = 'link'\nsource = 'settings.sh'\ntarget = '~/settings'\n").unwrap();
+    let source = s.repo.join("settings.sh");
+    fs::write(&source, "keep\n").unwrap();
+    std::os::unix::fs::symlink(&source, s.home.join("settings")).unwrap();
+    let host = HostContext::new(
+        s.home.clone(),
+        None,
+        None,
+        dort_core::platform::Platform::detect().unwrap(),
+        dort_core::platform::Architecture::detect().unwrap(),
+    )
+    .unwrap();
+    let local = LocalConfig::load(&host).unwrap();
+    let id = local.repositories.keys().next().unwrap();
+    let generated = repository_state_path(&host, id).unwrap().join("generated");
+    fs::create_dir_all(&generated).unwrap();
+    fs::set_permissions(&generated, fs::Permissions::from_mode(0o755)).unwrap();
+    let stopped = s
+        .repo()
+        .args(["--json", "--yes", "files", "convert-generated", "settings"])
+        .assert();
+    let status: serde_json::Value = serde_json::from_slice(&stopped.get_output().stdout).unwrap();
+    assert_eq!(status["outcome"], "needs_recovery");
+    fs::set_permissions(&generated, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let list = s
+        .cmd()
+        .args(["--json", "recovery", "list"])
+        .assert()
+        .code(4);
+    let list: serde_json::Value = serde_json::from_slice(&list.get_output().stdout).unwrap();
+    assert_eq!(list["write_blocked"], true);
+    assert!(list["pending_conversion"].is_object());
+    let other = s.root.join("other");
+    fs::create_dir_all(other.join(".git")).unwrap();
+    fs::write(other.join("dort.toml"), "schema = 1\n").unwrap();
+    let register = || {
+        s.cmd()
+            .args(["--json", "--yes", "init"])
+            .arg(&other)
+            .assert()
+    };
+    register().code(2);
+    let registered = || {
+        LocalConfig::load(&host)
+            .unwrap()
+            .repositories
+            .values()
+            .any(|record| record.root == other)
+    };
+    assert!(!registered());
+    let review = s
+        .cmd()
+        .args(["--json", "recovery", "recover-conversion", "--dry-run"])
+        .assert()
+        .success();
+    let review: serde_json::Value = serde_json::from_slice(&review.get_output().stdout).unwrap();
+    assert_eq!(review["pending_conversion"], list["pending_conversion"]);
+    assert_eq!(review["pending_conversion"].as_object().unwrap().len(), 4);
+    s.cmd()
+        .args(["--json", "--yes", "recovery", "recover-conversion"])
+        .assert()
+        .success();
+    register().success();
+    assert!(registered());
+    assert_eq!(
+        fs::read_to_string(s.home.join("settings")).unwrap(),
+        "keep\n"
+    );
+}
+
+#[test]
 fn failed_bootstrap_blocks_writes_until_explicit_abandon_and_dry_runs_stay_readonly() {
     let s = Sandbox::new();
     let missing = s.root.join("new");

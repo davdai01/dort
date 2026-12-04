@@ -260,6 +260,60 @@ fn pending_conversion_shows_in_recovery_and_finishing_it_converges() {
     assert_eq!(manifest.files[0].mode, dort_core::model::FileMode::Template);
 }
 
+#[test]
+fn conversion_recovery_approval_does_not_resume_a_new_intent_at_the_same_target() {
+    use dort_core::generated::{Convert, ConvertOutcome, pending_conversion, recover_conversion};
+    use std::os::unix::fs::PermissionsExt;
+    let mut w = Workshop::new(100, 24);
+    let (source, target) = w.link("keep\n");
+    let link_mapping = w.manifest();
+    let record = record_folder(&w);
+    let interrupt = || {
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o755)).unwrap();
+        let stopped = Convert::prepare(&w.host, None, "settings", &[])
+            .unwrap()
+            .approve()
+            .execute()
+            .unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
+        pending_conversion(&w.host).unwrap().unwrap()
+    };
+    let first = interrupt();
+    destination(&mut w.app, Tab::Recovery, w.width, w.height);
+    w.app
+        .complete_task(perform(Task::History, &w.host, None, |_| Ok(())));
+    w.app.complete_task(perform(
+        Task::ReviewConversionRecovery,
+        &w.host,
+        None,
+        |_| Ok(()),
+    ));
+    let stale_approval = approve_ready(&mut w.app, w.width, w.height).unwrap();
+    assert!(matches!(
+        recover_conversion(&w.host).unwrap(),
+        Some(ConvertOutcome::Converted(_))
+    ));
+
+    fs::write(w.repo.join("dort.toml"), &link_mapping).unwrap();
+    fs::remove_file(w.repo.join("templates/settings.jinja")).unwrap();
+    fs::remove_file(&target).unwrap();
+    std::os::unix::fs::symlink(&source, &target).unwrap();
+    let second = interrupt();
+    assert_eq!(
+        serde_json::to_value(first).unwrap(),
+        serde_json::to_value(&second).unwrap()
+    );
+    let result = perform(stale_approval, &w.host, None, |_| Ok(()));
+    let mapping = w.manifest();
+    assert!(
+        matches!(result, Err(dort_core::Error::Invalid(_))),
+        "stale approval was accepted; manifest: {mapping}"
+    );
+    assert_eq!(mapping, link_mapping);
+    assert_eq!(pending_conversion(&w.host).unwrap(), Some(second));
+}
+
 fn record_folder(w: &Workshop) -> std::path::PathBuf {
     let local = dort_core::local::LocalConfig::load(&w.host).unwrap();
     let id = local.repositories.keys().next().unwrap().clone();
