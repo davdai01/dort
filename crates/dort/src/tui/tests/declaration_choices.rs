@@ -14,7 +14,7 @@ fn provider_dropdown_opens_by_click_or_key_and_review_button_stays_separate() {
     assert!(click_label(&mut app, 80, 24, "npm").is_none());
     assert!(key(&mut app, KeyCode::Enter).is_none());
     assert!(render(&app, 80, 24).contains("[npm ▾] Enter/Space"));
-    assert!(app.preview.is_none() && app.receipt.is_none());
+    assert!(app.preview.is_none() && app.result.receipt.is_none());
     assert_eq!(fs::read(f.repo.join("dort.toml")).unwrap(), original);
 
     for open in [KeyCode::Enter, KeyCode::Char(' ')] {
@@ -81,6 +81,6 @@ fn provider_choices_retain_independent_even_empty_drafts_without_execution() {
     assert!(app.tools_view.declaration.controls().contains(&3));
     assert!(key(&mut app, KeyCode::F(4)).is_none());
     assert!(!app.tools_view.declaration.controls().contains(&3));
-    assert!(app.preview.is_none() && app.receipt.is_none());
+    assert!(app.preview.is_none() && app.result.receipt.is_none());
     assert_eq!(fs::read(f.repo.join("dort.toml")).unwrap(), original);
 }

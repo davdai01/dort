@@ -84,7 +84,7 @@ A template reads three kinds of value:
 | `{{ host.os }}` | This computer, on every template | Nothing, read at review time |
 | `{{ local.name }}` | Private settings for this machine, after you list `name` in `local_inputs` | Dort's local state only, never Git |
 
-`{{ name }}` is a shorthand for `{{ inputs.name }}`. Host values need no declaration. Store only local names in the manifest. Set non-secret values in [Files / Generated](commands.md#generated-files).
+`{{ name }}` is a shorthand for `{{ inputs.name }}`. Host values need no declaration. Store only local names in the manifest. Set non-secret values in [Files / Generated](commands-generated.md#generated-files).
 
 ```toml
 [[files]]

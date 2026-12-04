@@ -48,6 +48,20 @@ enum ResultNext {
     RecoverRun,
 }
 
+#[derive(Default)]
+pub(super) struct ResultState {
+    pub(super) message: Option<String>,
+    pub(super) receipt: Option<super::task_surfaces::Receipt>,
+    pub(super) visible: bool,
+    next: Option<ResultNext>,
+}
+
+enum WorkState {
+    Idle,
+    Running { writing: bool, exit_after: bool },
+    Quit,
+}
+
 pub struct App {
     pub(super) open_secret_editor: Option<(PathBuf, String)>,
     pub(super) open_lazygit: Option<PathBuf>,
@@ -70,10 +84,7 @@ pub struct App {
     pub tools_view: super::tools::State,
     pub form_focus: Option<&'static str>,
     pub(super) draft_exit: Option<DraftExit>,
-    pub result: Option<String>,
-    pub receipt: Option<super::task_surfaces::Receipt>,
-    pub show_result: bool,
-    result_next: Option<ResultNext>,
+    pub(super) result: ResultState,
     pub(super) manifest_tool_results: Vec<(String, &'static str)>,
     pub activity: Option<super::task_surfaces::Activity>,
     pub reviewed_activity: Option<super::task_surfaces::Activity>,
@@ -103,10 +114,7 @@ pub struct App {
     pub preview: Option<Preview>,
     #[cfg(test)]
     pub confirmation: Option<()>,
-    pub busy: bool,
-    pub writing: bool,
-    pub exit_requested: bool,
-    pub quit: bool,
+    work: WorkState,
     pub dry_run: bool,
     preview_only_locked: bool,
     pub status: super::components::StatusText,
@@ -185,10 +193,7 @@ impl App {
             tools_view: Default::default(),
             form_focus: None,
             draft_exit: None,
-            result: None,
-            receipt: None,
-            show_result: false,
-            result_next: None,
+            result: ResultState::default(),
             manifest_tool_results: vec![],
             activity: None,
             reviewed_activity: None,
@@ -220,10 +225,7 @@ impl App {
             preview: None,
             #[cfg(test)]
             confirmation: None,
-            busy: false,
-            writing: false,
-            exit_requested: false,
-            quit: false,
+            work: WorkState::Idle,
             dry_run,
             preview_only_locked: dry_run,
             status: "Loading read-only data...".into(),
@@ -231,6 +233,40 @@ impl App {
             failed_write: false,
         }
     }
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(self.work, WorkState::Running { .. })
+    }
+
+    pub(super) fn is_writing(&self) -> bool {
+        matches!(self.work, WorkState::Running { writing: true, .. })
+    }
+
+    pub(super) fn exit_requested(&self) -> bool {
+        matches!(
+            self.work,
+            WorkState::Running {
+                exit_after: true,
+                ..
+            }
+        )
+    }
+
+    pub(super) fn should_quit(&self) -> bool {
+        matches!(self.work, WorkState::Quit)
+    }
+
+    pub(super) fn request_quit(&mut self) {
+        self.git_view.discard_preview();
+        if let WorkState::Running { exit_after, .. } = &mut self.work {
+            *exit_after = true;
+            self.status =
+                "Exit requested; waiting for the active worker. Approved writes run to completion."
+                    .into();
+        } else {
+            self.work = WorkState::Quit;
+        }
+    }
+
     pub fn start(&mut self, writing: bool) {
         self.hits.invalidate_review();
         self.motion.reset();
@@ -239,8 +275,10 @@ impl App {
         self.details_scroll = 0;
         self.failed_write = false;
         self.failure = None;
-        self.busy = true;
-        self.writing = writing;
+        self.work = WorkState::Running {
+            writing,
+            exit_after: self.exit_requested(),
+        };
         self.status = if writing {
             "Executing approved operation; quit waits for completion."
         } else {
@@ -250,7 +288,7 @@ impl App {
         super::discover_content::sync(self, self.viewport.0, self.viewport.1);
     }
     pub(super) fn complete_task(&mut self, result: dort_core::Result<Output>) -> Option<Task> {
-        if !self.writing
+        if !self.is_writing()
             && let Err(error) = &result
             && let Some(text) = super::actions::input_problem(error)
             && self.show_input_problem(text)
@@ -312,19 +350,19 @@ impl App {
             return None;
         }
         self.hits.invalidate_review();
-        let writing = self.writing;
+        let writing = self.is_writing();
         let activity = self.activity.take();
         self.failed_write = (writing || blocked) && result.is_err();
-        self.busy = false;
-        self.writing = false;
-        if self.exit_requested {
-            self.quit = true;
-        }
+        self.work = if self.exit_requested() || self.should_quit() {
+            WorkState::Quit
+        } else {
+            WorkState::Idle
+        };
         if result.is_ok() {
             self.retry = None;
         }
         if !matches!(&result, Ok(Output::Data(_) | Output::History { .. })) {
-            self.result_next = None;
+            self.result.next = None;
         }
         let task = match result {
             Ok(Output::ToolsInstalledPreview(preview)) => {
@@ -354,7 +392,7 @@ impl App {
                     recovery,
                 });
                 self.write_warning |= writing && !blocked;
-                self.show_result = false;
+                self.result.visible = false;
                 self.git_view.failed();
                 self.details_scroll = 0;
                 self.status = if blocked {
@@ -397,9 +435,9 @@ impl App {
                 {
                     page.mark_selected_saved();
                 }
-                self.result = Some(crate::services::secrets::receipt(&result));
+                self.result.message = Some(crate::services::secrets::receipt(&result));
                 self.status = "".into();
-                self.show_result = true;
+                self.result.visible = true;
                 None
             }
             Ok(Output::LocalInputs(id, rows)) => {
@@ -412,10 +450,10 @@ impl App {
             Ok(Output::LocalInputSaved(changed)) => {
                 self.draft_exit = None;
                 self.shell.back();
-                self.receipt = None;
-                self.show_result = true;
+                self.result.receipt = None;
+                self.result.visible = true;
                 self.details_scroll = 0;
-                self.result = Some(format!(
+                self.result.message = Some(format!(
                     "{}\nPreview the generated file to see its output.",
                     if changed {
                         "Local settings saved on this machine."
@@ -453,8 +491,8 @@ impl App {
             Ok(Output::TemplateWritten(outcome, rows)) => {
                 self.clear_template_form();
                 self.shell.back();
-                self.receipt = None;
-                self.show_result = true;
+                self.result.receipt = None;
+                self.result.visible = true;
                 self.details_scroll = 0;
                 let mut text = crate::services::template_files::outcome(&outcome);
                 match rows {
@@ -464,7 +502,7 @@ impl App {
                         text.push_str(&format!("\nCould not refresh template files: {error}\n"));
                     }
                 }
-                self.result = Some(text);
+                self.result.message = Some(text);
                 self.status = match &outcome {
                     dort_core::template_files::Outcome::NeedsAttention { .. } => {
                         "Template change needs attention"
@@ -493,7 +531,8 @@ impl App {
                 rows,
                 error,
                 generated_recovery,
-            }) => self.accept_history(rows, error, generated_recovery),
+                conversion_recovery,
+            }) => self.accept_history(rows, error, generated_recovery, conversion_recovery),
             Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report),
             Ok(Output::HostValues(values)) => self.accept_host_values(values),
             Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),
@@ -520,9 +559,9 @@ impl App {
             }
             Ok(Output::Cleanup(outcome)) => {
                 self.shell.back();
-                self.receipt = None;
-                self.result = Some(outcome.human());
-                self.show_result = true;
+                self.result.receipt = None;
+                self.result.message = Some(outcome.human());
+                self.result.visible = true;
                 self.details_scroll = 0;
                 self.status = if outcome.failure.is_some() {
                     "Cleanup stopped"
@@ -539,8 +578,8 @@ impl App {
                         Pending::Sync(crate::services::sync::Preview::Change(review)),
                     ),
                     other => {
-                        self.result = Some(other.human());
-                        self.show_result = true;
+                        self.result.message = Some(other.human());
+                        self.result.visible = true;
                         self.details_scroll = 0;
                         None
                     }
@@ -569,7 +608,9 @@ impl App {
             Ok(Output::Selected(repository, data)) => self.accept_selected(repository, data),
             Ok(Output::IgnoredPaths(paths)) => self.accept_ignored_paths(paths),
             Ok(Output::Preview(Pending::ToolDeclaration(_)))
-                if self.tab != Tab::Tools || !self.tools_view.declaration_open || self.quit =>
+                if self.tab != Tab::Tools
+                    || !self.tools_view.declaration_open
+                    || self.should_quit() =>
             {
                 None
             }
@@ -592,27 +633,27 @@ impl App {
                 None
             }
             Ok(Output::EnvironmentRecord(run)) => {
-                self.receipt = None;
-                self.result_next = run
+                self.result.receipt = None;
+                self.result.next = run
                     .as_ref()
                     .filter(|run| !run.abandoned() && !run.complete())
                     .map(|_| ResultNext::RecoverRun);
-                self.result = Some(run.map_or_else(
+                self.result.message = Some(run.map_or_else(
                     || "No environment run for this repository.".into(),
                     |run| run.human(),
                 ));
-                self.show_result = true;
+                self.result.visible = true;
                 self.details_scroll = 0;
                 self.status = "Latest environment run for the selected repository.".into();
                 None
             }
             Ok(Output::EnvironmentRun(run)) => {
-                self.receipt = None;
+                self.result.receipt = None;
                 if !run.abandoned() && !run.complete() {
-                    self.result_next = Some(ResultNext::RecoverRun);
+                    self.result.next = Some(ResultNext::RecoverRun);
                 }
-                self.result = Some(run.human());
-                self.show_result = true;
+                self.result.message = Some(run.human());
+                self.result.visible = true;
                 self.details_scroll = 0;
                 self.status = if run.abandoned() {
                     "Environment run abandoned. Completed effects were kept.".into()
@@ -634,12 +675,12 @@ impl App {
             }
             Ok(Output::CloneNeedsRepair { repository, reason }) => {
                 self.shell.back();
-                self.receipt = None;
-                self.result = Some(format!(
+                self.result.receipt = None;
+                self.result.message = Some(format!(
                     "Clone kept at {repository:?}.\n\n{reason}\n\nRepair dort.toml before attaching the repository."
                 ));
-                self.result_next = Some(ResultNext::Repair(repository));
-                self.show_result = true;
+                self.result.next = Some(ResultNext::Repair(repository));
+                self.result.visible = true;
                 self.details_scroll = 0;
                 self.status = "Cloned. The manifest needs repair.".into();
                 None
@@ -649,14 +690,14 @@ impl App {
                     self.shell.init_draft = draft.repository().display().to_string();
                 }
                 self.shell.back();
-                self.receipt = None;
-                self.result = Some(format!(
+                self.result.receipt = None;
+                self.result.message = Some(format!(
                     "Saved repaired manifest. The folder is still unregistered.\n\nPrivate backup: {backup:?}\n\nReview Create/attach for this exact folder to register it."
                 ));
-                self.show_result = true;
+                self.result.visible = true;
                 self.details_scroll = 0;
                 self.status = "Manifest repaired. Review attaching the repository next.".into();
-                self.result_next = Some(ResultNext::Attach);
+                self.result.next = Some(ResultNext::Attach);
                 None
             }
             Ok(Output::Completed(completion)) => self.accept_completed(completion, activity),
@@ -835,7 +876,7 @@ impl App {
         super::discover_content::sync(self, self.viewport.0, self.viewport.1);
     }
     pub(super) fn result_action(&self, code: KeyCode) -> Option<Action> {
-        match (&self.result_next, code) {
+        match (&self.result.next, code) {
             (Some(ResultNext::Repair(_)), KeyCode::Char('m')) => Some(Action::RepairClone),
             (Some(ResultNext::Attach), KeyCode::Char('a')) => Some(Action::AttachRepaired),
             (Some(ResultNext::RecoverRun), KeyCode::Char('s')) => Some(Action::EnvironmentResume),
@@ -855,9 +896,9 @@ impl App {
             || self.more.is_some()
             || self.choice.is_some()
             || self.draft_exit.is_some()
-            || self.busy
+            || self.is_busy()
             || self.error.is_some()
-            || self.show_result
+            || self.result.visible
             || self.preview.is_some()
         {
             return None;
@@ -982,10 +1023,10 @@ impl App {
             .as_ref()
             .is_some_and(|data| data.overview.is_some())
             && self.dialog_title().is_none()
-            && !self.busy
+            && !self.is_busy()
             && self.error.is_none()
             && self.preview.is_none()
-            && !self.show_result
+            && !self.result.visible
             && self.shell.overlay.is_none()
             && !self.text_entry()
             && self.batch_editor.as_ref().is_none_or(|editor| !editor.open)
@@ -1077,12 +1118,12 @@ impl App {
         self.git_view.sync_preview(
             self.tab == Tab::Git
                 && self.git.is_ok()
-                && !self.busy
-                && !self.quit
-                && !self.exit_requested
+                && !self.is_busy()
+                && !self.should_quit()
+                && !self.exit_requested()
                 && self.error.is_none()
                 && self.shell.overlay.is_none()
-                && !self.show_result
+                && !self.result.visible
                 && self.preview.is_none()
                 && self.viewport.0 >= 48
                 && self.viewport.1 >= 14,

@@ -99,6 +99,7 @@ fn recovery_search_preserves_raw_identity_and_never_hides_global_blockers() {
         matches!(key(&mut app, KeyCode::Char('x')), Some(Task::Bootstrap(r,t,_)) if r == "b".repeat(64) && t == "b".repeat(64))
     );
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![
             row(Some(3), Some(Phase::Preparing), None, 'b'),
             row(Some(2), Some(Phase::Completed), None, 'a'),
@@ -120,7 +121,7 @@ fn recovery_search_preserves_raw_identity_and_never_hides_global_blockers() {
     for c in "q?/".chars() {
         key(&mut app, KeyCode::Char(c));
     }
-    assert!(!app.quit);
+    assert!(!app.should_quit());
     assert_eq!(app.history.search.query, "q?/");
 }
 #[test]
@@ -164,6 +165,7 @@ fn unavailable_history_is_not_empty_or_an_actionable_stale_selection() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![],
         error: Some("unreadable state".into()),
         generated_recovery: None,
@@ -177,6 +179,7 @@ fn unavailable_history_is_not_empty_or_an_actionable_stale_selection() {
         Some(Task::History)
     ));
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![row(None, None, Some("unsafe\u{1b}[31m tail"), 'a')],
         error: None,
         generated_recovery: None,
@@ -199,6 +202,7 @@ fn preparing_table_enter_inspects_then_the_visible_action_uses_raw_identity() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![row(Some(3), Some(Phase::Preparing), None, 'b')],
         error: None,
         generated_recovery: None,
@@ -292,6 +296,7 @@ fn recovery_split_focus_survives_resize_and_compact_return() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: ('a'..='z')
             .map(|id| row(Some(3), Some(Phase::Preparing), None, id))
             .collect(),

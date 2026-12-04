@@ -75,7 +75,7 @@ fn forms_actions_and_search_keep_exact_drafts_scroll_and_focus() {
         for c in "private-draft-q?/".chars() {
             key(&mut app, KeyCode::Char(c));
         }
-        assert!(app.help.is_none() && !app.quit);
+        assert!(app.help.is_none() && !app.should_quit());
         let draft = app.shell.draft(form).to_owned();
         let target = app.shell.adoption.target.clone();
         app.shell.scroll = 3;
@@ -101,7 +101,7 @@ fn forms_actions_and_search_keep_exact_drafts_scroll_and_focus() {
         }
         key(&mut app, KeyCode::F(1));
         key(&mut app, KeyCode::Esc);
-        assert!(app.text_entry() && !app.quit);
+        assert!(app.text_entry() && !app.should_quit());
         let query = match tab {
             Tab::Files => &app.inventory.managed.query,
             Tab::Recovery => &app.history.search.query,
@@ -262,9 +262,9 @@ fn help_task_error_completion_and_picker_return_without_scope_changes() {
     key(&mut app, KeyCode::Char('?')); // background form is not the active text surface
     assert!(render(&app, 80, 24).contains("Work in progress"));
     inert(&mut app);
-    assert!(app.busy && app.writing);
+    assert!(app.is_busy() && app.is_writing());
     app.complete(Ok(Output::Data(Data::default())));
-    assert!(app.help.is_some() && !app.busy);
+    assert!(app.help.is_some() && !app.is_busy());
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.shell.init_draft, "private-draft");
     app.error = Some("private-cause".into());
@@ -275,12 +275,12 @@ fn help_task_error_completion_and_picker_return_without_scope_changes() {
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.error.as_deref(), Some("private-cause"));
     app.error = None;
-    app.show_result = true;
+    app.result.visible = true;
     key(&mut app, KeyCode::F(1));
     assert!(render(&app, 80, 24).contains("Check the outcome"));
     key(&mut app, KeyCode::Esc);
-    assert!(app.show_result);
-    app.show_result = false;
+    assert!(app.result.visible);
+    app.result.visible = false;
     app.shell.overlay = Some(Overlay::Ignored {
         paths: vec!["private-path".into()],
         selected: 0,
@@ -319,5 +319,5 @@ fn help_task_error_completion_and_picker_return_without_scope_changes() {
         80,
         24,
     );
-    assert!(app.exit_requested && !app.quit && app.busy);
+    assert!(app.exit_requested() && !app.should_quit() && app.is_busy());
 }

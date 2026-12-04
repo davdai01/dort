@@ -269,7 +269,7 @@ fn generated_fields_own_keys_until_esc_and_continue_accepts_a_click() {
     w.paste("theme={{ theme }}");
     w.press(KeyCode::Enter);
     w.press(KeyCode::Char('q'));
-    assert!(!w.app.quit);
+    assert!(!w.app.should_quit());
     w.press(KeyCode::F(4));
     assert!(w.screen().contains("theme={{ theme }}"));
     assert!(!w.screen().contains("Input: theme"));
@@ -355,12 +355,12 @@ fn dirty_generated_template_guards_another_workflow_and_quit_but_not_overlays() 
     w.press_with(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert!(w.screen().contains("quit Dort?"));
     w.press(KeyCode::Enter);
-    assert!(!w.app.quit);
+    assert!(!w.app.should_quit());
     assert!(w.screen().contains("Esc Leave field"));
     w.press_with(KeyCode::Char('n'), KeyModifiers::CONTROL);
     w.press(KeyCode::Char('d'));
     assert!(w.screen().contains("Session / Create or attach repository"));
-    assert!(!w.app.quit);
+    assert!(!w.app.should_quit());
 
     w.press(KeyCode::Esc);
     w.press(KeyCode::Esc);
@@ -370,7 +370,7 @@ fn dirty_generated_template_guards_another_workflow_and_quit_but_not_overlays() 
     w.press(KeyCode::Char('q'));
     assert!(w.screen().contains("quit Dort?"));
     w.press(KeyCode::Char('d'));
-    assert!(w.app.quit);
+    assert!(w.app.should_quit());
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn generated_navigation_is_clean_when_untouched_or_reverted() {
     assert!(w.screen().contains("Files / Managed"));
     assert!(!w.screen().contains("Discard unsaved changes?"));
     w.press(KeyCode::Char('q'));
-    assert!(w.app.quit);
+    assert!(w.app.should_quit());
 }
 
 #[test]
@@ -755,6 +755,7 @@ fn generated_local_inputs_from_empty_repository_to_deploy_and_update() {
         assert!(
             w.app
                 .result
+                .message
                 .as_ref()
                 .unwrap()
                 .contains("open Local inputs (l)")

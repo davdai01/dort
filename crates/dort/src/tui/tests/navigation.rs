@@ -73,7 +73,7 @@ fn vim_pages_use_the_rendered_viewport_and_filters_keep_text() {
         key(&mut app, KeyCode::Char(c));
     }
     assert_eq!(app.inventory.managed.query, "gg ;jk");
-    assert!(!app.quit);
+    assert!(!app.should_quit());
 }
 #[test]
 fn selected_keep_uses_u_while_jk_and_ctrl_u_keep_their_navigation_meaning() {
@@ -234,6 +234,7 @@ fn retained_review_viewports_keep_action_rows_aligned_for_recovery_git_and_ignor
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: (0..80)
             .map(|i| dort_core::journal::Diagnosis {
                 repository_id: format!("{i:064x}"),

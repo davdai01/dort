@@ -215,7 +215,7 @@ impl Topic {
         if app.error.is_some() {
             return Self::Error;
         }
-        if app.busy {
+        if app.is_busy() {
             return Self::Task;
         }
         if let Some(preview) = &app.preview {
@@ -234,7 +234,7 @@ impl Topic {
                 _ => Self::Preview,
             };
         }
-        if app.show_result {
+        if app.result.visible {
             return Self::Result;
         }
         if let Some(editor) = app.batch_editor.as_ref().filter(|e| e.open) {
@@ -339,7 +339,7 @@ pub fn text_input(app: &App) -> bool {
     if app.more.is_some() || app.choice.is_some() {
         return false;
     }
-    if app.busy || app.error.is_some() || app.show_result || app.preview.is_some() {
+    if app.is_busy() || app.error.is_some() || app.result.visible || app.preview.is_some() {
         return false;
     }
     if app.focused_reference().is_some()

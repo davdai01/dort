@@ -82,7 +82,7 @@ impl Fixture {
         app
     }
     fn unchanged(&self, app: &App, manifest: &str) {
-        assert!(app.preview.is_none() && app.receipt.is_none());
+        assert!(app.preview.is_none() && app.result.receipt.is_none());
         assert_eq!(
             fs::read_to_string(self.repo.join("dort.toml")).unwrap(),
             manifest

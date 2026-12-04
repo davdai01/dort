@@ -207,7 +207,7 @@ fn workflow_pages_keep_field_text_focus_until_the_form_is_left() {
             assert!(render(&app, size.0, size.1).starts_with("Dort /"));
             assert!(app.page_title().is_some());
             key(&mut app, KeyCode::Char('q'), size.0, size.1);
-            assert!(!app.quit);
+            assert!(!app.should_quit());
             let path = app.shell.init_draft.clone();
             let focused = app.shell.path_focused;
             key(&mut app, KeyCode::F(1), size.0, size.1);
@@ -322,7 +322,7 @@ fn dialogs_dim_the_background_and_dismiss_outside_without_forwarding_clicks() {
                 size.0,
                 size.1,
             );
-            assert!(task.is_none() && !app.quit);
+            assert!(task.is_none() && !app.should_quit());
             if which == 5 {
                 assert!(app.tools_view.declaration_open);
             }
@@ -404,7 +404,7 @@ fn direct_field_submission_is_preview_only_and_busy_navigation_explains_joined_w
         110,
         30,
     );
-    assert!(app.busy && app.interaction_notice.is_some());
+    assert!(app.is_busy() && app.interaction_notice.is_some());
     key(&mut app, KeyCode::Char('q'), 80, 24);
-    assert!(app.busy && app.exit_requested && !app.quit);
+    assert!(app.is_busy() && app.exit_requested() && !app.should_quit());
 }

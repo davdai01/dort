@@ -100,7 +100,7 @@ mod tests {
             80,
             24,
         );
-        let joined_exit_requested = app.exit_requested && !app.quit;
+        let joined_exit_requested = app.exit_requested() && !app.should_quit();
         let was_waiting = !worker.finished();
         // Simulate rendering/input failure: dropping the owned worker must join it.
         let cleanup = thread::spawn(move || drop(worker));

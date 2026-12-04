@@ -1,5 +1,7 @@
-//! Prepares and dispatches actions over core services.
-use crate::services::{BootstrapApproval, BootstrapPreview, FileApproval, generated_update, sync};
+use crate::services::{
+    BootstrapApproval, BootstrapPreview, FileApproval, generated_update,
+    recovery::Status as RecoveryStatus, sync,
+};
 use dort_core::{
     Error, Result,
     adoption::Event,
@@ -144,10 +146,8 @@ pub fn load_scoped(
     repository: Option<&Path>,
     requested: &[String],
 ) -> Result<Data> {
-    let (history, history_error) = match journal::diagnose(host) {
-        Ok(rows) => (rows, None),
-        Err(error) => (vec![], Some(diagnostic(&error))),
-    };
+    let recovery = RecoveryStatus::read(host);
+    let (history, history_error) = history_rows(recovery.transactions);
     let mut overview = Overview {
         host: host.clone(),
         registered: None,
@@ -381,19 +381,22 @@ pub fn load_scoped(
         files_error,
         history,
         history_error,
-        generated_recovery: generated_recovery(host),
-        conversion_recovery: conversion_recovery(host),
+        generated_recovery: recovery_notice(recovery.update),
+        conversion_recovery: recovery_notice(recovery.conversion),
     })
 }
 
-fn conversion_recovery(host: &HostContext) -> ConversionRecovery {
-    pending_conversion(host)
-        .transpose()
-        .map(|result| result.map_err(|error| diagnostic(&error)))
+fn history_rows(
+    result: Result<Vec<journal::Diagnosis>>,
+) -> (Vec<journal::Diagnosis>, Option<String>) {
+    match result {
+        Ok(rows) => (rows, None),
+        Err(error) => (vec![], Some(diagnostic(&error))),
+    }
 }
 
-fn generated_recovery(host: &HostContext) -> GeneratedRecovery {
-    pending_update(host)
+fn recovery_notice<T>(result: Result<Option<T>>) -> Option<std::result::Result<T, String>> {
+    result
         .transpose()
         .map(|result| result.map_err(|error| diagnostic(&error)))
 }
@@ -1046,6 +1049,7 @@ pub enum Output {
         rows: Vec<journal::Diagnosis>,
         error: Option<String>,
         generated_recovery: GeneratedRecovery,
+        conversion_recovery: ConversionRecovery,
     },
     Diagnostics(Diagnostics),
     HostValues(Vec<dort_core::generated::HostValue>),
@@ -1352,14 +1356,13 @@ pub fn perform_scoped_with_install_progress(
         Task::DiscoveryTree(read) => Ok(Output::DiscoveryTree(read.perform())),
         Task::DiscoverContent(read) => Ok(Output::DiscoverContent(read.perform(host))),
         Task::History => {
-            let (rows, error) = match journal::diagnose(host) {
-                Ok(rows) => (rows, None),
-                Err(error) => (vec![], Some(diagnostic(&error))),
-            };
+            let status = RecoveryStatus::read(host);
+            let (rows, error) = history_rows(status.transactions);
             Ok(Output::History {
                 rows,
                 error,
-                generated_recovery: generated_recovery(host),
+                generated_recovery: recovery_notice(status.update),
+                conversion_recovery: recovery_notice(status.conversion),
             })
         }
         Task::Diagnostics => Ok(Output::Diagnostics(Diagnostics {

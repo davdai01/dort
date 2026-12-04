@@ -191,13 +191,13 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
     if app.preview.is_some() {
         return result;
     }
-    if !app.busy
+    if !app.is_busy()
         && (app.page_title().is_some() || app.dialog_title().is_some())
         && !matches!(&app.shell.overlay, Some(Overlay::Secrets(page)) if page.is_destination())
         && !(app.tab == Tab::Tools
             && app.tools_view.at_root()
             && app.error.is_none()
-            && !app.show_result)
+            && !app.result.visible)
         && !result.iter().any(|a| a.key == "Esc")
     {
         result.push(ui::ActionButton {
@@ -234,10 +234,10 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
         && (app.page_title().is_none()
             || matches!(app.tab, Tab::Files | Tab::Recovery)
             || app.tab == Tab::Git && !app.git_view.editing_root)
-        && !app.busy
+        && !app.is_busy()
         && app.preview.is_none()
         && app.error.is_none()
-        && !app.show_result
+        && !app.result.visible
     {
         for entry in super::context::entries(app) {
             if !result
@@ -412,7 +412,7 @@ pub(super) fn strip_actions(
         && app.choice.is_none()
         && app.help.is_none()
         && app.draft_exit.is_none()
-        && !app.busy;
+        && !app.is_busy();
     let mut shown: Vec<ui::ActionButton> = Vec::new();
     let mut hidden: Vec<ui::ActionButton> = Vec::new();
     let mut used = 0usize;
@@ -671,7 +671,7 @@ fn scope_header(app: &App, width: u16) -> Option<(String, Option<String>)> {
         };
         format!("Profiles: {names}")
     };
-    if app.dialog_title().is_some() || app.error.is_some() || app.busy || app.show_result {
+    if app.dialog_title().is_some() || app.error.is_some() || app.is_busy() || app.result.visible {
         return None;
     }
     if let Some(review) = &app.preview {
@@ -804,7 +804,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         || app.choice.is_some()
         || app.draft_exit.is_some()
         || draft_about.is_some();
-    if !foreground && !app.busy {
+    if !foreground && !app.is_busy() {
         let bottom_line = |body: &mut Rect| {
             body.height = body.height.saturating_sub(1);
             Rect::new(body.x, body.bottom(), body.width, 1)
@@ -818,7 +818,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 bottom_line(&mut body),
             );
         }
-        if app.error.is_none() && !app.show_result && body.height > 0 {
+        if app.error.is_none() && !app.result.visible && body.height > 0 {
             if let Some(notice) = app.interaction_notice {
                 let height = (1 + notice.len().div_ceil(usize::from(body.width).max(1)) as u16)
                     .min(3)
@@ -849,7 +849,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         (body, areas.footer)
     };
     if !foreground {
-        if app.error.is_some() || app.busy || (app.show_result && app.preview.is_none()) {
+        if app.error.is_some() || app.is_busy() || (app.result.visible && app.preview.is_none()) {
             super::task_surfaces::draw(
                 frame,
                 body,
@@ -885,7 +885,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                             }
                         }
                     }
-                    app.git_view.draw(frame, body, app.busy, &app.hits);
+                    app.git_view.draw(frame, body, app.is_busy(), &app.hits);
                 }
                 Tab::Tools if app.tools_view.landing() => {
                     super::declared_tools::draw(frame, body, app)

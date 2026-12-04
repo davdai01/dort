@@ -147,7 +147,7 @@ fn workbench_has_semantic_styles_and_selected_identity_at_all_supported_sizes() 
 #[test]
 fn file_details_show_selected_blocker_before_file_types_and_old_result() {
     let mut app = files_app();
-    app.result = Some("Earlier operation finished".into());
+    app.result.message = Some("Earlier operation finished".into());
     let (w, h) = (80, 40);
     app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), w, h);
     let b = buffer(&app, w, h);
@@ -462,6 +462,7 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![
             history_row(None, None, Some("synthetic corrupt tail"), 'a'),
             history_row(Some(3), Some(Phase::Preparing), None, 'b'),
@@ -542,6 +543,7 @@ fn recovery_details_distinguish_sections_fields_and_status() {
         let mut app = App::new(false);
         app.tab = Tab::Recovery;
         app.complete(Ok(Output::History {
+            conversion_recovery: None,
             rows: vec![history_row(Some(1), Some(phase), problem, 'a')],
             error: None,
             generated_recovery: None,
@@ -582,6 +584,7 @@ fn compact_recovery_shows_option_before_identifiers_and_keeps_it_during_scroll()
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![history_row(Some(3), Some(Phase::Preparing), None, 'a')],
         error: None,
         generated_recovery: None,
@@ -745,6 +748,7 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
         let mut app = App::new(false);
         app.tab = Tab::Recovery;
         app.complete(Ok(Output::History {
+            conversion_recovery: None,
             rows: vec![history_row(schema, phase, problem, 'a')],
             error: None,
             generated_recovery: None,

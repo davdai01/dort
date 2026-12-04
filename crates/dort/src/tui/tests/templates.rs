@@ -222,7 +222,7 @@ fn template_files_quit_from_a_focused_field_keeps_or_discards_the_draft() {
     assert!(f.screen().contains("templates/new.jinja"));
     assert!(f.app.key(quit, 80, 24).is_none());
     f.press(KeyCode::Char('d'));
-    assert!(f.app.quit);
+    assert!(f.app.should_quit());
     assert!(!f.repo.join("templates").exists());
 }
 

@@ -72,7 +72,7 @@ fn session_actions(app: &App) -> Vec<ui::ActionButton> {
 }
 impl App {
     pub(super) fn open_more(&mut self, mut actions: Vec<ui::ActionButton>) {
-        if self.busy {
+        if self.is_busy() {
             self.interaction_notice = self.navigation_block();
             return;
         }

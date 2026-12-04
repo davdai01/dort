@@ -349,8 +349,8 @@ fn tree_folds_marks_hidden_items_and_batch_editor_retains_real_fields_at_floor()
     assert!(f.run(&mut app, discover).is_none());
     assert!(app.status.contains("Discover refreshed"));
     assert!(!app.batch_editor.as_ref().unwrap().open);
-    assert!(app.discovering() && app.tab == Tab::Files && !app.show_result);
-    assert!(app.receipt.is_some());
+    assert!(app.discovering() && app.tab == Tab::Files && !app.result.visible);
+    assert!(app.result.receipt.is_some());
     assert!(app.inventory.candidate_marks.is_empty());
     assert!(f.host.home.join(".config/editor/only-a").is_symlink());
     assert!(f.host.home.join(".config/editor/only-b").is_symlink());

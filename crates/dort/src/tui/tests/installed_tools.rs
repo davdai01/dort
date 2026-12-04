@@ -162,7 +162,7 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
         "{:?}",
         app.error
     );
-    assert!(!app.tools_view.installed.details && !app.show_result);
+    assert!(!app.tools_view.installed.details && !app.result.visible);
     assert!(render(&app, 80, 24).contains("PACKAGE / MANAGER"));
     assert!(
         std::fs::read_to_string(f.repo.join("dort.toml"))

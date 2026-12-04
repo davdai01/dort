@@ -44,9 +44,9 @@ impl App {
                 Form::Generated | Form::LocalInputs | Form::TemplateFile
             ))
         ) && self.dialog_title().is_none()
-            && !self.busy
+            && !self.is_busy()
             && self.error.is_none()
-            && !self.show_result
+            && !self.result.visible
             && self.preview.is_none()
     }
 
@@ -148,18 +148,6 @@ impl App {
                 self.request_quit();
                 None
             }
-        }
-    }
-
-    pub(super) fn request_quit(&mut self) {
-        self.git_view.discard_preview();
-        if self.busy {
-            self.exit_requested = true;
-            self.status =
-                "Exit requested; waiting for the active worker. Approved writes run to completion."
-                    .into();
-        } else {
-            self.quit = true;
         }
     }
 

@@ -167,7 +167,7 @@ fn independent_git_status_matches_backend_without_patch_content() {
     key(&mut app, KeyCode::Char('/'));
     text(&mut app, "q?/");
     key(&mut app, KeyCode::Esc);
-    assert!(!app.quit && render(&app, 100, 30).contains("0 displayed"));
+    assert!(!app.should_quit() && render(&app, 100, 30).contains("0 displayed"));
     key(&mut app, KeyCode::Delete);
     let task = key(&mut app, KeyCode::Char('R')).unwrap();
     f.run(&mut app, task);
@@ -334,7 +334,7 @@ fn wide_git_preview_follows_keyboard_mouse_and_filter_without_confirmation() {
     wide_key(&mut app, KeyCode::Down);
     let preview = app.next_git_preview().unwrap();
     assert!(render(&app, 140, 32).contains("Reading selected patch"));
-    assert!(!app.busy);
+    assert!(!app.is_busy());
     f.run(&mut app, preview);
     let screen = render(&app, 140, 32);
     assert!(screen.contains("Selected patch") && screen.contains("Focus patch"));
@@ -468,7 +468,7 @@ fn stale_patch_reads_cannot_return_after_selection_refresh_page_or_size_changes(
     assert!(app.tab == Tab::Overview);
     f.run(&mut app, before_page);
     assert!(!render(&app, 140, 32).contains("ALPHA-UNSTAGED"));
-    assert!(!app.busy && app.error.is_none());
+    assert!(!app.is_busy() && app.error.is_none());
 }
 
 #[test]

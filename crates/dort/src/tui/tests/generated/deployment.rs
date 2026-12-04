@@ -418,6 +418,7 @@ fn check_generated_recovery(
     let task = w.app.key(key(KeyCode::Char('h')), w.width, w.height);
     assert!(matches!(task, Some(Task::History)));
     w.app.complete(Ok(Output::History {
+        conversion_recovery: None,
         rows: vec![],
         error: None,
         generated_recovery: Some(Ok(location())),

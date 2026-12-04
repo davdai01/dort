@@ -36,14 +36,14 @@ fn foreground_work_navigation_explains_pause_without_losing_the_parent_draft() {
     let mut app = App::new(false);
     app.shell.overlay = Some(super::shell::Overlay::Form(super::shell::Form::Init));
     app.shell.init_draft = "/retained/draft".into();
-    app.busy = true;
+    app.start(false);
     for code in [KeyCode::Right, KeyCode::Left, KeyCode::Esc, KeyCode::Tab] {
         assert!(key(&mut app, code).is_none());
-        assert!(app.tab == Tab::Overview && app.busy);
+        assert!(app.tab == Tab::Overview && app.is_busy());
         assert!(app.interaction_notice.is_some());
         assert!(app.shell.overlay.is_some());
         assert_eq!(app.shell.init_draft, "/retained/draft");
     }
     assert!(key(&mut app, KeyCode::Char('q')).is_none());
-    assert!(app.exit_requested && !app.quit && app.busy);
+    assert!(app.exit_requested() && !app.should_quit() && app.is_busy());
 }

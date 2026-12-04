@@ -364,9 +364,9 @@ fn mouse_buttons_use_raw_picker_paths_and_modal_hits_do_not_reach_destination_ta
     assert!(app.activate(super::shell::Action::Rollback).is_none());
     assert!(render(&app, size.0, size.1).contains("Rollback is unavailable"));
     app.start(false);
-    assert!(app.tab == Tab::Recovery && app.busy);
+    assert!(app.tab == Tab::Recovery && app.is_busy());
     press(&mut app, KeyCode::Char('c'), size); // Task-time navigation explains its pause.
-    assert!(app.tab == Tab::Recovery && app.busy && app.interaction_notice.is_some());
+    assert!(app.tab == Tab::Recovery && app.is_busy() && app.interaction_notice.is_some());
 }
 #[test]
 fn wide_full_paths_and_ids_are_reachable_in_cells_using_only_detail_page_keys() {

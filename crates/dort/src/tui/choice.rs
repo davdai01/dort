@@ -466,7 +466,7 @@ impl App {
         if key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
-            || self.busy
+            || self.is_busy()
             || self.help.is_some()
             || self.more.is_some()
             || self.choice.is_some()

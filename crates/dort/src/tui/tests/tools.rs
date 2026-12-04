@@ -262,7 +262,7 @@ fn settings_and_declaration_drafts_survive_help_but_navigation_drops_reviews() {
     key(&mut app, KeyCode::F(1)); // Help retains the draft.
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.tools_view.settings.fields, draft);
-    assert!(!app.quit && app.tools_view.settings_open);
+    assert!(!app.should_quit() && app.tools_view.settings_open);
     key(&mut app, KeyCode::Esc); // Stop editing.
     assert!(app.tools_view.settings_open);
     key(&mut app, KeyCode::Esc); // Tool details.

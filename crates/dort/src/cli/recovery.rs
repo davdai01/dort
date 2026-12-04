@@ -2,14 +2,14 @@ use super::files::{conversion_result, generated_update_result, print_update_revi
 use super::{
     Cli, RecoveryCommand, approve, mutation_report, print_ascii_json, print_git_json, print_json,
 };
-use crate::services::{generated_convert, generated_update, presentation};
+use crate::services::{generated_convert, generated_update, presentation, recovery::Status};
 use dort_core::context::HostContext;
 use dort_core::generated::{
     pending_conversion, pending_update, recover_conversion, recover_reviewed_update,
 };
 use dort_core::recovery;
 use dort_core::state::WriterLock;
-use dort_core::{Error, bootstrap, journal};
+use dort_core::{Error, bootstrap};
 use std::process::ExitCode;
 
 pub(super) fn run(
@@ -99,20 +99,11 @@ pub(super) fn list(cli: &Cli, host: &HostContext) -> dort_core::Result<ExitCode>
             "recovery list inspects all local repositories; omit --repo".into(),
         ));
     }
-    let transactions = journal::diagnose(host)?;
-    let (generated, generated_error) = match pending_update(host) {
-        Ok(location) => (location, None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-    let (converting, conversion_error) = match pending_conversion(host) {
-        Ok(location) => (location, None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-    let write_blocked = generated.is_some()
-        || generated_error.is_some()
-        || converting.is_some()
-        || conversion_error.is_some()
-        || transactions.iter().any(journal::Diagnosis::blocks_writes);
+    let status = Status::read(host);
+    let write_blocked = status.blocks_writes();
+    let transactions = status.transactions?;
+    let (generated, generated_error) = pending_status(status.update);
+    let (converting, conversion_error) = pending_status(status.conversion);
     if cli.json {
         print_ascii_json(
             &serde_json::json!({"schema": 1, "read_only": true, "write_blocked": write_blocked, "transactions": transactions, "generated_update": generated, "generated_update_error": generated_error, "pending_conversion": converting, "pending_conversion_error": conversion_error}),
@@ -164,6 +155,13 @@ pub(super) fn list(cli: &Cli, host: &HostContext) -> dort_core::Result<ExitCode>
         return Ok(ExitCode::from(4));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn pending_status<T>(pending: dort_core::Result<Option<T>>) -> (Option<T>, Option<String>) {
+    match pending {
+        Ok(location) => (location, None),
+        Err(error) => (None, Some(error.to_string())),
+    }
 }
 
 fn operation_type(schema: Option<u32>) -> &'static str {

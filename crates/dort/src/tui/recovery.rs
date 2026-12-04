@@ -182,7 +182,7 @@ fn search(frame: &mut Frame, area: Rect, app: &App) {
         area,
         "Filter history",
         &app.history.search.query,
-        app.history.search.editing && app.hits.input_focus_allowed() && !app.busy,
+        app.history.search.editing && app.hits.input_focus_allowed() && !app.is_busy(),
     );
 }
 

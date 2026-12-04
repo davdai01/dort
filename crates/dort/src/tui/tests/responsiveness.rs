@@ -68,7 +68,7 @@ impl Fixture {
         let task = discovery_tree::next(app).expect("passive preparation pending");
         let mut worker = None;
         super::launch(task, &self.host, app, &mut worker).unwrap();
-        assert!(!app.busy && app.activity.is_none() && app.retry.is_none());
+        assert!(!app.is_busy() && app.activity.is_none() && app.retry.is_none());
         let output = worker.as_mut().unwrap().join().unwrap().unwrap();
         app.complete(Ok(output));
     }
@@ -100,7 +100,7 @@ fn large_preparation_is_passive_coalesces_search_and_rejects_late_results() {
     assert!(discovery_tree::next(&app).is_none());
     let mut worker = None;
     super::launch(task, &f.host, &mut app, &mut worker).unwrap();
-    assert!(!app.busy && app.activity.is_none());
+    assert!(!app.is_busy() && app.activity.is_none());
     key(&mut app, KeyCode::Char('?'));
     assert!(app.help.is_some() && app.shell.overlay.is_none());
     key(&mut app, KeyCode::Esc);
@@ -130,7 +130,7 @@ fn large_preparation_is_passive_coalesces_search_and_rejects_late_results() {
     bounded_render(&app, 70, 20);
     assert!(Arc::ptr_eq(&current, &discovery_tree::snapshot(&app)));
     key(&mut app, KeyCode::Char('q'));
-    assert!(app.quit);
+    assert!(app.should_quit());
     assert!(discovery_tree::next(&app).is_none());
 }
 #[test]
@@ -302,7 +302,7 @@ fn local_folds_keep_the_snapshot_and_marks_and_scope_changes_drop_old_preparatio
     assert!(!tree::visible(&app).is_empty());
     assert!(!discovery_tree::pending(&app));
     assert!(discovery_tree::next(&app).is_none());
-    assert!(!app.busy);
+    assert!(!app.is_busy());
     assert_eq!(app.file_selection(), group);
     assert!(
         tree::visible(&app)
@@ -342,7 +342,7 @@ fn quit_keeps_the_passive_metadata_worker_owned_until_join() {
     )
     .unwrap();
     key(&mut app, KeyCode::Char('q'));
-    assert!(app.quit && !app.busy && worker.is_some());
+    assert!(app.should_quit() && !app.is_busy() && worker.is_some());
     assert!(discovery_tree::next(&app).is_none());
     let output = worker.as_mut().unwrap().join().unwrap().unwrap();
     assert!(matches!(output, Output::DiscoveryTree(_)));
@@ -362,13 +362,13 @@ fn explicit_tasks_wait_for_the_owned_metadata_worker_without_consuming_busy_stat
     .unwrap();
     let mut queued = None;
     super::dispatch(Task::History, &f.host, &mut app, &mut worker, &mut queued).unwrap();
-    assert!(app.busy && matches!(queued, Some(Task::History)));
+    assert!(app.is_busy() && matches!(queued, Some(Task::History)));
     let output = worker.as_mut().unwrap().join().unwrap().unwrap();
     worker = None;
     app.complete(Ok(output));
-    assert!(app.busy);
+    assert!(app.is_busy());
     super::launch(queued.take().unwrap(), &f.host, &mut app, &mut worker).unwrap();
     let output = worker.as_mut().unwrap().join().unwrap().unwrap();
     app.complete(Ok(output));
-    assert!(!app.busy);
+    assert!(!app.is_busy());
 }

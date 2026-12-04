@@ -285,9 +285,9 @@ fn small_layout_snapshot_disables_approval() {
         "Dort: terminal too small\nResize to 48x14; approval disabled.\nq: exit (waits for worker)\n\n\n"
     );
     assert!(app.key(key(KeyCode::Enter), 40, 6).is_none());
-    assert!(!app.busy);
+    assert!(!app.is_busy());
     app.key(key(KeyCode::Char('q')), 40, 6);
-    assert!(app.quit);
+    assert!(app.should_quit());
 }
 #[test]
 fn compact_navigation_and_report_home_are_readable_without_color() {
@@ -323,7 +323,7 @@ fn compact_navigation_and_report_home_are_readable_without_color() {
     app.key(key(KeyCode::PageDown), 48, 14);
     app.key(key(KeyCode::Home), 48, 14);
     assert_eq!(app.shell.scroll, 0);
-    assert!(app.busy && !app.quit);
+    assert!(app.is_busy() && !app.should_quit());
 }
 
 #[test]
@@ -379,8 +379,8 @@ fn quit_during_work_waits_for_completion() {
     let mut app = App::new(false);
     app.start(true);
     app.key(key(KeyCode::Char('q')), 80, 24);
-    assert!(app.exit_requested);
-    assert!(!app.quit);
+    assert!(app.exit_requested());
+    assert!(!app.should_quit());
     assert!(app.key(key(KeyCode::Char('a')), 80, 24).is_none());
     assert!(
         app.complete(Ok(Output::Completed(Completion {
@@ -390,7 +390,7 @@ fn quit_during_work_waits_for_completion() {
         })))
         .is_none()
     );
-    assert!(app.quit);
+    assert!(app.should_quit());
 }
 #[test]
 fn navigation_and_metadata_escaping() {
@@ -449,7 +449,7 @@ fn shell_focus_help_and_search_restore_destination_without_intercepting_text() {
     for c in "q?/".chars() {
         app.key(key(KeyCode::Char(c)), 80, 24);
     }
-    assert!(!app.quit);
+    assert!(!app.should_quit());
     assert_eq!(app.shell.init_draft, "q?/");
     app.resize(40, 10);
     app.resize(80, 24);
@@ -538,6 +538,7 @@ fn completion_keeps_noop_result_visible_through_refresh_and_read_failure() {
     assert!(matches!(refresh, Some(super::actions::Task::Refresh)));
     assert!(
         app.result
+            .message
             .as_ref()
             .unwrap()
             .contains("Everything is up to date")
@@ -566,6 +567,7 @@ fn completion_keeps_noop_result_visible_through_refresh_and_read_failure() {
     app.complete(Err("later read failure".into()));
     assert!(
         app.result
+            .message
             .as_ref()
             .unwrap()
             .contains("Everything is up to date")

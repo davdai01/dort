@@ -262,10 +262,10 @@ pub fn local_available(app: &App) -> bool {
     if app.tab == Tab::Overview && !overview {
         return false;
     }
-    if app.busy
+    if app.is_busy()
         || app.error.is_some()
         || app.preview.is_some() && !(overview && app.environment_review_open())
-        || app.show_result
+        || app.result.visible
         || app.batch_editor.as_ref().is_some_and(|editor| editor.open)
         || app.shell.overlay.is_some() && !files_page
         || app.tab == Tab::Git && app.git_view.editing_root

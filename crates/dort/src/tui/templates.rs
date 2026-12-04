@@ -240,9 +240,9 @@ pub fn next(app: &mut App) -> Option<Task> {
         && app.choice.is_none()
         && app.preview.is_none()
         && app.error.is_none()
-        && !app.busy
-        && !app.show_result
-        && !app.quit;
+        && !app.is_busy()
+        && !app.result.visible
+        && !app.should_quit();
     let (width, height) = app.viewport();
     if !quiet || !super::workspace::splits(Rect::new(0, 0, width, height)) {
         return None;

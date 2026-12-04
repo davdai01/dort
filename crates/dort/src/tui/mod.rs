@@ -404,7 +404,7 @@ fn run_loop(
         app.sync_git_preview();
         if let Some(active) = worker.as_mut() {
             if let Some(progress) = active.progress()
-                && !app.exit_requested
+                && !app.exit_requested()
             {
                 dirty = true;
                 app.status = components::StatusText::chrome(format!(
@@ -423,20 +423,21 @@ fn run_loop(
                     )
                 })?;
                 *worker = None;
-                // A deferred quit must not hide a failure before it could be displayed.
                 let output = match output {
-                    Err(error) if app.exit_requested => return Err(actions::exit_error(error)),
+                    Err(error) if app.exit_requested() => return Err(actions::exit_error(error)),
                     other => other,
                 };
                 if let Some(task) = app.complete_task(output) {
                     queued = Some(task);
                 }
-                if let Some(task) = queued.take() {
+                if !app.should_quit()
+                    && let Some(task) = queued.take()
+                {
                     launch(task, host, &mut app, worker)?;
                 }
             }
         }
-        if app.quit {
+        if app.should_quit() {
             return Ok(());
         }
         discover_content::sync(&mut app, size.width, size.height);
@@ -451,7 +452,7 @@ fn run_loop(
         }
         dirty |= app.motion.update(
             animation_clock.elapsed(),
-            app.busy && app.help.is_none() && size.width >= 48 && size.height >= 14,
+            app.is_busy() && app.help.is_none() && size.width >= 48 && size.height >= 14,
             app.reduced_motion,
             app.appearance.ascii(),
         );
@@ -558,7 +559,7 @@ fn run_loop(
                 }
                 break;
             }
-            if app.quit {
+            if app.should_quit() {
                 break;
             }
         }
@@ -619,7 +620,7 @@ fn launch(
     let completed = matches!(task, Task::Refresh) && app.status.starts_with("Completed.");
     let activity = task_surfaces::Activity::for_task(&task, app);
     if !matches!(task, Task::Refresh) {
-        app.show_result = false;
+        app.result.visible = false;
     }
     debug_assert!(worker.is_none(), "only one owned worker at a time");
     *worker = Some(

@@ -146,7 +146,7 @@ Tools → **2 Installed** shows the current package inventory. You can turn a pa
 
 Tools → **3 History** shows install records, including failures. Open a record to inspect it or close an unresolved one.
 
-The CLI equivalents are `tools check`, `tools install-missing`, `tools inspect` and `tools attempts`. See the [command reference](commands.md#tools).
+The CLI equivalents are `tools check`, `tools install-missing`, `tools inspect` and `tools attempts`. See [Tool commands](commands-tools.md).
 
 ## Next steps
 

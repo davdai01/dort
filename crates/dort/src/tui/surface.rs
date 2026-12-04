@@ -21,7 +21,7 @@ impl App {
         if matches!(self.shell.overlay, Some(Overlay::DraftAbout(_))) {
             return Some("About Dort");
         }
-        if self.error.is_some() || self.busy || self.show_result || self.preview.is_some() {
+        if self.error.is_some() || self.is_busy() || self.result.visible || self.preview.is_some() {
             return None; // A retained choice is not the currently displayed surface.
         }
         match self.shell.overlay {
@@ -33,7 +33,7 @@ impl App {
         }
     }
     pub(super) fn navigation_block(&self) -> Option<&'static str> {
-        if self.busy {
+        if self.is_busy() {
             Some("Navigation paused while work completes; q/Ctrl-C waits for the owned worker.")
         } else if self.dialog_title().is_some() {
             Some("Dialog open: close or cancel it with Esc before navigating.")
@@ -45,7 +45,7 @@ impl App {
         if self.error.is_some() {
             return Some("Operation problem");
         }
-        if self.busy {
+        if self.is_busy() {
             return Some("Activity / Work in progress");
         }
         if self.environment_review_open() {
@@ -58,7 +58,7 @@ impl App {
         if self.preview.is_some() {
             return Some("Review changes");
         }
-        if self.show_result {
+        if self.result.visible {
             return Some("Operation result");
         }
         if let Some(editor) = self.batch_editor.as_ref().filter(|e| e.open) {
@@ -186,7 +186,7 @@ impl App {
         self.error = None;
         self.failure = None;
         self.retry = None;
-        self.show_result = false;
+        self.result.visible = false;
         self.status = "".into();
         self.clear_template_form();
         self.shell.overlay = None;

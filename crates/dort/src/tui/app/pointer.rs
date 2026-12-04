@@ -94,7 +94,7 @@ impl App {
                 }
                 return None;
             }
-            if matches!(wheel, Wheel::Rows) && !self.busy {
+            if matches!(wheel, Wheel::Rows) && !self.is_busy() {
                 self.hits.clear();
                 let backwards = code == KeyCode::PageUp;
                 match self.tab {
@@ -152,7 +152,7 @@ impl App {
         let row_click = matches!(target, Target::Row(_))
             && self.tab == Tab::Files
             && matches!(self.files_page, FilesPage::Managed | FilesPage::Discover)
-            && !self.busy;
+            && !self.is_busy();
         // Row selection does not alter layout: retain render-owned hits for coalesced clicks.
         // Checkbox/chevron hits remain single-click controls, never double-click marks.
         if row_click {
@@ -202,7 +202,7 @@ impl App {
                 _ => None,
             };
         }
-        if self.busy
+        if self.is_busy()
             && !matches!(
                 target,
                 Target::NavigationBlocked | Target::Action(Action::Help)
@@ -607,11 +607,11 @@ impl App {
                 height,
             );
         }
-        self.show_result = false;
+        self.result.visible = false;
         self.details_scroll = 0;
         match control {
             Control::Retry => {
-                self.show_result = true;
+                self.result.visible = true;
                 Some(Task::Refresh)
             }
             Control::Recovery => {

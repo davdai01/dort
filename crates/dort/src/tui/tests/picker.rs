@@ -406,10 +406,10 @@ fn ordinary_compact_details_have_overlapping_keyboard_pages_including_busy_help_
     assert!(first.contains("Managed file details"));
     app.key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE), 48, 14);
     assert_ne!(render(&app, 48, 14), first);
-    app.busy = true;
+    app.start(false);
     app.key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), 48, 14);
     assert!(render(&app, 48, 14).contains("Managed file details"));
-    app.busy = false;
+    app.complete(Ok(crate::tui::actions::Output::InputRejected));
     key(&mut app, KeyCode::Esc);
     app.complete(Err(format!("metadata error {path}")));
     assert!(paged_cells(&mut app, false).contains(&super::components::inline(&path)));

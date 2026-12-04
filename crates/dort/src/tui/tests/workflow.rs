@@ -249,7 +249,13 @@ fn create_retains_input_on_back_then_approves_and_switches_session() {
     run_task(&mut app, &fixture, task);
     let task = approve(&mut app);
     let refresh = run_task(&mut app, &fixture, task).unwrap();
-    assert!(app.result.as_ref().unwrap().contains("Operation ID:"));
+    assert!(
+        app.result
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("Operation ID:")
+    );
     assert!(app.shell.overlay.is_none());
     assert_eq!(
         app.repository.as_ref().unwrap(),
@@ -693,7 +699,7 @@ fn adoption_retains_all_input_through_missing_repository_picker_and_attachment()
     fs::write(fixture.host.home.join(".q?config"), "ordinary settings\n").unwrap();
     let mut app = onboarding_app(&fixture, false);
     adoption_fields(&mut app, "~/.q?config", "config", "files/config");
-    assert!(!app.quit);
+    assert!(!app.should_quit());
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run_task(&mut app, &fixture, task);
     assert!(app.error.is_some());
@@ -725,9 +731,9 @@ fn adoption_retains_all_input_through_missing_repository_picker_and_attachment()
     let task = approve(&mut app);
     let refresh = run_task(&mut app, &fixture, task).unwrap();
     run_task(&mut app, &fixture, refresh);
-    assert!(app.show_result);
+    assert!(app.result.visible);
     assert!(key(&mut app, KeyCode::Enter).is_none()); // Done returns to the retained draft.
-    assert!(!app.show_result);
+    assert!(!app.result.visible);
     assert!(matches!(
         app.shell.overlay,
         Some(Overlay::Form(Form::Adopt))
@@ -753,14 +759,20 @@ fn adoption_retains_all_input_through_missing_repository_picker_and_attachment()
     let discover = run_task(&mut app, &fixture, refresh).unwrap();
     assert!(matches!(discover, Task::Discover));
     assert!(run_task(&mut app, &fixture, discover).is_none());
-    assert!(app.discovering() && !app.show_result);
+    assert!(app.discovering() && !app.result.visible);
     assert!(app.status.contains("Discover refreshed"));
     assert!(fixture.host.home.join(".q?config").is_symlink());
     assert_eq!(
         fs::read_to_string(fixture.root.join("files/config")).unwrap(),
         "ordinary settings\n"
     );
-    assert!(app.result.as_ref().unwrap().contains("Operation ID:"));
+    assert!(
+        app.result
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("Operation ID:")
+    );
 }
 
 #[test]
@@ -829,7 +841,7 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
     key(&mut app, KeyCode::Char('v'));
     type_text(&mut app, "standalone-q?.toml");
     key(&mut app, KeyCode::Enter); // path -> explicit Check button
-    assert!(app.check.is_none() && !app.quit);
+    assert!(app.check.is_none() && !app.should_quit());
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run_task(&mut app, &fixture, task);
     assert!(app.tab == Tab::Checks);
@@ -1029,7 +1041,7 @@ fn file_search_is_text_only_and_never_narrows_approved_apply() {
     super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
     key(&mut app, KeyCode::Char('/'));
     type_text(&mut app, "q?/");
-    assert!(!app.quit && app.visible_file_rows().is_empty());
+    assert!(!app.should_quit() && app.visible_file_rows().is_empty());
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.inventory.managed.query, "q?/");
     assert!(!app.inventory.managed.editing);
@@ -1049,7 +1061,13 @@ fn file_search_is_text_only_and_never_narrows_approved_apply() {
             && fixture.host.home.join(".second").is_symlink()
     );
     assert_eq!(app.data.as_ref().unwrap().history.len(), 1);
-    assert!(app.result.as_ref().unwrap().contains("Operation ID:"));
+    assert!(
+        app.result
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("Operation ID:")
+    );
     key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Delete);
     assert_eq!(app.visible_file_rows(), [0, 1]);
@@ -1072,6 +1090,7 @@ fn file_search_is_text_only_and_never_narrows_approved_apply() {
     run_task(&mut app, &fixture, refresh);
     assert!(
         app.result
+            .message
             .as_ref()
             .unwrap()
             .contains("Everything is up to date")
@@ -1120,7 +1139,13 @@ fn exact_id_forms_can_keep_or_delete_a_mapping_outside_the_display_filter() {
             "ordinary settings\n"
         );
         assert!(app.data.as_ref().unwrap().files.is_empty());
-        assert!(app.result.as_ref().unwrap().contains("Operation ID:"));
+        assert!(
+            app.result
+                .message
+                .as_ref()
+                .unwrap()
+                .contains("Operation ID:")
+        );
     }
 }
 
@@ -1816,6 +1841,7 @@ fn unregistered_manifest_repair_opens_a_draft_and_requires_diff_approval() {
     assert!(fs::read_to_string(&path).unwrap().contains("# reviewed"));
     assert!(
         app.result
+            .message
             .as_deref()
             .unwrap()
             .contains("still unregistered")

@@ -15,7 +15,7 @@ impl App {
         if self.tab == Tab::Tools
             && self.tools_view.installed_open
             && self.tools_view.installed.waiting
-            && !self.quit
+            && !self.should_quit()
         {
             self.tools_view.installed.waiting = false;
             self.tools_view.installed.reader = ReviewScroll::default();
@@ -29,7 +29,7 @@ impl App {
         &mut self,
         current: crate::services::installed_tools::Current,
     ) -> Option<Task> {
-        if self.tab == Tab::Tools && self.tools_view.installed_open && !self.quit {
+        if self.tab == Tab::Tools && self.tools_view.installed_open && !self.should_quit() {
             self.tools_view.installed.completed(current);
         }
 
@@ -107,6 +107,7 @@ impl App {
         rows: Vec<journal::Diagnosis>,
         error: Option<String>,
         generated_recovery: super::super::actions::GeneratedRecovery,
+        conversion_recovery: super::super::actions::ConversionRecovery,
     ) -> Option<Task> {
         let identity = self
             .data
@@ -117,6 +118,7 @@ impl App {
         data.history = rows;
         data.history_error = error;
         data.generated_recovery = generated_recovery;
+        data.conversion_recovery = conversion_recovery;
         let position = identity.as_ref().and_then(|(r, t)| {
             data.history
                 .iter()
@@ -164,7 +166,7 @@ impl App {
         &mut self,
         result: std::result::Result<Vec<dort_core::tools::install::Attempt>, String>,
     ) -> Option<Task> {
-        if self.tab == Tab::Tools && self.tools_view.install_open && !self.quit {
+        if self.tab == Tab::Tools && self.tools_view.install_open && !self.should_quit() {
             self.tools_view.installation.attempts_ready(result);
             self.status = "Install records · read-only. An unresolved record needs a fresh check before it can close.".into();
         }
@@ -178,7 +180,7 @@ impl App {
     ) -> Option<Task> {
         if self.tab == Tab::Tools
             && self.tools_view.install_open
-            && !self.quit
+            && !self.should_quit()
             && self.tools_view.installation.mode == crate::tui::tools_install::Mode::LoadingClose
         {
             self.tools_view.installation.close_reviewed(*preview);
@@ -203,7 +205,7 @@ impl App {
         &mut self,
         editor: crate::services::inspection_defaults::SettingsEditor,
     ) -> Option<Task> {
-        if self.tab == Tab::Tools && !self.quit {
+        if self.tab == Tab::Tools && !self.should_quit() {
             self.tools_view.settings_ready(editor);
         }
 
@@ -211,7 +213,7 @@ impl App {
     }
 
     pub(super) fn accept_tools_settings_saved(&mut self, preview_only: bool) -> Option<Task> {
-        if self.tab == Tab::Tools && self.tools_view.settings_open && !self.quit {
+        if self.tab == Tab::Tools && self.tools_view.settings_open && !self.should_quit() {
             if preview_only {
                 self.status = "Paths validated. Dry run did not save settings.".into();
             } else {
@@ -242,7 +244,7 @@ impl App {
         self.replace_data(data);
         // Adoption must refresh managed/history observations as well as
         // Discover, so immediately opening Recovery sees the new receipt.
-        if self.rediscovering_after_adoption && !self.quit {
+        if self.rediscovering_after_adoption && !self.should_quit() {
             return Some(Task::Discover);
         }
         // Preserve execution errors/completion until the next explicit action.
@@ -297,7 +299,7 @@ impl App {
                     self.check = None;
                 }
                 self.status = "Temporary profile additions changed; refreshing full active scope. Configuration unchanged.".into();
-                if !self.quit {
+                if !self.should_quit() {
                     return Some(Task::Refresh);
                 }
             }
@@ -343,7 +345,7 @@ impl App {
         self.discovery = Some(std::sync::Arc::new(discovery));
         self.clamp_file_selection();
         if std::mem::take(&mut self.rediscovering_after_adoption)
-            && let Some(receipt) = &self.receipt
+            && let Some(receipt) = &self.result.receipt
         {
             self.status = format!(
                     "{} completed; Discover refreshed. Details show the record; Recovery keeps history.",
@@ -368,9 +370,9 @@ impl App {
         self.reset_repository_scope();
         self.discovery = None;
         self.candidate_selected = 0;
-        self.result = None;
-        self.receipt = None;
-        self.show_result = false;
+        self.result.message = None;
+        self.result.receipt = None;
+        self.result.visible = false;
         self.data = None;
         self.selected = 0;
         self.details_scroll = 0;
@@ -435,7 +437,7 @@ impl App {
         outcome: dort_core::generated::compose::Outcome,
     ) -> Option<Task> {
         use dort_core::generated::compose::Outcome;
-        self.receipt = None;
+        self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         let saved = !matches!(outcome, Outcome::MappingNotWritten { .. });
@@ -448,31 +450,31 @@ impl App {
             self.clear_template_form();
             self.shell.back();
         }
-        self.result = Some(crate::services::compose::outcome(&outcome));
-        self.show_result = true;
+        self.result.message = Some(crate::services::compose::outcome(&outcome));
+        self.result.visible = true;
         self.status = if saved {
             "Template file and mapping saved."
         } else {
             "Template file is in place. Mapping not written."
         }
         .into();
-        (!self.quit && saved).then_some(Task::Refresh)
+        (!self.should_quit() && saved).then_some(Task::Refresh)
     }
 
     pub(super) fn accept_generated_deployment(
         &mut self,
         result: Result<dort_core::generated::Published, String>,
     ) -> Option<Task> {
-        self.receipt = None;
+        self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         match result {
             Ok(published) => {
                 self.shell.back();
-                self.result = Some(crate::services::presentation::generated_published(
+                self.result.message = Some(crate::services::presentation::generated_published(
                     &published,
                 ));
-                self.show_result = true;
+                self.result.visible = true;
                 self.status = if !published.directory_synced {
                     "Generated file deployed. Destination sync failed."
                 } else if published.record_warning.is_some() {
@@ -495,7 +497,7 @@ impl App {
         outcome: Option<dort_core::generated::UpdateOutcome>,
     ) -> Option<Task> {
         use dort_core::generated::UpdateOutcome;
-        self.receipt = None;
+        self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         self.status = outcome
@@ -505,11 +507,11 @@ impl App {
                 crate::services::generated_update::status,
             )
             .into();
-        self.result = Some(outcome.as_ref().map_or_else(
+        self.result.message = Some(outcome.as_ref().map_or_else(
             || "No generated update needs recovery.".into(),
             crate::services::generated_update::outcome,
         ));
-        self.show_result = true;
+        self.result.visible = true;
         self.data
             .get_or_insert_with(Default::default)
             .generated_recovery = match outcome {
@@ -523,7 +525,7 @@ impl App {
         outcome: Option<dort_core::generated::ConvertOutcome>,
     ) -> Option<Task> {
         use dort_core::generated::ConvertOutcome;
-        self.receipt = None;
+        self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         self.status = outcome
@@ -533,11 +535,11 @@ impl App {
                 crate::services::generated_convert::status,
             )
             .into();
-        self.result = Some(outcome.as_ref().map_or_else(
+        self.result.message = Some(outcome.as_ref().map_or_else(
             || "No conversion needs recovery.".into(),
             crate::services::generated_convert::outcome,
         ));
-        self.show_result = true;
+        self.result.visible = true;
         self.data
             .get_or_insert_with(Default::default)
             .conversion_recovery = match outcome {
@@ -560,17 +562,17 @@ impl App {
         removal: dort_core::manifest_edit::FileRemoval,
         backup: Option<PathBuf>,
     ) -> Option<Task> {
-        self.receipt = None;
+        self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         self.inventory.details = false;
-        self.result = Some(match backup {
+        self.result.message = Some(match backup {
             Some(backup) => crate::services::generated_delete::outcome(&removal, &backup),
             None => format!("{:?} already left dort.toml.", removal.id),
         });
-        self.show_result = true;
+        self.result.visible = true;
         self.status = "Generated mapping deleted. Refreshing...".into();
-        if !self.quit {
+        if !self.should_quit() {
             return Some(Task::Refresh);
         }
         None
@@ -597,7 +599,7 @@ impl App {
             self.files_page = FilesPage::Discover;
             self.inventory.details = false;
             self.status = "Discovery preferences saved. Refreshing discovery; undo in Actions > Manage ignored paths.".into();
-            if !self.quit {
+            if !self.should_quit() {
                 return Some(Task::Discover);
             }
             return None;
@@ -614,12 +616,12 @@ impl App {
             self.inventory.saved_template = Some(draft.id().into());
             self.inventory.details = false;
         }
-        self.receipt = Some(crate::tui::task_surfaces::Receipt {
+        self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
             operation: completion.operation,
             transaction_id: completion.transaction_id.clone(),
             activity: activity.or_else(|| self.reviewed_activity.clone()),
         });
-        self.show_result = !returned_to_installed;
+        self.result.visible = !returned_to_installed;
         self.details_scroll = 0;
         if let Some(editor) = &mut self.batch_editor {
             editor.open = false;
@@ -653,7 +655,7 @@ impl App {
             self.details_scroll = 0;
         }
         self.shell.back();
-        self.result = Some(format!(
+        self.result.message = Some(format!(
             "{} completed.\n{}{local_input_note}",
             completion.operation,
             completion
@@ -666,13 +668,13 @@ impl App {
             self.rediscovering_after_adoption = true;
             self.tab = Tab::Files;
             self.files_page = FilesPage::Discover;
-            self.show_result = false;
+            self.result.visible = false;
             self.inventory.details = false;
             self.inventory.candidate_marks.clear();
             self.inventory.candidate_mark_revision =
                 self.inventory.candidate_mark_revision.wrapping_add(1);
         }
-        if !self.quit {
+        if !self.should_quit() {
             return Some(Task::Refresh);
         }
 

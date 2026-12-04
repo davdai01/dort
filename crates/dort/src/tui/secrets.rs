@@ -452,8 +452,8 @@ impl App {
     pub fn entering_secret_input(&self) -> bool {
         self.preview.is_none()
             && self.error.is_none()
-            && !self.busy
-            && !self.show_result
+            && !self.is_busy()
+            && !self.result.visible
             && self.help.is_none()
             && self.more.is_none()
             && matches!(&self.shell.overlay, Some(Overlay::Secrets(page)) if page.entering_input())

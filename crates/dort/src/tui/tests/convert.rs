@@ -228,6 +228,13 @@ fn pending_conversion_shows_in_recovery_and_finishing_it_converges() {
     assert_eq!(fs::read(&target).unwrap(), b"keep\n");
     assert!(w.manifest().contains("mode = 'link'") || w.manifest().contains("mode = \"link\""));
 
+    let mut observer = App::new(false);
+    destination(&mut observer, Tab::Recovery, w.width, w.height);
+    observer.complete_task(perform(Task::History, &w.host, None, |_| Ok(())));
+    let screen = render(&observer, w.width, w.height);
+    assert!(screen.contains("Conversion needs recovery."), "{screen}");
+    assert!(screen.contains("Finish conversion"), "{screen}");
+
     destination(&mut w.app, Tab::Recovery, w.width, w.height);
     let screen = w.screen();
     assert!(screen.contains("Conversion needs recovery."), "{screen}");

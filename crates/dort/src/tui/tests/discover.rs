@@ -302,7 +302,7 @@ fn selected_content_is_passive_escaped_ephemeral_and_late_results_are_dropped() 
     let mut app = f.app();
     let read_a = discover_content::next(&mut app).unwrap();
     assert!(discover_content::next(&mut app).is_none());
-    assert!(!app.busy && app.activity.is_none());
+    assert!(!app.is_busy() && app.activity.is_none());
     key(&mut app, KeyCode::Down);
     assert_eq!(app.candidate_selected, 1);
     app.complete(Ok(f.finish(read_a)));
@@ -310,7 +310,7 @@ fn selected_content_is_passive_escaped_ephemeral_and_late_results_are_dropped() 
     let read_b = discover_content::next(&mut app).unwrap();
     app.complete(Ok(f.finish(read_b)));
     assert!(app.content.text().contains("synthetic-preview-B"));
-    assert!(app.result.is_none() && app.receipt.is_none() && app.error.is_none());
+    assert!(app.result.message.is_none() && app.result.receipt.is_none() && app.error.is_none());
     let screen = render(&app, 140, 40);
     assert!(screen.contains("synthetic-preview-B"));
     let content_row = screen
@@ -350,17 +350,17 @@ fn explicit_next_task_waits_for_the_same_owned_passive_worker() {
         Some(super::events::Worker::start(read, f.host.clone(), None, vec![]).unwrap());
     let mut queued = None;
     super::dispatch(Task::History, &f.host, &mut app, &mut worker, &mut queued).unwrap();
-    assert!(app.busy && worker.is_some());
+    assert!(app.is_busy() && worker.is_some());
     assert!(matches!(queued, Some(Task::History)));
     let output = worker.as_mut().unwrap().join().unwrap().unwrap();
     worker = None;
     app.complete(Ok(output));
-    assert!(app.busy); // Passive completion cannot consume the explicit task's state.
+    assert!(app.is_busy()); // Passive completion cannot consume the explicit task's state.
     super::launch(queued.take().unwrap(), &f.host, &mut app, &mut worker).unwrap();
     let output = worker.as_mut().unwrap().join().unwrap().unwrap();
     worker = None;
     app.complete(Ok(output));
-    assert!(!app.busy && worker.is_none());
+    assert!(!app.is_busy() && worker.is_none());
 }
 
 #[test]

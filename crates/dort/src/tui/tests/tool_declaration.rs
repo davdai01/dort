@@ -94,7 +94,10 @@ fn declaration_real_preview_confirm_noop_and_all_repository_recovery_without_pro
             .unwrap()
             .contains("[[tools]]")
     );
-    assert_eq!(app.receipt.as_ref().unwrap().operation, "Tool declaration");
+    assert_eq!(
+        app.result.receipt.as_ref().unwrap().operation,
+        "Tool declaration"
+    );
     key(&mut app, KeyCode::Enter); // Done returns to declared tools.
     assert!(app.tools_view.landing() && !app.tools_view.declaration_open);
     assert!(render(&app, 80, 24).contains("demo"));
@@ -167,7 +170,7 @@ fn declaration_draft_focus_caret_and_buttons_survive_compact_wide_navigation() {
     for c in "q?;a".chars() {
         assert!(key(&mut app, KeyCode::Char(c)).is_none());
     }
-    assert!(!app.quit && app.help.is_none() && app.shell.overlay.is_none());
+    assert!(!app.should_quit() && app.help.is_none() && app.shell.overlay.is_none());
     key(&mut app, KeyCode::Esc);
     app.activate(Action::ToolDeclaration);
     assert_eq!(app.tools_view.declaration.fields[0], "demoq?;a");

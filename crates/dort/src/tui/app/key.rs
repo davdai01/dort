@@ -12,9 +12,9 @@ impl App {
         if self.help.is_some()
             || self.more.is_some()
             || self.choice.is_some()
-            || self.busy
+            || self.is_busy()
             || self.error.is_some()
-            || self.show_result
+            || self.result.visible
             || self.preview.is_some()
             || self.text_entry()
             || self.batch_editor.as_ref().is_some_and(|e| e.open)
@@ -173,8 +173,8 @@ impl App {
                 && self.choice.is_none()
                 && (self.help.is_some()
                     || (self.error.is_some()
-                        || self.show_result
-                        || self.busy
+                        || self.result.visible
+                        || self.is_busy()
                         || self.preview.is_some()
                         || !self.text_entry())))
         {
@@ -258,15 +258,15 @@ impl App {
                     self.failure = None;
                     self.failed_write = false;
                     self.retry = None;
-                } else if self.show_result {
-                    self.show_result = false;
+                } else if self.result.visible {
+                    self.result.visible = false;
                     self.details_scroll = 0;
                 } else if self.preview.is_some() {
                     self.preview = None;
                 } else if self.template_form().is_some() {
                     if self.form_page().is_some() && self.form_has_focus() {
                         self.form_focus = None;
-                    } else if !self.busy {
+                    } else if !self.is_busy() {
                         let intent = self.shell.key(key, 0, false);
                         return intent.and_then(|intent| self.intent(intent));
                     }
@@ -294,7 +294,7 @@ impl App {
             }
             return None;
         }
-        if key.code == KeyCode::F(3) && self.preview.is_some() && !self.busy {
+        if key.code == KeyCode::F(3) && self.preview.is_some() && !self.is_busy() {
             return self.key(
                 KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
                 width,
@@ -304,9 +304,9 @@ impl App {
         if self.tab == Tab::Overview
             && self.batch_editor.as_ref().is_none_or(|e| !e.open)
             && self.shell.overlay.is_none()
-            && !self.busy
+            && !self.is_busy()
             && self.error.is_none()
-            && !self.show_result
+            && !self.result.visible
             && self.preview.is_none()
         {
             if !key
@@ -349,7 +349,7 @@ impl App {
                 _ => (),
             }
         }
-        if self.busy {
+        if self.is_busy() {
             if matches!(
                 key.code,
                 KeyCode::Esc
@@ -433,7 +433,7 @@ impl App {
             }
             return None;
         }
-        if self.show_result && self.preview.is_none() {
+        if self.result.visible && self.preview.is_none() {
             if !key
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
@@ -458,7 +458,7 @@ impl App {
             if let Some(control) = control {
                 return self.feedback(control, width, height);
             }
-            self.show_result = false;
+            self.result.visible = false;
             self.details_scroll = 0;
         }
         if self.preview_approval().accepts(key) {
@@ -950,7 +950,7 @@ impl App {
                 self.inventory.details = false;
                 self.history.region = Region::Queue;
 
-                self.result = None;
+                self.result.message = None;
             }
             KeyCode::Char('/') if self.tab == Tab::Files => {
                 self.inventory.details = false;
@@ -1059,9 +1059,9 @@ impl App {
             && self.help.is_none()
             && self.more.is_none()
             && self.choice.is_none()
-            && !self.busy
+            && !self.is_busy()
             && self.error.is_none()
-            && !self.show_result
+            && !self.result.visible
             && self.preview.is_none()
             && self.text_entry()
     }

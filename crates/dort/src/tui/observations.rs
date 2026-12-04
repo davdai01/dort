@@ -214,7 +214,7 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         ));
         lines.push(field("Next", "Open Recovery.", Tone::Neutral));
     }
-    if let Some(result) = &app.result {
+    if let Some(result) = &app.result.message {
         start_section(&mut lines, "Last result");
         let limit = if app.overview_details { usize::MAX } else { 2 };
         lines.extend(

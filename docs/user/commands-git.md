@@ -1,0 +1,30 @@
+# Git commands
+
+[User guide](README.md) · [Command reference](commands.md)
+
+Open **Git** (`g`) to see staged, unstaged, and untracked changes in one list. Select a tracked file to read its diff. If a file has both staged and unstaged changes, the preview shows both.
+
+Press `l` (**Open Lazygit**) to open the selected repository in Lazygit. Install Lazygit separately and put it on your PATH. Use it to stage, commit, or push with your normal Git settings. Quit Lazygit to return to an updated Status page.
+
+```sh
+dort --repo PATH git status
+dort --repo PATH git diff
+dort --repo PATH git diff --staged
+dort --repo PATH git diff --patch
+```
+
+Status and diff list paths by default. `--patch` prints escaped content and may expose secrets. Review privately. These commands use no network, hooks or writes.
+
+```sh
+dort files pin ID
+dort files unpin ID
+dort files pins
+dort files repair-pin ID
+dort git incoming --remote REMOTE --branch BRANCH
+dort git activate FULL_COMMIT_ID
+dort git versions
+dort git restore-version FULL_COMMIT_ID
+dort git cleanup-versions
+```
+
+[Review updates to pinned files](sync.md). Fetch and activation require separate approvals.

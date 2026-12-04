@@ -248,7 +248,7 @@ impl App {
         self.interaction_notice = None;
         self.form_focus = None;
         self.failed_write = false;
-        self.show_result = false;
+        self.result.visible = false;
         self.shell.scroll = 0;
         self.shell.form_details = false;
         self.shell.picker_details = false;
@@ -327,7 +327,7 @@ impl App {
                 self.shell.overlay = Some(Overlay::Form(Form::Configure));
             }
             Action::RepairClone => {
-                if let Some(ResultNext::Repair(root)) = self.result_next.take() {
+                if let Some(ResultNext::Repair(root)) = self.result.next.take() {
                     let git = self.git.as_ref().ok()?.clone();
                     return Some(Task::Configuration(Box::new(
                         crate::tui::configuration::Request::OpenRepair(root, git),
@@ -335,7 +335,7 @@ impl App {
                 }
             }
             Action::AttachRepaired => {
-                if !matches!(self.result_next.take(), Some(ResultNext::Attach)) {
+                if !matches!(self.result.next.take(), Some(ResultNext::Attach)) {
                     return None;
                 }
                 let git = self.git.as_ref().ok()?.clone();

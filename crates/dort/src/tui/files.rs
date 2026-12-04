@@ -229,7 +229,7 @@ fn details(app: &App) -> Text<'static> {
             lines.push(Line::raw("Select a file, or clear the filter."));
         }
     }
-    if let Some(result) = &app.result {
+    if let Some(result) = &app.result.message {
         lines.push(Line::default());
         lines.push(section("Result"));
         lines.extend(Text::from(safe(result)).lines);
@@ -472,7 +472,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             "Filter files"
         },
         &search.query,
-        search.editing && app.hits.input_focus_allowed() && !app.busy,
+        search.editing && app.hits.input_focus_allowed() && !app.is_busy(),
     );
     if search.editing {
         app.presented(
@@ -512,8 +512,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let workspace = Workspace::new(scope, content, active, !nodes.is_empty());
     if !generated
         && !workspace.is_split()
-        && app.result.is_some()
-        && app.receipt.is_none()
+        && app.result.message.is_some()
+        && app.result.receipt.is_none()
         && !search.editing
     {
         draw_selected(frame, content, app, true);

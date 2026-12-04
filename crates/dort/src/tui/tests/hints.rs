@@ -114,7 +114,7 @@ fn help_footer_precedes_retained_forms_overlays_errors_and_running_work() {
                 app.shell.overlay = Some(super::shell::Overlay::About);
             }
             2 => app.error = Some("synthetic unavailable metadata".into()),
-            _ => app.busy = true,
+            _ => app.start(false),
         }
         key(&mut app, KeyCode::F(1));
         assert!(app.help.is_some());

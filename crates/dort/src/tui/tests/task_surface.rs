@@ -119,7 +119,7 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
     app.shell.overlay = Some(super::shell::Overlay::Form(super::shell::Form::Adopt));
     super::tests::focus_form(&mut app);
     key(&mut app, KeyCode::Char('q'));
-    assert!(app.exit_requested && !app.quit);
+    assert!(app.exit_requested() && !app.should_quit());
     assert!(render(&app, 48, 14).contains("Exit requested"));
 }
 #[test]
@@ -150,7 +150,7 @@ fn read_failure_buttons_retry_only_retained_intent_and_back_retains_draft() {
     begin(&mut app, &Task::Refresh, false);
     app.complete(Err("failure above retained form".into()));
     key(&mut app, KeyCode::Char('q'));
-    assert!(app.quit, "an error panel is not a text editor");
+    assert!(app.should_quit(), "an error panel is not a text editor");
 }
 #[test]
 fn unresolved_active_root_is_not_presented_as_a_frozen_old_observation() {
@@ -320,7 +320,10 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
         begin(&mut app, &Task::Refresh, false);
         assert!(render(&app, 48, 14).contains("Operation result"));
         app.complete(Ok(Output::Data(Data::default())));
-        assert_eq!(app.receipt.as_ref().unwrap().transaction_id, transaction);
+        assert_eq!(
+            app.result.receipt.as_ref().unwrap().transaction_id,
+            transaction
+        );
         for (width, height) in [(48, 14), (80, 24), (120, 30)] {
             let cells = render(&app, width, height);
             assert!(cells.contains("Operation result") && cells.contains("Esc Back"));
@@ -335,11 +338,11 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
         }
         assert!(pages.contains("Operation ID") || pages.contains("Everything is up to date"));
         key(&mut app, KeyCode::Home);
-        assert!(key(&mut app, KeyCode::Tab).is_none() && app.show_result);
+        assert!(key(&mut app, KeyCode::Tab).is_none() && app.result.visible);
         assert!(click(&mut app, "[Back").is_none());
-        assert!(!app.show_result && app.receipt.is_some());
+        assert!(!app.result.visible && app.result.receipt.is_some());
         assert!(render(&app, 48, 14).contains("TARGET"));
-        app.show_result = true;
+        app.result.visible = true;
         assert!(matches!(
             key(&mut app, KeyCode::Char('h')),
             Some(Task::History)

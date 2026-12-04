@@ -430,7 +430,7 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
     assert_eq!(f.calls(), "Q");
     let approved = super::tests::approve_ready(&mut app, 80, 24).unwrap();
     run(&f, &mut app, approved);
-    let record = app.result.as_deref().unwrap();
+    let record = app.result.message.as_deref().unwrap();
     assert!(
         record.contains("a: Confirmed")
             && record.contains("b: Uncertain")

@@ -164,11 +164,11 @@ pub fn sync(app: &mut App, width: u16, height: u16) {
         && !app.dry_run
         && width >= 48
         && height >= 14
-        && !app.quit
-        && !app.exit_requested
-        && !app.busy
+        && !app.should_quit()
+        && !app.exit_requested()
+        && !app.is_busy()
         && app.error.is_none()
-        && !app.show_result
+        && !app.result.visible
         && app.preview.is_none()
         && app.help.is_none()
         && app.more.is_none()
@@ -180,11 +180,11 @@ pub fn sync(app: &mut App, width: u16, height: u16) {
         && app.inventory.group.is_none()
         && width >= 48
         && height >= 14
-        && !app.quit
-        && !app.exit_requested
-        && !app.busy
+        && !app.should_quit()
+        && !app.exit_requested()
+        && !app.is_busy()
         && app.error.is_none()
-        && !app.show_result
+        && !app.result.visible
         && app.preview.is_none()
         && app.help.is_none()
         && app.more.is_none()

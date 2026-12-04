@@ -711,8 +711,8 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             lines,
         );
         controls(frame, actions, app, app.failed_write);
-    } else if app.show_result
-        && let Some(receipt) = &app.receipt
+    } else if app.result.visible
+        && let Some(receipt) = &app.result.receipt
     {
         let mut lines = vec![Line::raw(format!("{} completed.", receipt.operation))];
         if let Some(id) = &receipt.transaction_id {
@@ -721,7 +721,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             lines.push(Line::raw("Everything is up to date."));
         }
         scope(&mut lines, receipt.activity.as_ref());
-        if app.busy {
+        if app.is_busy() {
             lines.push(Line::raw("Refreshing read-only data. Result kept."));
         }
         lines.push(Line::raw(
@@ -740,11 +740,11 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             false,
             lines,
         );
-        if !app.busy {
+        if !app.is_busy() {
             controls(frame, actions, app, false);
         }
-    } else if app.show_result
-        && let Some(result) = &app.result
+    } else if app.result.visible
+        && let Some(result) = &app.result.message
     {
         panel(
             frame,
@@ -783,7 +783,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             app.presented("Recovery", "h", Target::Feedback(Control::Recovery));
         }
         app.presented("Back", "Esc", Target::Back);
-    } else if app.busy {
+    } else if app.is_busy() {
         let mut lines = vec![];
         let progress = app.activity.as_ref().and_then(|a| a.progress.as_ref());
         if let Some(progress) = progress.filter(|p| p.installation) {
@@ -805,7 +805,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
         let title = format!(
             "{} {}",
             app.motion.symbol(app.appearance.ascii()),
-            if app.writing {
+            if app.is_writing() {
                 "Approved work"
             } else {
                 "Reading"
@@ -816,16 +816,16 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             area,
             app,
             &title,
-            if app.exit_requested {
+            if app.exit_requested() {
                 "Exit requested; waiting for the worker"
-            } else if app.writing {
+            } else if app.is_writing() {
                 "Approved work. Quit waits for it to finish."
             } else if app.activity.as_ref().is_some_and(|a| a.provider_inspection) {
                 "Approved package-manager query. It can read configuration and change caches."
             } else {
                 "Read-only task in progress"
             },
-            app.writing,
+            app.is_writing(),
             lines,
         );
         app.presented(
