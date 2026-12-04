@@ -835,7 +835,7 @@ pub fn pending_update(host: &HostContext) -> Result<Option<UpdateLocation>> {
     Ok(load_pending(&state, host)?.map(|(intent, _)| intent.location()))
 }
 
-pub(crate) fn ensure_no_pending_update(host: &HostContext) -> Result<()> {
+pub(super) fn ensure_no_pending_update(host: &HostContext) -> Result<()> {
     if let Some(location) = pending_update(host)? {
         return Err(Error::Invalid(format!(
             "A generated file change for {} needs recovery before Dort can write again. Check the private path at {}. Open Recovery or run `dort recovery recover-update --dry-run`.",

@@ -213,7 +213,7 @@ impl Activity {
                     Approved::Conversion(_) => {
                         crate::services::generated_convert::CONFIRMATION_LABEL
                     }
-                    Approved::ConversionRecovery => {
+                    Approved::ConversionRecovery(_) => {
                         crate::services::generated_convert::RECOVERY_LABEL
                     }
                     Approved::GeneratedDelete(..) => {

@@ -262,7 +262,9 @@ fn pending_conversion_shows_in_recovery_and_finishing_it_converges() {
 
 #[test]
 fn conversion_recovery_approval_does_not_resume_a_new_intent_at_the_same_target() {
-    use dort_core::generated::{Convert, ConvertOutcome, pending_conversion, recover_conversion};
+    use dort_core::generated::{
+        Convert, ConvertOutcome, pending_conversion, recover_reviewed_conversion,
+    };
     use std::os::unix::fs::PermissionsExt;
     let mut w = Workshop::new(100, 24);
     let (source, target) = w.link("keep\n");
@@ -291,12 +293,13 @@ fn conversion_recovery_approval_does_not_resume_a_new_intent_at_the_same_target(
     ));
     let stale_approval = approve_ready(&mut w.app, w.width, w.height).unwrap();
     assert!(matches!(
-        recover_conversion(&w.host).unwrap(),
+        recover_reviewed_conversion(&w.host, &first).unwrap(),
         Some(ConvertOutcome::Converted(_))
     ));
 
     fs::write(w.repo.join("dort.toml"), &link_mapping).unwrap();
     fs::remove_file(w.repo.join("templates/settings.jinja")).unwrap();
+    fs::remove_dir(w.repo.join("templates")).unwrap();
     fs::remove_file(&target).unwrap();
     std::os::unix::fs::symlink(&source, &target).unwrap();
     let second = interrupt();

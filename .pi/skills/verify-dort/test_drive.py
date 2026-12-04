@@ -49,6 +49,13 @@ class SmokeTests(unittest.TestCase):
             self.assertFalse(Path(drive.load(name)["scratch"]).exists())
             self.assertEqual(len(list(drive.evidence_dir(name).glob("*.txt"))), 3)
 
+    def test_smoke_cleans_allocated_scratch_if_saving_the_run_fails(self):
+        with patch.object(drive, "save", side_effect=OSError("cannot write run record")):
+            with self.assertRaises(OSError):
+                drive.command_smoke(None)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        self.assertEqual(list(drive.STORE.iterdir()), [])
+
     def test_smoke_cleans_its_scratch_after_doctor_failure(self):
         self.failure = "doctor"
         with self.assertRaises(SystemExit) as exit_status:

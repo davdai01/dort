@@ -167,11 +167,16 @@ fn each_partial_boundary_resumes_twice_and_converges() {
             panic!("{boundary:?} did not need recovery: {outcome:?}");
         };
         assert_eq!(completed.len(), done, "{boundary:?}");
-        assert!(pending_conversion(&f.host).unwrap().is_some());
-
-        converted(recover_conversion(&f.host).unwrap().unwrap());
+        let reviewed = pending_conversion(&f.host).unwrap().unwrap();
+        converted(
+            recover_reviewed_conversion(&f.host, &reviewed)
+                .unwrap()
+                .unwrap(),
+        );
         assert!(
-            recover_conversion(&f.host).unwrap().is_none(),
+            recover_reviewed_conversion(&f.host, &reviewed)
+                .unwrap()
+                .is_none(),
             "{boundary:?} left a second recovery"
         );
         f.assert_converted();
@@ -187,6 +192,7 @@ fn recovery_refuses_completed_effects_that_changed_before_the_mapping_write() {
         "template type",
         "destination mode",
         "destination bytes",
+        "destination type",
         "receipt",
     ] {
         let root = tempfile::tempdir().unwrap();
@@ -222,6 +228,10 @@ fn recovery_refuses_completed_effects_that_changed_before_the_mapping_write() {
                 fs::set_permissions(&f.dest, fs::Permissions::from_mode(0o644)).unwrap()
             }
             "destination bytes" => fs::write(&f.dest, "edited\n").unwrap(),
+            "destination type" => {
+                fs::remove_file(&f.dest).unwrap();
+                symlink(f.repo.join("source"), &f.dest).unwrap();
+            }
             "receipt" => f
                 .slot()
                 .replace(DeploymentRecord {
@@ -233,7 +243,9 @@ fn recovery_refuses_completed_effects_that_changed_before_the_mapping_write() {
             _ => unreachable!(),
         }
         let before = pending_conversion(&f.host).unwrap().unwrap();
-        let outcome = recover_conversion(&f.host).unwrap().unwrap();
+        let outcome = recover_reviewed_conversion(&f.host, &before)
+            .unwrap()
+            .unwrap();
         assert!(
             matches!(outcome, ConvertOutcome::NeedsRecovery { .. }),
             "{changed}: {outcome:?}"
@@ -261,6 +273,123 @@ fn normal_write_gates_refuse_an_interrupted_conversion() {
         lock.is_err(),
         journal.is_err()
     );
+}
+
+#[test]
+fn malformed_conversion_blocks_writes_without_removing_the_record() {
+    let root = tempfile::tempdir().unwrap();
+    let f = Fixture::new(&root.path().canonicalize().unwrap());
+    let state = open_locked_state(&f.host).unwrap();
+    state.replace(PENDING, "{}").unwrap();
+    assert!(pending_conversion(&f.host).is_err());
+    assert!(WriterLock::acquire(&f.host).is_err());
+    assert!(journal::ensure_writable(&f.host).is_err());
+    assert_eq!(state.read(PENDING).unwrap().as_deref(), Some("{}"));
+}
+
+#[test]
+fn otherwise_identical_intents_require_distinct_recovery_reviews() {
+    let root = tempfile::tempdir().unwrap();
+    let f = Fixture::new(&root.path().canonicalize().unwrap());
+    let state = open_locked_state(&f.host).unwrap();
+    fs::create_dir(f.repo.join("templates")).unwrap();
+    let interrupt = || {
+        let outcome = f
+            .approve()
+            .execute_at(|at| {
+                if at == Boundary::TemplateFile {
+                    Err(Errno::IO)
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        assert!(matches!(outcome, ConvertOutcome::NeedsRecovery { .. }));
+        let location = pending_conversion(&f.host).unwrap().unwrap();
+        let mut record: serde_json::Value =
+            serde_json::from_str(&state.read(PENDING).unwrap().unwrap()).unwrap();
+        let id = record
+            .as_object_mut()
+            .unwrap()
+            .remove("transaction")
+            .unwrap();
+        (location, record, id)
+    };
+    let (first_review, first_record, first_id) = interrupt();
+    clear_pending(&state).unwrap();
+    fs::remove_file(f.template()).unwrap();
+    let (second_review, second_record, second_id) = interrupt();
+    assert_eq!(first_record, second_record);
+    assert_ne!(first_id, second_id);
+    assert!(matches!(
+        recover_reviewed_conversion(&f.host, &first_review),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(pending_conversion(&f.host).unwrap(), Some(second_review));
+    assert!(fs::symlink_metadata(&f.dest).unwrap().is_symlink());
+    assert_eq!(f.manifest().mode, FileMode::Link);
+}
+
+#[test]
+fn schema_one_conversion_can_still_be_reviewed_and_resumed() {
+    let root = tempfile::tempdir().unwrap();
+    let f = Fixture::new(&root.path().canonicalize().unwrap());
+    let stopped = f
+        .approve()
+        .execute_at(|at| {
+            if at == Boundary::Exchanged {
+                Err(Errno::IO)
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
+    assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
+    let state = open_locked_state(&f.host).unwrap();
+    let mut record: serde_json::Value =
+        serde_json::from_str(&state.read(PENDING).unwrap().unwrap()).unwrap();
+    record["schema"] = 1.into();
+    record
+        .as_object_mut()
+        .unwrap()
+        .remove("transaction")
+        .unwrap();
+    state.replace(PENDING, &record.to_string()).unwrap();
+
+    let reviewed = pending_conversion(&f.host).unwrap().unwrap();
+    assert_eq!(reviewed.completed, [ConversionStep::TemplateFile]);
+    converted(
+        recover_reviewed_conversion(&f.host, &reviewed)
+            .unwrap()
+            .unwrap(),
+    );
+    f.assert_converted();
+}
+
+#[test]
+fn recovery_does_not_clear_a_terminal_record_with_a_missing_template() {
+    let root = tempfile::tempdir().unwrap();
+    let f = Fixture::new(&root.path().canonicalize().unwrap());
+    let stopped = f.approve().execute_at(|_| Err(Errno::IO)).unwrap();
+    assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
+    {
+        let _lock = WriterLock::acquire_for_generated_recovery(&f.host).unwrap();
+        let state = open_locked_state(&f.host).unwrap();
+        let (mut intent, slot) = load_pending(&state, &f.host).unwrap().unwrap();
+        intent.run(&f.host, &state, &slot, &mut |_| Ok(())).unwrap();
+    }
+    let reviewed = pending_conversion(&f.host).unwrap().unwrap();
+    assert_eq!(reviewed.completed, STEPS);
+    fs::remove_file(f.template()).unwrap();
+    let outcome = recover_reviewed_conversion(&f.host, &reviewed)
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(outcome, ConvertOutcome::NeedsRecovery { .. }),
+        "{outcome:?}"
+    );
+    assert!(!f.template().exists());
+    assert_eq!(pending_conversion(&f.host).unwrap(), Some(reviewed));
 }
 
 #[test]

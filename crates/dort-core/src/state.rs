@@ -214,7 +214,7 @@ impl Drop for WriterLock {
 impl WriterLock {
     pub fn acquire(host: &HostContext) -> Result<Self> {
         let lock = Self::acquire_for_generated_recovery(host)?;
-        crate::generated::ensure_no_pending_update(host)?;
+        crate::generated::ensure_writable(host)?;
         Ok(lock)
     }
 

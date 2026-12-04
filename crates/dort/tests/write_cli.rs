@@ -389,7 +389,8 @@ fn interrupted_conversion_blocks_normal_init_until_explicit_recovery() {
     let stopped = s
         .repo()
         .args(["--json", "--yes", "files", "convert-generated", "settings"])
-        .assert();
+        .assert()
+        .code(4);
     let status: serde_json::Value = serde_json::from_slice(&stopped.get_output().stdout).unwrap();
     assert_eq!(status["outcome"], "needs_recovery");
     fs::set_permissions(&generated, fs::Permissions::from_mode(0o700)).unwrap();
@@ -428,10 +429,16 @@ fn interrupted_conversion_blocks_normal_init_until_explicit_recovery() {
     let review: serde_json::Value = serde_json::from_slice(&review.get_output().stdout).unwrap();
     assert_eq!(review["pending_conversion"], list["pending_conversion"]);
     assert_eq!(review["pending_conversion"].as_object().unwrap().len(), 4);
-    s.cmd()
-        .args(["--json", "--yes", "recovery", "recover-conversion"])
-        .assert()
-        .success();
+    let recover = || {
+        s.cmd()
+            .args(["--json", "--yes", "recovery", "recover-conversion"])
+            .assert()
+            .success()
+    };
+    recover();
+    let repeat = recover();
+    let repeat: serde_json::Value = serde_json::from_slice(&repeat.get_output().stdout).unwrap();
+    assert_eq!(repeat["outcome"], "no_pending_conversion");
     register().success();
     assert!(registered());
     assert_eq!(

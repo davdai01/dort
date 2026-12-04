@@ -194,8 +194,12 @@ pub(super) fn owned_regular(stat: &fs::Stat, fp: &Fingerprint) -> bool {
 
 impl Stamp {
     pub(super) fn new(bytes: &[u8], mode: Mode) -> Self {
+        Self::from_digest(digest(bytes), mode)
+    }
+
+    pub(super) fn from_digest(sha256: String, mode: Mode) -> Self {
         Self {
-            sha256: digest(bytes),
+            sha256,
             mode: mode.0,
         }
     }

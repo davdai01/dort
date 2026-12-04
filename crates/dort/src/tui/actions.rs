@@ -10,7 +10,7 @@ use dort_core::{
     generated::{
         ConversionLocation, Convert, ConvertApproval, ConvertOutcome, Update, UpdateAction,
         UpdateApproval, UpdateLocation, UpdateOutcome, pending_conversion, pending_update,
-        recover_conversion, recover_reviewed_update,
+        recover_reviewed_conversion, recover_reviewed_update,
     },
     journal,
     local::LocalConfig,
@@ -598,7 +598,7 @@ impl Pending {
                 })?;
                 Ok(Approved::GeneratedDelete(Box::new(p.approve()), removal))
             }
-            Self::ConversionRecovery(_) => Ok(Approved::ConversionRecovery),
+            Self::ConversionRecovery(location) => Ok(Approved::ConversionRecovery(location)),
             Self::Profile(p) => Ok(Approved::Profile(Box::new(p.approve()))),
             Self::Configuration(p) => Ok(Approved::Configuration(p.approve())),
             Self::Environment(p) => Ok(Approved::Environment(Box::new(p.approve()?))),
@@ -650,7 +650,7 @@ pub enum Approved {
     GeneratedUpdate(Box<UpdateApproval>),
     GeneratedRecovery(UpdateLocation),
     Conversion(Box<ConvertApproval>),
-    ConversionRecovery,
+    ConversionRecovery(ConversionLocation),
     GeneratedDelete(
         Box<dort_core::manifest_edit::Approval>,
         dort_core::manifest_edit::FileRemoval,
@@ -770,8 +770,8 @@ impl Approved {
                     .execute()
                     .map(|outcome| Output::ConversionDone(Some(outcome)));
             }
-            Self::ConversionRecovery => {
-                return recover_conversion(host).map(Output::ConversionDone);
+            Self::ConversionRecovery(location) => {
+                return recover_reviewed_conversion(host, &location).map(Output::ConversionDone);
             }
             Self::GeneratedDelete(approval, removal) => {
                 return approval

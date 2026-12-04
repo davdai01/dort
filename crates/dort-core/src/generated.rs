@@ -18,7 +18,7 @@ use crate::{
 };
 pub use convert::{
     ConversionLocation, ConversionStep, Convert, ConvertApproval, ConvertOutcome, ConvertReview,
-    Converted, pending_conversion, recover_conversion,
+    Converted, pending_conversion, recover_reviewed_conversion,
 };
 pub use deploy::{Approval, Deployment, DeploymentReview, Published};
 pub use inputs::{
@@ -31,7 +31,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
-pub(crate) use update::ensure_no_pending_update;
 pub use update::{
     ExchangeStatus, Update, UpdateAction, UpdateApproval, UpdateLocation, UpdateOutcome,
     UpdateReview, pending_update, recover_reviewed_update, recover_update,
@@ -39,6 +38,11 @@ pub use update::{
 
 use template::OUTPUT_LIMIT;
 pub use template::{SOURCE_LIMIT as TEMPLATE_LIMIT, VALUE_LIMIT};
+
+pub(crate) fn ensure_writable(host: &HostContext) -> Result<()> {
+    update::ensure_no_pending_update(host)?;
+    convert::ensure_no_pending_conversion(host)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Mode(u32);
