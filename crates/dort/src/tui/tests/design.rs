@@ -500,8 +500,8 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
             locate(&b, "Operation details");
         }
     }
-    app.history_search.editing = true;
-    app.history_search.query = format!("q?/{}\u{1b}needle", "é".repeat(50));
+    app.history.search.editing = true;
+    app.history.search.query = format!("q?/{}\u{1b}needle", "é".repeat(50));
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
         t.draw(|f| views::draw(f, &app)).unwrap();

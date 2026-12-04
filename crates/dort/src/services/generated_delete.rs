@@ -1,8 +1,26 @@
-//! Result text for removing one generated file mapping.
-use dort_core::manifest_edit::FileRemoval;
-use std::path::Path;
+use dort_core::{
+    Result,
+    context::HostContext,
+    local::LocalConfig,
+    manifest_edit::{Change, FileRemoval, Preview},
+};
+use std::path::{Path, PathBuf};
 
 pub const CONFIRMATION_LABEL: &str = "Delete generated file";
+
+pub struct Review {
+    pub repository: PathBuf,
+    pub preview: Preview,
+}
+
+pub fn review(host: &HostContext, repository: Option<&Path>, id: &str) -> Result<Review> {
+    let repository = LocalConfig::load(host)?.select_repository(repository)?;
+    let preview = Preview::prepare(host, &repository, &Change::DeleteFile { id: id.into() })?;
+    Ok(Review {
+        repository,
+        preview,
+    })
+}
 
 pub fn outcome(removal: &FileRemoval, backup: &Path) -> String {
     let mut text = format!("Deleted generated file mapping {:?}.", removal.id);

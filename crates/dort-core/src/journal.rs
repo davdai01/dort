@@ -199,6 +199,29 @@ pub(crate) fn transactions(host: &HostContext, repository_id: &str) -> Result<st
     Ok(repository_state_path(host, repository_id)?.join("transactions"))
 }
 
+pub(crate) fn allocate_transaction(
+    host: &HostContext,
+    repository_id: &str,
+    transaction_id: &str,
+) -> Result<PrivateDir> {
+    if !valid_id(transaction_id) {
+        return Err(Error::Invalid("invalid transaction ID".into()));
+    }
+    let root = transactions(host, repository_id)?;
+    let parent = PrivateDir::open(&root, true)?
+        .ok_or_else(|| Error::Invalid("transaction folder is missing".into()))?;
+    let path = root.join(transaction_id);
+    fs::mkdirat(
+        &parent.file,
+        transaction_id,
+        Mode::RUSR | Mode::WUSR | Mode::XUSR,
+    )
+    .map_err(|e| io_error("create transaction folder", &path, e))?;
+    parent.sync()?;
+    PrivateDir::open(&path, false)?
+        .ok_or_else(|| Error::Invalid(format!("transaction folder is missing: {}", path.display())))
+}
+
 pub(crate) fn read_bytes(directory: &PrivateDir, name: &str) -> Result<Vec<u8>> {
     let mut file = File::from(
         fs::openat(
@@ -242,17 +265,7 @@ pub(crate) fn read_bytes(directory: &PrivateDir, name: &str) -> Result<Vec<u8>> 
 
 impl Journal {
     pub(crate) fn begin(host: &HostContext, header: Header) -> Result<Self> {
-        let root = transactions(host, &header.repository_id)?;
-        let parent = PrivateDir::open(&root, true)?.expect("created transactions directory");
-        fs::mkdirat(
-            &parent.file,
-            header.transaction_id.as_str(),
-            Mode::RUSR | Mode::WUSR | Mode::XUSR,
-        )
-        .map_err(|e| io_error("allocate unique transaction", &root, e))?;
-        parent.sync()?;
-        let directory =
-            PrivateDir::open(&root.join(&header.transaction_id), false)?.expect("new transaction");
+        let directory = allocate_transaction(host, &header.repository_id, &header.transaction_id)?;
         let record = Record {
             schema: 1,
             sequence: 0,
@@ -303,14 +316,16 @@ impl Journal {
         let directory = PrivateDir::open(&path, false)?
             .ok_or_else(|| Error::Invalid("unknown transaction".into()))?;
         let (diagnosis, latest, hash) = scan(&directory, repository_id, transaction_id);
-        if diagnosis.problem.is_some() || latest.is_none() {
-            return Err(Error::Invalid(
-                "malformed transaction; read-only diagnosis/manual repair required".into(),
-            ));
-        }
+        let record = latest
+            .filter(|_| diagnosis.problem.is_none())
+            .ok_or_else(|| {
+                Error::Invalid(
+                    "malformed transaction; read-only diagnosis/manual repair required".into(),
+                )
+            })?;
         Ok(Self {
             directory,
-            record: latest.unwrap(),
+            record,
             last_sha256: hash,
             next: diagnosis.valid_checkpoints,
         })

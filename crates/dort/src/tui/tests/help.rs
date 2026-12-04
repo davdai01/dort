@@ -104,7 +104,7 @@ fn forms_actions_and_search_keep_exact_drafts_scroll_and_focus() {
         assert!(app.text_entry() && !app.quit);
         let query = match tab {
             Tab::Files => &app.inventory.managed.query,
-            Tab::Recovery => &app.history_search.query,
+            Tab::Recovery => &app.history.search.query,
             _ => &app.git_view.search.query,
         };
         assert_eq!(query, "q?/");

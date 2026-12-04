@@ -1,0 +1,244 @@
+use super::files::{conversion_result, generated_update_result, print_update_review};
+use super::{
+    Cli, RecoveryCommand, approve, mutation_report, print_ascii_json, print_git_json, print_json,
+};
+use crate::services::{generated_convert, generated_update, presentation};
+use dort_core::context::HostContext;
+use dort_core::generated::{
+    pending_conversion, pending_update, recover_conversion, recover_reviewed_update,
+};
+use dort_core::recovery;
+use dort_core::state::WriterLock;
+use dort_core::{Error, bootstrap, journal};
+use std::process::ExitCode;
+
+pub(super) fn run(
+    cli: &Cli,
+    host: &HostContext,
+    command: &RecoveryCommand,
+) -> dort_core::Result<ExitCode> {
+    match command {
+        RecoveryCommand::Rollback {
+            repository_id,
+            transaction_id,
+        } => rollback(cli, host, repository_id, transaction_id),
+        RecoveryCommand::Resume {
+            repository_id,
+            transaction_id,
+        } => recovery_bootstrap(
+            cli,
+            host,
+            repository_id,
+            transaction_id,
+            bootstrap::RecoveryAction::Resume,
+        ),
+        RecoveryCommand::Abandon {
+            repository_id,
+            transaction_id,
+        } => recovery_bootstrap(
+            cli,
+            host,
+            repository_id,
+            transaction_id,
+            bootstrap::RecoveryAction::Abandon,
+        ),
+        RecoveryCommand::RecoverUpdate => recover_generated_update(cli, host),
+        RecoveryCommand::RecoverConversion => recover_generated_conversion(cli, host),
+        RecoveryCommand::List => list(cli, host),
+    }
+}
+
+pub(super) fn rollback(
+    cli: &Cli,
+    host: &HostContext,
+    repository_id: &str,
+    transaction_id: &str,
+) -> dort_core::Result<ExitCode> {
+    let report = recovery::preview(host, repository_id, transaction_id)?;
+    if cli.dry_run {
+        print_git_json(&report)?;
+    } else {
+        if !cli.json {
+            print_git_json(&report)?;
+        }
+        approve(cli)?;
+        let approval = recovery::Approval::from_preview(report)?;
+        let lock = WriterLock::acquire(host)?;
+        recovery::execute(host, &lock, approval)?;
+        mutation_report("rollback", Some(transaction_id.to_owned()))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn recovery_bootstrap(
+    cli: &Cli,
+    host: &HostContext,
+    repository_id: &str,
+    transaction_id: &str,
+    action: bootstrap::RecoveryAction,
+) -> dort_core::Result<ExitCode> {
+    let report = bootstrap::recovery_preview(host, repository_id, transaction_id, action)?;
+    if cli.dry_run {
+        print_git_json(&report)?;
+    } else {
+        if !cli.json {
+            print_git_json(&report)?;
+        }
+        approve(cli)?;
+        let approval = bootstrap::RecoveryApproval::from_preview(report)?;
+        let lock = WriterLock::acquire(host)?;
+        bootstrap::recover(host, &lock, approval, |_| Ok(()))?;
+        mutation_report("bootstrap_recovery", Some(transaction_id.to_owned()))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn list(cli: &Cli, host: &HostContext) -> dort_core::Result<ExitCode> {
+    if cli.repo.is_some() {
+        return Err(Error::Invalid(
+            "recovery list inspects all local repositories; omit --repo".into(),
+        ));
+    }
+    let transactions = journal::diagnose(host)?;
+    let (generated, generated_error) = match pending_update(host) {
+        Ok(location) => (location, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    let (converting, conversion_error) = match pending_conversion(host) {
+        Ok(location) => (location, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    let write_blocked = generated.is_some()
+        || generated_error.is_some()
+        || converting.is_some()
+        || conversion_error.is_some()
+        || transactions.iter().any(journal::Diagnosis::blocks_writes);
+    if cli.json {
+        print_ascii_json(
+            &serde_json::json!({"schema": 1, "read_only": true, "write_blocked": write_blocked, "transactions": transactions, "generated_update": generated, "generated_update_error": generated_error, "pending_conversion": converting, "pending_conversion_error": conversion_error}),
+            "could not encode recovery list",
+        )?;
+    } else {
+        for transaction in &transactions {
+            println!(
+                "{} / {}: {:?} ({}; {} saved steps)",
+                transaction.repository_id,
+                transaction.transaction_id,
+                transaction.phase,
+                operation_type(transaction.journal_schema),
+                transaction.valid_checkpoints
+            );
+            if let Some(problem) = &transaction.problem {
+                println!("  BLOCKED: {problem}");
+            }
+        }
+        if let Some(location) = generated {
+            println!(
+                "Run `dort recovery recover-update --dry-run` to review the interrupted action.\n{}",
+                generated_update::recovery_review(&location)
+            );
+        }
+        if let Some(error) = generated_error {
+            println!(
+                "Generated update status unavailable: {}",
+                presentation::inline(&error)
+            );
+        }
+        if let Some(location) = converting {
+            println!(
+                "Run `dort recovery recover-conversion --dry-run` to review the interrupted conversion.\n{}",
+                generated_convert::recovery_review(&location)
+            );
+        }
+        if let Some(error) = conversion_error {
+            println!(
+                "Conversion status unavailable: {}",
+                presentation::inline(&error)
+            );
+        }
+        println!(
+            "Read-only history. Writes blocked: {write_blocked}. Recovery needs a preview and approval."
+        );
+    }
+    if write_blocked {
+        return Ok(ExitCode::from(4));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn operation_type(schema: Option<u32>) -> &'static str {
+    match schema {
+        Some(1) => "file adoption",
+        Some(2) => "file change",
+        Some(3) => "repository setup",
+        Some(4) => "file batch",
+        Some(5 | 6) => "tool declaration",
+        Some(7) => "pinned version change",
+        _ => "unknown",
+    }
+}
+fn recover_generated_conversion(cli: &Cli, host: &HostContext) -> dort_core::Result<ExitCode> {
+    if cli.repo.is_some() || cli.confirm_remove.is_some() {
+        return Err(Error::Invalid(
+            "Conversion recovery is host-wide. Omit --repo and --confirm-remove.".into(),
+        ));
+    }
+    if let Some(location) = pending_conversion(host)? {
+        let review = generated_convert::recovery_review(&location);
+        if cli.dry_run && cli.json {
+            print_ascii_json(
+                &serde_json::json!({"schema": 1, "read_only": true, "pending_conversion": location, "review": review}),
+                "could not encode conversion recovery review",
+            )?;
+        } else if !cli.json {
+            print_update_review(&review)?;
+        }
+        if cli.dry_run {
+            return Ok(ExitCode::SUCCESS);
+        }
+        approve(cli)?;
+        if let Some(outcome) = recover_conversion(host)? {
+            return conversion_result(cli, outcome);
+        }
+    }
+    if cli.json {
+        print_json(
+            &serde_json::json!({"outcome": "no_pending_conversion", "read_only": cli.dry_run}),
+        )?;
+    } else {
+        println!("No conversion needs recovery.");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn recover_generated_update(cli: &Cli, host: &HostContext) -> dort_core::Result<ExitCode> {
+    if cli.repo.is_some() || cli.confirm_remove.is_some() {
+        return Err(Error::Invalid(
+            "Generated update recovery is host-wide. Omit --repo and --confirm-remove.".into(),
+        ));
+    }
+    if let Some(location) = pending_update(host)? {
+        let review = generated_update::recovery_review(&location);
+        if cli.dry_run && cli.json {
+            print_ascii_json(
+                &serde_json::json!({"schema": 1, "read_only": true, "pending_update": location, "review": review}),
+                "could not encode generated update recovery review",
+            )?;
+        } else if !cli.json {
+            print_update_review(&review)?;
+        }
+        if cli.dry_run {
+            return Ok(ExitCode::SUCCESS);
+        }
+        approve(cli)?;
+        if let Some(outcome) = recover_reviewed_update(host, &location)? {
+            return generated_update_result(cli, outcome, true);
+        }
+    }
+    if cli.json {
+        print_json(&serde_json::json!({"outcome": "no_pending_update", "read_only": cli.dry_run}))?;
+    } else {
+        println!("No generated update needs recovery.");
+    }
+    Ok(ExitCode::SUCCESS)
+}

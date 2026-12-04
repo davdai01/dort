@@ -111,7 +111,7 @@ fn recovery_search_preserves_raw_identity_and_never_hides_global_blockers() {
         app.history_selection().unwrap().repository_id,
         "b".repeat(64)
     );
-    app.history_search.query = "no match".into();
+    app.history.search.query = "no match".into();
     assert!(key(&mut app, KeyCode::Char('x')).is_none());
     assert!(render(&app, 80, 24).contains("No operation record"));
     key(&mut app, KeyCode::Esc);
@@ -121,7 +121,7 @@ fn recovery_search_preserves_raw_identity_and_never_hides_global_blockers() {
         key(&mut app, KeyCode::Char(c));
     }
     assert!(!app.quit);
-    assert_eq!(app.history_search.query, "q?/");
+    assert_eq!(app.history.search.query, "q?/");
 }
 #[test]
 fn compact_long_history_keeps_selected_row_and_global_blockers_visible() {
@@ -152,7 +152,7 @@ fn compact_long_history_keeps_selected_row_and_global_blockers_visible() {
     assert!(screen.contains("/129 shown") && screen.contains("Blocked writes: 1"));
     assert!(screen.contains("Completed") && screen.contains("Finished"));
     assert!(screen.contains("TYPE") && screen.contains("STATE") && screen.contains("STATE"));
-    app.history_search.query = "00000078".into();
+    app.history.search.query = "00000078".into();
     assert!(render(&app, 48, 14).contains("Blocked writes: 1"));
     assert!(
         matches!(key(&mut app, KeyCode::Char('b')), Some(Task::Rollback(_, t)) if t.starts_with("00000078"))
@@ -206,11 +206,11 @@ fn preparing_table_enter_inspects_then_the_visible_action_uses_raw_identity() {
     for code in [KeyCode::PageDown, KeyCode::PageUp, KeyCode::Home] {
         assert!(key(&mut app, code).is_none());
         assert!(
-            app.history_region == crate::tui::workspace::Region::Queue && app.preview.is_none()
+            app.history.region == crate::tui::workspace::Region::Queue && app.preview.is_none()
         );
     }
     assert!(key(&mut app, KeyCode::Enter).is_none());
-    assert!(app.history_region == crate::tui::workspace::Region::Details && app.preview.is_none());
+    assert!(app.history.region == crate::tui::workspace::Region::Details && app.preview.is_none());
     assert!(app.page_actions() == vec![Action::Abandon]);
     key(&mut app, KeyCode::Tab); // no region focus cycle
     assert!(super::tests::has_action(&app, "Abandon"));

@@ -126,29 +126,29 @@ pub(crate) fn parent_handle_with(
     mut check: impl FnMut(&File, &Path) -> Result<()>,
 ) -> Result<ParentHandle> {
     validate_output_path(path)?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| Error::Invalid("cannot inspect root as a file".into()))?
-        .to_owned();
+    let (Some(parent), Some(file_name)) = (path.parent(), path.file_name()) else {
+        return Err(Error::Invalid("cannot inspect root as a file".into()));
+    };
+    let name = file_name.to_owned();
     let mut directory = File::from(
         fs::open("/", DIRECTORY_FLAGS, Mode::empty())
             .map_err(|e| io_error("open filesystem root", path, e))?,
     );
     let mut walked = PathBuf::from("/");
     let mut parents = vec![];
-    for component in path.parent().unwrap().components() {
-        let Component::Normal(name) = component else {
+    for component in parent.components() {
+        let Component::Normal(part) = component else {
             continue;
         };
         check(&directory, &walked)?;
         parents.push(parent_record(&directory, &walked)?);
-        walked.push(name);
-        match fs::openat(&directory, name, DIRECTORY_FLAGS, Mode::empty()) {
+        walked.push(part);
+        match fs::openat(&directory, part, DIRECTORY_FLAGS, Mode::empty()) {
             Ok(fd) => directory = File::from(fd),
             Err(rustix::io::Errno::NOENT) => {
                 return Ok(ParentHandle {
                     directory,
-                    name: path.file_name().unwrap().to_owned(),
+                    name,
                     parents,
                     missing: true,
                 });

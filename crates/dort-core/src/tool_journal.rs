@@ -2,13 +2,11 @@
 use crate::{
     Error, Result,
     context::HostContext,
-    error::io_error,
     journal::{self, Diagnosis, Phase, Progress},
     model::Tool,
     observation::{self, Entry, Kind, Parent},
     state::PrivateDir,
 };
-use rustix::fs::{self, Mode};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[derive(Clone, Serialize, Deserialize)]
@@ -60,16 +58,8 @@ pub(crate) struct Journal {
 }
 impl Journal {
     pub fn begin(host: &HostContext, header: Header) -> Result<Self> {
-        let root = journal::transactions(host, &header.repository_id)?;
-        let parent = PrivateDir::open(&root, true)?.unwrap();
-        fs::mkdirat(
-            &parent.file,
-            header.transaction_id.as_str(),
-            Mode::from_raw_mode(0o700),
-        )
-        .map_err(|e| io_error("allocate declaration transaction", &root, e))?;
-        parent.sync()?;
-        let directory = PrivateDir::open(&root.join(&header.transaction_id), false)?.unwrap();
+        let directory =
+            journal::allocate_transaction(host, &header.repository_id, &header.transaction_id)?;
         let mut j = Self {
             directory,
             record: Record {

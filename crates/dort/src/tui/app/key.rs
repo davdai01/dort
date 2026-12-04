@@ -1,0 +1,1101 @@
+use super::{App, DraftExit, Tab};
+use crate::tui::actions::{Pending, Task};
+use crate::tui::components::approval::Approval;
+use crate::tui::components::reader::ReviewStage;
+use crate::tui::inventory::Page as FilesPage;
+use crate::tui::shell::{Action, Form, Intent, Overlay};
+use crate::tui::workspace::Region;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+impl App {
+    fn paging_list(&self) -> bool {
+        if self.help.is_some()
+            || self.more.is_some()
+            || self.choice.is_some()
+            || self.busy
+            || self.error.is_some()
+            || self.show_result
+            || self.preview.is_some()
+            || self.text_entry()
+            || self.batch_editor.as_ref().is_some_and(|e| e.open)
+        {
+            return false;
+        }
+        if let Some(overlay) = &self.shell.overlay {
+            return matches!(overlay, Overlay::Ignored { .. }) && !self.shell.picker_details;
+        }
+        match self.tab {
+            Tab::Files => !self.inventory.details && !self.content.focused,
+            Tab::Recovery => self.history.region == Region::Queue,
+            Tab::Git => self.git_view.browsing_entries(),
+            Tab::Tools => self.tools_view.collection_visible(),
+            _ => false,
+        }
+    }
+    pub fn key(&mut self, mut key: KeyEvent, width: u16, height: u16) -> Option<Task> {
+        if key.modifiers == KeyModifiers::CONTROL
+            && let KeyCode::Char(letter @ ('f' | 'b')) = key.code
+            && self.paging_list()
+        {
+            key = KeyEvent::new(
+                if letter == 'f' {
+                    KeyCode::PageDown
+                } else {
+                    KeyCode::PageUp
+                },
+                KeyModifiers::NONE,
+            );
+        }
+        if !self.key_text_entry()
+            && self.tab == Tab::Git
+            && key.code == KeyCode::Char('P')
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            key.code = KeyCode::Char('g');
+            key.modifiers = KeyModifiers::NONE;
+            return self.dispatch_key(key, width, height, false);
+        }
+        // Lowercase section letters are global outside text; uppercase retains
+        // the former contextual workflow action. Never alter typed field text.
+        if !self.key_text_entry()
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && let KeyCode::Char(letter @ ('F' | 'T' | 'R' | 'C')) = key.code
+        {
+            key.code = KeyCode::Char(letter.to_ascii_lowercase());
+            key.modifiers = KeyModifiers::NONE;
+            return self.dispatch_key(key, width, height, false);
+        }
+        self.dispatch_key(key, width, height, true)
+    }
+    /// A rendered typed control invokes its contextual action, not a section alias.
+    /// All normal approval, text ownership and worker guards still run.
+    pub(in crate::tui) fn action_key(
+        &mut self,
+        key: KeyEvent,
+        width: u16,
+        height: u16,
+    ) -> Option<Task> {
+        self.dispatch_key(key, width, height, false)
+    }
+    /// `c` stays the Checks shortcut unless the current screen offers conversion or a check.
+    fn c_means_conversion_or_environment_check(&self) -> bool {
+        self.environment_can_check()
+            || self.action_reason(Action::ConvertGenerated).is_none()
+            || self.conversion_recovery_pending()
+    }
+    fn conversion_recovery_pending(&self) -> bool {
+        self.data
+            .as_ref()
+            .and_then(|data| data.conversion_recovery.as_ref())
+            .is_some_and(Result::is_ok)
+    }
+    fn dispatch_key(
+        &mut self,
+        key: KeyEvent,
+        width: u16,
+        height: u16,
+        section_shortcuts: bool,
+    ) -> Option<Task> {
+        if width >= 48
+            && height >= 14
+            && self.entering_secret_input()
+            && !matches!(key.code, KeyCode::F(1 | 2))
+            && !(key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+        {
+            return self.secrets_key(key);
+        }
+        let more_actions = (key.code == KeyCode::F(2)).then(|| {
+            let mut actions = crate::tui::workbench::actions(self);
+            actions.extend(crate::tui::workbench::strip_actions(self, width).1);
+            actions
+        });
+        self.hits.clear();
+        self.last_click = None;
+        let return_content = self
+            .help
+            .as_ref()
+            .map(|h| (h.content_focus, h.content_scroll));
+        let form_before = self.form_page();
+        let transient = |app: &Self| {
+            app.help.is_some()
+                || app.more.is_some()
+                || app.choice.is_some()
+                || app.draft_exit.is_some()
+                || matches!(app.shell.overlay, Some(Overlay::DraftAbout(_)))
+        };
+        let transient_before = transient(self);
+        let task = self.key_inner(key, width, height, more_actions, section_shortcuts);
+        self.sync_git_preview();
+        let transient_after = transient(self);
+        if transient_before != transient_after {
+            self.hits.invalidate_review();
+        }
+        if !transient_before
+            && !transient_after
+            && form_before != self.form_page()
+            && self.form_focus != self.form_page()
+        {
+            self.form_focus = None;
+        }
+        crate::tui::discover_content::sync(self, width, height);
+        if self.help.is_none()
+            && self.content.available()
+            && let Some((focus, scroll)) = return_content
+        {
+            self.content.focused = focus;
+            self.content.scroll = scroll;
+        }
+        if self.text_entry() {
+            self.content.focused = false;
+        }
+        task
+    }
+    fn key_inner(
+        &mut self,
+        key: KeyEvent,
+        width: u16,
+        height: u16,
+        more_actions: Option<Vec<crate::tui::components::ActionButton>>,
+        section_shortcuts: bool,
+    ) -> Option<Task> {
+        if self.draft_exit.is_some() {
+            return self.confirm_draft_exit(key);
+        }
+        let interrupt =
+            key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+        if interrupt
+            || (key.code == KeyCode::Char('q')
+                && self.more.is_none()
+                && self.choice.is_none()
+                && (self.help.is_some()
+                    || (self.error.is_some()
+                        || self.show_result
+                        || self.busy
+                        || self.preview.is_some()
+                        || !self.text_entry())))
+        {
+            if !self.defer_draft_exit(DraftExit::Quit) {
+                self.request_quit();
+            }
+            return None;
+        }
+        self.resize(width, height);
+        if width >= 48
+            && height >= 14
+            && key.modifiers == KeyModifiers::CONTROL
+            && self.can_switch_scope()
+        {
+            let action = match key.code {
+                KeyCode::Char('p') => Some(Action::Choose),
+                KeyCode::Char('t') if self.registered_repository() => Some(Action::ProfilesPage),
+                _ => None,
+            };
+            if let Some(action) = action {
+                return self.go_place(crate::tui::navigation::Place::Action(action));
+            }
+        }
+        if section_shortcuts
+            && key.modifiers == KeyModifiers::NONE
+            && !self.key_text_entry()
+            && let KeyCode::Char(letter) = key.code
+            && !(letter == 'c' && self.c_means_conversion_or_environment_check())
+            && let Some(place) = crate::tui::navigation::section_shortcut(letter)
+        {
+            if width < 48 || height < 14 {
+                return None;
+            }
+            return self.go_place(place);
+        }
+        if key.modifiers == KeyModifiers::NONE
+            && let KeyCode::Char(digit @ '1'..='9') = key.code
+            && width >= 48
+            && height >= 14
+            && self.dialog_title().is_none()
+            && !self.text_entry()
+            && crate::tui::navigation::local_available(self)
+            && let Some((_, place)) =
+                crate::tui::navigation::local_catalog(crate::tui::navigation::group(self))
+                    .get((digit as u8 - b'1') as usize)
+        {
+            return self.go_place(*place);
+        }
+        if self.dialog_title().is_some() && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+            let reason = self
+                .navigation_block()
+                .unwrap_or("Close this dialog with Esc before navigating.");
+            self.interaction_notice = Some(reason);
+            self.status = reason.into();
+            return None;
+        }
+        self.interaction_notice = None;
+        if let Some(help) = &self.help {
+            match key.code {
+                KeyCode::Esc | KeyCode::F(1) | KeyCode::Char('?') => self.help = None,
+                code => help.scroll(code),
+            }
+            return None;
+        }
+        if key.code == KeyCode::F(1)
+            || (key.code == KeyCode::Char('?') && !crate::tui::help::text_input(self))
+        {
+            self.open_help();
+            return None;
+        }
+        if let Some(Overlay::DraftAbout(form)) = self.shell.overlay {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
+                self.shell.overlay = Some(Overlay::Form(form));
+            }
+            return None;
+        }
+        if width < 48 || height < 14 {
+            if key.code == KeyCode::Esc {
+                if self.error.is_some() {
+                    self.error = None;
+                    self.failure = None;
+                    self.failed_write = false;
+                    self.retry = None;
+                } else if self.show_result {
+                    self.show_result = false;
+                    self.details_scroll = 0;
+                } else if self.preview.is_some() {
+                    self.preview = None;
+                } else if self.template_form().is_some() {
+                    if self.form_page().is_some() && self.form_has_focus() {
+                        self.form_focus = None;
+                    } else if !self.busy {
+                        let intent = self.shell.key(key, 0, false);
+                        return intent.and_then(|intent| self.intent(intent));
+                    }
+                } else if self.shell.overlay.is_some() {
+                    self.shell.back();
+                } else {
+                    self.inventory.search_mut(self.files_page).editing = false;
+                    self.inventory.details = false;
+                    self.history.search.editing = false;
+                    self.history.region = Region::Queue;
+                }
+            }
+            self.status = "Resize to at least 48x14 to review and approve.".into();
+            return None;
+        }
+        if self.choice.is_some() {
+            return self.choice_key(key.code);
+        }
+        if self.more.is_some() {
+            return self.more_key(key.code, width, height);
+        }
+        if key.code == KeyCode::F(2) {
+            if self.dialog_title().is_none() {
+                self.open_more(more_actions.unwrap_or_default());
+            }
+            return None;
+        }
+        if key.code == KeyCode::F(3) && self.preview.is_some() && !self.busy {
+            return self.key(
+                KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
+                width,
+                height,
+            );
+        }
+        if self.tab == Tab::Overview
+            && self.batch_editor.as_ref().is_none_or(|e| !e.open)
+            && self.shell.overlay.is_none()
+            && !self.busy
+            && self.error.is_none()
+            && !self.show_result
+            && self.preview.is_none()
+        {
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            {
+                if self.profiles.open {
+                    return self.profiles_key(key.code);
+                }
+                if let Some(action) = crate::tui::context::control_action(
+                    key.code,
+                    crate::tui::observations::overview_controls(self),
+                ) {
+                    return self.activate(action);
+                }
+            }
+            match key.code {
+                KeyCode::F(3) => {
+                    self.overview_details = !self.overview_details;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Esc if self.overview_details => {
+                    self.overview_details = false;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Down | KeyCode::PageDown if self.overview_details => {
+                    self.details_scroll = self.details_scroll.saturating_add(2);
+                    return None;
+                }
+                KeyCode::Up | KeyCode::PageUp if self.overview_details => {
+                    self.details_scroll = self.details_scroll.saturating_sub(2);
+                    return None;
+                }
+                KeyCode::Home if self.overview_details => {
+                    self.details_scroll = 0;
+                    return None;
+                }
+                _ => (),
+            }
+        }
+        if self.busy {
+            if matches!(
+                key.code,
+                KeyCode::Esc
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Tab
+                    | KeyCode::BackTab
+                    | KeyCode::Char('p' | 'n' | 'f' | ';' | '/')
+            ) {
+                let reason = "Navigation paused while owned work completes; q/Ctrl-C waits joined, not cancellation.";
+                self.interaction_notice = Some(reason);
+                self.status = reason.into();
+            }
+            match key.code {
+                KeyCode::Home => self.details_scroll = 0,
+                KeyCode::PageDown => self.details_scroll = self.details_scroll.saturating_add(2),
+                KeyCode::PageUp => self.details_scroll = self.details_scroll.saturating_sub(2),
+                _ => (),
+            }
+            return None;
+        }
+        if self.error.is_some() {
+            match key.code {
+                KeyCode::Enter => {
+                    return self.feedback(
+                        if self.failed_write {
+                            crate::tui::task_surfaces::Control::Recovery
+                        } else {
+                            crate::tui::task_surfaces::Control::Retry
+                        },
+                        width,
+                        height,
+                    );
+                }
+                KeyCode::Char('h') => {
+                    if self.defer_draft_exit(DraftExit::Recovery) {
+                        return None;
+                    }
+                    return self.recover_from_error();
+                }
+                KeyCode::Char('r') => {
+                    self.error = None;
+                    self.preview = None;
+                    self.details_scroll = 0;
+                    if let Some(intent) = self.retry.take() {
+                        return Some(intent.task());
+                    }
+                    if self.tab == Tab::Git {
+                        return self.git_task();
+                    }
+                    if self.tab == Tab::Tools {
+                        if self.tools_view.install_open {
+                            return self.tools_view.installation.retry_preview();
+                        }
+                        if self.tools_view.declaration_open {
+                            return self.tools_view.declaration.prepare();
+                        }
+                        if self.tools_view.manifest_open {
+                            return Some(self.tools_view.manifest_check());
+                        }
+                        if self.tools_view.settings_open {
+                            return self.tools_view.settings.prepare(self.dry_run);
+                        }
+                        return self.activate(Action::ToolsCheck);
+                    }
+                    return Some(self.refresh_task());
+                }
+                KeyCode::Esc => {
+                    self.error = None;
+                    self.failure = None;
+                    self.failed_write = false;
+                    self.retry = None;
+                    self.status = "".into();
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Home => self.details_scroll = 0,
+                KeyCode::PageDown => self.details_scroll = self.details_scroll.saturating_add(2),
+                KeyCode::PageUp => self.details_scroll = self.details_scroll.saturating_sub(2),
+                _ => (),
+            }
+            return None;
+        }
+        if self.show_result && self.preview.is_none() {
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                && let Some(action) = self.result_action(key.code)
+            {
+                return self.activate(action);
+            }
+            use crate::tui::task_surfaces::Control;
+            let control = match key.code {
+                KeyCode::Char('r') => Some(Control::Retry),
+                KeyCode::Char('h') => Some(Control::Recovery),
+                KeyCode::Enter | KeyCode::Esc => Some(Control::Back),
+                KeyCode::Home | KeyCode::PageDown | KeyCode::PageUp => {
+                    crate::tui::components::reader::ScrollKeys::DETAILS
+                        .apply(&mut self.details_scroll, key.code);
+                    return None;
+                }
+                KeyCode::Tab => return None,
+                code if code == Approval::event().code => return None,
+                _ => None,
+            };
+            if let Some(control) = control {
+                return self.feedback(control, width, height);
+            }
+            self.show_result = false;
+            self.details_scroll = 0;
+        }
+        if self.preview_approval().accepts(key) {
+            return self.approve_preview();
+        }
+        if key.code == KeyCode::Char('w')
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && self.file_review_needs_environment()
+        {
+            return self.activate(Action::EnvironmentPlan);
+        }
+        if matches!(key.code, KeyCode::Char('c' | 'C'))
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && self.environment_can_check()
+        {
+            return self.activate(Action::EnvironmentCheck);
+        }
+        if let Some(preview) = &mut self.preview {
+            match key.code {
+                KeyCode::Esc => {
+                    let back = match &preview.pending {
+                        Pending::FullCheck(check) => check.cancel(),
+                        _ => None,
+                    };
+                    self.preview = None;
+                    self.hits.invalidate_review();
+                    self.status = "".into();
+                    return back;
+                }
+                code => preview.reader.key(&self.hits, ReviewStage::Changes, code),
+            }
+            return None;
+        }
+        if matches!(self.shell.overlay, Some(Overlay::Secrets(_))) {
+            return self.secrets_key(key);
+        }
+        if let Some(owner) = self.form_page() {
+            if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !self.form_has_focus() {
+                self.focus_first_field();
+                self.form_focus = Some(owner);
+                return None;
+            }
+            if key.code == KeyCode::Esc && self.form_has_focus() {
+                self.form_focus = None;
+                return None;
+            }
+            if !self.form_has_focus()
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                && matches!(
+                    key.code,
+                    KeyCode::Char(_)
+                        | KeyCode::Backspace
+                        | KeyCode::Delete
+                        | KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::Home
+                        | KeyCode::End
+                )
+            {
+                return None;
+            }
+        }
+        if let Some(editor) = self.batch_editor.as_mut().filter(|e| e.open) {
+            return editor.key(key);
+        }
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && !self.text_entry()
+            && let Some(workspace) = self.hits.workspace((width, height))
+            && workspace.is_split()
+            && let Some(active) = self.workspace_region(workspace.scope)
+        {
+            self.focus_workspace(workspace.scope, active.other());
+            return None;
+        }
+        if self.open_control_choice(key) {
+            return None;
+        }
+        if let Some(Overlay::Generated(report)) = &self.shell.overlay {
+            if matches!(key.code, KeyCode::Char('r' | 'R'))
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            {
+                if report.can_review_deployment() {
+                    return Some(Task::ReviewGeneratedDeployment(report.id.clone()));
+                }
+                if let Some(action) = report.review_action() {
+                    let id = report.id.clone();
+                    self.shell.back();
+                    return Some(Task::ReviewGeneratedUpdate(id, action));
+                }
+            }
+            if key.code == KeyCode::Esc {
+                self.shell.back();
+            } else {
+                report.scroll.key(
+                    &self.hits,
+                    crate::tui::components::reader::ReviewStage::Generated,
+                    key.code,
+                );
+            }
+            return None;
+        }
+        if let Some(Overlay::HostValues(page)) = &self.shell.overlay {
+            if key.code == KeyCode::Esc {
+                self.shell.back();
+            } else {
+                page.scroll.key(
+                    &self.hits,
+                    crate::tui::components::reader::ReviewStage::HostValues,
+                    key.code,
+                );
+            }
+            return None;
+        }
+        if matches!(self.shell.overlay, Some(Overlay::Form(Form::TemplateFile))) {
+            if key.code == KeyCode::Esc {
+                self.leave_template_form();
+                return None;
+            }
+            if key.code == KeyCode::Enter
+                && key.modifiers.is_empty()
+                && (self.form_page().is_none() || !self.form_has_focus())
+            {
+                return self.intent(Intent::Submit(Form::TemplateFile));
+            }
+            if key.code == KeyCode::F(5) && key.modifiers.is_empty() && self.form_has_focus() {
+                self.shell
+                    .form_action(crate::tui::forms::Command::OpenTemplateEditor);
+                return None;
+            }
+            if key.code == KeyCode::Char('d') && key.modifiers.is_empty() {
+                let deletable = self
+                    .shell
+                    .template_file
+                    .as_ref()
+                    .and_then(|screen| screen.source())
+                    .filter(|source| source.row().editable)
+                    .map(|source| source.row().path.clone());
+                if let (Some(path), Some(root)) = (deletable, self.template_repository()) {
+                    return Some(Task::ReviewTemplateDelete(root, path));
+                }
+            }
+            let focused = self.form_has_focus();
+            if let Err(error) = self
+                .shell
+                .template_file
+                .as_mut()?
+                .key(key, focused, &self.hits)
+            {
+                self.shell.form_feedback = Some((Form::TemplateFile, error.to_string()));
+            } else if matches!(
+                key.code,
+                KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete
+            ) {
+                self.shell.form_feedback = None;
+            }
+            return None;
+        }
+        if self.shell.overlay.is_some() {
+            let report_scroll = !self.shell.form_details
+                && !self.shell.picker_details
+                && !matches!(
+                    self.shell.overlay,
+                    Some(Overlay::Profiles(_) | Overlay::Repositories { .. })
+                );
+            if report_scroll {
+                match key.code {
+                    KeyCode::Home => self.shell.scroll = 0,
+                    KeyCode::PageDown => self.shell.page(true),
+                    KeyCode::PageUp => self.shell.page(false),
+                    _ => (),
+                }
+            }
+            let count = self.data.as_ref().map_or(0, |data| data.known_roots.len());
+            if let Some(intent) = self.shell.key(key, count, self.form_has_focus()) {
+                return self.intent(intent);
+            }
+            return None;
+        }
+        if self.tab == Tab::Tools
+            && self.tools_view.landing()
+            && let Some(task) = crate::tui::declared_tools::key(self, key)
+        {
+            return task;
+        }
+        if self.tab == Tab::Tools
+            && let Some(task) = self.tools_view.key(key, self.dry_run, &self.hits)
+        {
+            return task;
+        }
+        // Tab traverses fields only; explicit readers retain their owned viewport.
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !self.text_entry() {
+            return None;
+        }
+        if self.tab == Tab::Files
+            && self.discovering()
+            && self.content.focused
+            && !self.text_entry()
+        {
+            if key.code == KeyCode::Esc {
+                self.content.focused = false;
+                self.inventory.details = false;
+                return None;
+            }
+            if key.modifiers.contains(KeyModifiers::CONTROL) {
+                let page = self.content.page.get().max(1);
+                let movement = match key.code {
+                    KeyCode::Char('f') => Some((false, page)),
+                    KeyCode::Char('b') => Some((true, page)),
+                    KeyCode::Char('d') => Some((false, (page / 2).max(1))),
+                    KeyCode::Char('u') => Some((true, (page / 2).max(1))),
+                    _ => None,
+                };
+                if let Some((backwards, rows)) = movement {
+                    self.content.scroll_by(backwards, rows);
+                    return None;
+                }
+            } else if !key.modifiers.contains(KeyModifiers::ALT) {
+                match key.code {
+                    KeyCode::Char('j') | KeyCode::Down => self.content.scroll_by(false, 1),
+                    KeyCode::Char('k') | KeyCode::Up => self.content.scroll_by(true, 1),
+                    KeyCode::Home => self.content.scroll = 0,
+                    KeyCode::End => self.content.scroll = self.content.end.get(),
+                    KeyCode::PageDown => self.content.scroll_by(false, 2),
+                    KeyCode::PageUp => self.content.scroll_by(true, 2),
+                    _ => return self.workspace_key(key),
+                }
+                return None;
+            }
+        }
+        self.workspace_key(key)
+    }
+    fn workspace_key(&mut self, key: KeyEvent) -> Option<Task> {
+        if self.tab == Tab::Files && self.files_page == FilesPage::Templates {
+            let root = self.template_repository()?;
+            if self.inventory.details && !self.text_entry() {
+                // The reading pane owns movement. Enter and Delete still act on the row.
+                if key.code == KeyCode::Esc {
+                    self.inventory.details = false;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                let scroll = match key.code {
+                    KeyCode::Char('j') => KeyCode::Down,
+                    KeyCode::Char('k') => KeyCode::Up,
+                    other => other,
+                };
+                if crate::tui::components::reader::ScrollKeys::DETAILS
+                    .apply(&mut self.details_scroll, scroll)
+                {
+                    return None;
+                }
+            }
+            match key.code {
+                KeyCode::Char('s') if key.modifiers.is_empty() => {
+                    self.shell.template_file = Some(crate::tui::templates::Screen::Draft(
+                        crate::tui::templates::Draft::create(),
+                    ));
+                    self.shell.overlay = Some(Overlay::Form(Form::TemplateFile));
+                    self.form_focus = self.form_page();
+                    return None;
+                }
+                KeyCode::Char('r' | 'R')
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    return self.load_templates();
+                }
+                _ => {
+                    return self.templates.key(
+                        key,
+                        root,
+                        self.inventory.viewport(self.files_page).page(),
+                    );
+                }
+            }
+        }
+        if self.tab == Tab::Recovery
+            && self.history.region == Region::Details
+            && !self.history.search.editing
+        {
+            if crate::tui::components::reader::ScrollKeys::DETAILS
+                .apply(&mut self.details_scroll, key.code)
+            {
+                return None;
+            }
+            match key.code {
+                KeyCode::Esc => {
+                    self.history.region = Region::Queue;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Enter => return None,
+                _ => (),
+            }
+        }
+        if key.modifiers == KeyModifiers::NONE && !self.text_entry() && self.template_selected() {
+            match key.code {
+                KeyCode::Enter => return self.activate(Action::PreviewGenerated),
+                KeyCode::F(3) => return self.activate(Action::Inspect),
+                _ => (),
+            }
+        }
+        if self.tab == Tab::Files
+            && self.inventory.details
+            && !self.content.focused
+            && !self.text_entry()
+        {
+            match key.code {
+                KeyCode::Down | KeyCode::PageDown | KeyCode::Char('j') => {
+                    self.details_scroll = self.details_scroll.saturating_add(2);
+                    return None;
+                }
+                KeyCode::Up | KeyCode::PageUp | KeyCode::Char('k') => {
+                    self.details_scroll = self.details_scroll.saturating_sub(2);
+                    return None;
+                }
+                KeyCode::Home => {
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Esc => {
+                    self.inventory.details = false;
+                    self.details_scroll = 0;
+                    return None;
+                }
+                KeyCode::Enter => return None,
+                _ => (),
+            }
+        }
+        if !self.text_entry() && !key.modifiers.contains(KeyModifiers::ALT) {
+            let movement = |page| match key.code {
+                KeyCode::PageDown => Some((false, page)),
+                KeyCode::PageUp => Some((true, page)),
+                KeyCode::Home => Some((true, usize::MAX)),
+                KeyCode::End => Some((false, usize::MAX)),
+                _ => None,
+            };
+            if self.tab == Tab::Files
+                && !self.inventory.details
+                && !self.content.focused
+                && let Some((backwards, count)) =
+                    movement(self.inventory.viewport(self.files_page).page())
+            {
+                self.move_files(backwards, count);
+                return None;
+            }
+            if self.tab == Tab::Recovery
+                && self.history.region == Region::Queue
+                && self
+                    .data
+                    .as_ref()
+                    .is_some_and(|d| d.history_error.is_none())
+                && let Some((backwards, count)) = movement(self.history.viewport.page())
+            {
+                self.page_history(backwards, count);
+                return None;
+            }
+            if self.tab == Tab::Git
+                && self.git_view.browsing_entries()
+                && let Some((backwards, count)) = movement(self.git_view.viewport.page())
+            {
+                self.git_view.page_metadata(backwards, count);
+                return None;
+            }
+        }
+        if self.tab == Tab::Git {
+            if self.git_view.editing_root
+                && !self.git_view.root_metadata()
+                && key.code == KeyCode::Enter
+                && let Err(error) = &self.git
+            {
+                self.failure = None;
+                self.failed_write = false;
+                self.error = Some(format!(
+                    "{error}\nInstall Git separately and restart Dort. Draft retained."
+                ));
+                return None;
+            }
+            if let Some(task) = self.git_view.key(key, &self.launch_directory, &self.git) {
+                return task;
+            }
+            let action = match key.code {
+                KeyCode::Char('g') => Some(Action::GitRoot),
+                KeyCode::Char('l') => Some(Action::OpenLazygit),
+                KeyCode::Char('i') => Some(Action::GitIncoming),
+                KeyCode::Char('v') => Some(Action::GitVersions),
+                KeyCode::Char('x') => Some(Action::GitCleanup),
+                _ => None,
+            };
+            if let Some(action) = action {
+                return self.activate(action);
+            }
+        }
+        if self.tab == Tab::Recovery && self.history.search.editing {
+            self.history.search.key(key);
+            self.clamp_history_selection();
+            self.details_scroll = 0;
+            return None;
+        }
+        if self.tab == Tab::Files && self.inventory.search(self.files_page).editing {
+            self.inventory.search_mut(self.files_page).key(key);
+            self.clamp_file_selection();
+            self.details_scroll = 0;
+            return None;
+        }
+        if self.tab == Tab::Files
+            && (!self.inventory.details || self.discovering())
+            && !self.content.focused
+        {
+            if key.modifiers.contains(KeyModifiers::CONTROL) {
+                let page = self.inventory.viewport(self.files_page).page();
+                let (backwards, count) = match key.code {
+                    KeyCode::Char('d') => (false, (page / 2).max(1)),
+                    KeyCode::Char('u') => (true, (page / 2).max(1)),
+                    _ => (false, 0),
+                };
+                if count > 0 {
+                    self.move_files(backwards, count);
+                    return None;
+                }
+            }
+            match key.code {
+                _ if key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
+                KeyCode::Char('j') => {
+                    self.move_files(false, 1);
+                    return None;
+                }
+                KeyCode::Char('k') => {
+                    self.move_files(true, 1);
+                    return None;
+                }
+                KeyCode::Char('G') if !self.discovering() => {
+                    self.move_files(false, usize::MAX);
+                    return None;
+                }
+                _ => (),
+            }
+        }
+        if matches!(key.code, KeyCode::Char(_))
+            && key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return None;
+        }
+        let opens_overlay = matches!(key.code, KeyCode::Char('?' | '/' | 'p' | 'n'));
+        if !matches!(
+            key.code,
+            KeyCode::PageDown | KeyCode::PageUp | KeyCode::Tab | KeyCode::BackTab
+        ) && !opens_overlay
+            && !matches!(self.tab, Tab::Files | Tab::Recovery)
+        {
+            self.details_scroll = 0;
+        }
+        if self.tab == Tab::Files {
+            let action =
+                crate::tui::context::control_action(key.code, crate::tui::files::controls(self))
+                    .or_else(|| crate::tui::context::file_action(key.code, self));
+            if let Some(action) = action {
+                return self.activate(action);
+            }
+        }
+        match key.code {
+            KeyCode::PageDown => self.details_scroll = self.details_scroll.saturating_add(2),
+            KeyCode::PageUp => self.details_scroll = self.details_scroll.saturating_sub(2),
+            KeyCode::Home => self.details_scroll = 0,
+            KeyCode::Char('h') | KeyCode::Left if self.tab == Tab::Files => {
+                crate::tui::tree::fold(self, true)
+            }
+            KeyCode::Char('l') if self.tab == Tab::Files => crate::tui::tree::fold(self, false),
+            KeyCode::Right if self.tab == Tab::Files => crate::tui::tree::expand(self),
+            KeyCode::Esc => {
+                self.inventory.details = false;
+                self.history.region = Region::Queue;
+
+                self.result = None;
+            }
+            KeyCode::Char('/') if self.tab == Tab::Files => {
+                self.inventory.details = false;
+                self.inventory.search_mut(self.files_page).editing = true
+            }
+            KeyCode::Char('/') if self.tab == Tab::Recovery => {
+                self.history.region = Region::Queue;
+                self.history.search.editing = true;
+            }
+            KeyCode::Delete if self.tab == Tab::Recovery => {
+                self.history.search.query.clear();
+                self.clamp_history_selection();
+            }
+            KeyCode::Enter if self.tab == Tab::Recovery => {
+                if self.history_selection().is_some() {
+                    self.history.region = Region::Details;
+                }
+                self.details_scroll = 0;
+            }
+            KeyCode::Down if self.tab == Tab::Recovery => self.move_history_selection(false),
+            KeyCode::Up if self.tab == Tab::Recovery => self.move_history_selection(true),
+            KeyCode::Char('j') if self.tab == Tab::Checks => {
+                return self.activate(Action::Diagnostics);
+            }
+            KeyCode::Char('e') if self.tab == Tab::Checks && !self.showing_diagnostics => {
+                return self.activate(Action::Configure(crate::tui::configuration::Kind::Repair));
+            }
+            KeyCode::Char('e')
+                if self.tab == Tab::Recovery && self.history.region == Region::Queue =>
+            {
+                return self.activate(Action::EnvironmentRecord);
+            }
+            KeyCode::Char('m') if self.tab == Tab::Checks => {
+                self.showing_diagnostics = false;
+                self.details_scroll = 0;
+            }
+            KeyCode::Delete if self.tab == Tab::Files => return self.activate(Action::ClearFilter),
+            KeyCode::Char('p') => return self.activate(Action::Choose),
+            KeyCode::Char('c')
+                if self.tab == Tab::Recovery && self.conversion_recovery_pending() =>
+            {
+                return Some(Task::ReviewConversionRecovery);
+            }
+            KeyCode::Char('c')
+                if self.tab == Tab::Files
+                    && self.files_page == FilesPage::Managed
+                    && self.action_reason(Action::ConvertGenerated).is_none() =>
+            {
+                return self.activate(Action::ConvertGenerated);
+            }
+            KeyCode::Char('c') => return self.activate(Action::CheckCurrent),
+            KeyCode::Char('v')
+                if self.tab != Tab::Tools
+                    && !(self.tab == Tab::Files && self.files_page == FilesPage::Generated) =>
+            {
+                return self.activate(Action::CheckStandalone);
+            }
+            KeyCode::Char('t') => return self.activate(Action::Profiles),
+            KeyCode::Char('?') => return self.activate(Action::Help),
+            KeyCode::Char('r') => return self.activate(Action::Refresh),
+            KeyCode::Char('f') => return self.activate(Action::Discover),
+            KeyCode::Char('m') if self.tab != Tab::Files => return self.activate(Action::Adopt),
+            KeyCode::Enter if self.tab == Tab::Checks => {
+                return self.activate(self.checks_primary());
+            }
+            KeyCode::Enter if self.tab == Tab::Files => return self.activate(Action::Inspect),
+            KeyCode::Down if self.tab == Tab::Files => self.move_file_selection(false),
+            KeyCode::Up if self.tab == Tab::Files => self.move_file_selection(true),
+            KeyCode::Down => {
+                self.selected = self
+                    .selected
+                    .saturating_add(1)
+                    .min(self.row_count().saturating_sub(1))
+            }
+            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Char('a') if self.tab == Tab::Overview => {
+                return self.activate(Action::Apply);
+            }
+            KeyCode::Char('u')
+                if self.tab == Tab::Recovery
+                    && self
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.generated_recovery.as_ref())
+                        .is_some_and(Result::is_ok) =>
+            {
+                return Some(Task::ReviewGeneratedRecovery);
+            }
+            KeyCode::Char('b') if self.tab == Tab::Recovery => {
+                return self.activate(Action::Rollback);
+            }
+            KeyCode::Char('s') if self.tab == Tab::Recovery => {
+                return self.activate(Action::Resume);
+            }
+            KeyCode::Char('x') if self.tab == Tab::Recovery => {
+                return self.activate(Action::Abandon);
+            }
+            _ => (),
+        }
+        self.clamp_file_selection();
+        self.clamp_history_selection();
+        None
+    }
+    pub(in crate::tui) fn key_text_entry(&self) -> bool {
+        self.draft_exit.is_none()
+            && self.help.is_none()
+            && self.more.is_none()
+            && self.choice.is_none()
+            && !self.busy
+            && self.error.is_none()
+            && !self.show_result
+            && self.preview.is_none()
+            && self.text_entry()
+    }
+    pub(in crate::tui) fn paste_generated(&mut self, text: &str, width: u16, height: u16) {
+        self.resize(width, height);
+        if width < 48 || height < 14 || !self.form_has_focus() {
+            return;
+        }
+        match self.form_page() {
+            Some("generated file") => {
+                self.shell.form_feedback = self.shell.generated.as_mut().and_then(|draft| {
+                    draft
+                        .paste(text)
+                        .err()
+                        .map(|error| (Form::Generated, error.to_string()))
+                });
+            }
+            Some("template file") => {
+                self.shell.form_feedback = self.shell.template_file.as_mut().and_then(|screen| {
+                    screen
+                        .paste(text)
+                        .err()
+                        .map(|error| (Form::TemplateFile, error.to_string()))
+                });
+            }
+            Some("local inputs") => {
+                self.shell.form_feedback = self.shell.local_inputs.as_mut().and_then(|panel| {
+                    panel
+                        .paste(text)
+                        .err()
+                        .map(|error| (Form::LocalInputs, error.to_string()))
+                });
+            }
+            _ => (),
+        }
+    }
+}

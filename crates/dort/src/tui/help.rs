@@ -279,7 +279,7 @@ impl Topic {
             Tab::Files if app.content.focused => Self::ManagedContent,
             Tab::Files if app.inventory.details => Self::ManagedDetails,
             Tab::Files => Self::Managed,
-            Tab::Recovery if app.history_region == super::workspace::Region::Details => {
+            Tab::Recovery if app.history.region == super::workspace::Region::Details => {
                 Self::RecoveryDetails
             }
             Tab::Recovery => Self::Recovery,

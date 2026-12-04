@@ -1342,13 +1342,8 @@ pub fn perform_scoped_with_install_progress(
         )
         .map(|p| Output::Preview(Pending::Conversion(Box::new(p)))),
         Task::ReviewGeneratedDelete(id) => {
-            let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
-            dort_core::manifest_edit::Preview::prepare(
-                host,
-                &root,
-                &dort_core::manifest_edit::Change::DeleteFile { id: id.clone() },
-            )
-            .map(|preview| Output::Preview(Pending::GeneratedDelete(Box::new(preview))))
+            crate::services::generated_delete::review(host, repository.as_deref(), &id)
+                .map(|review| Output::Preview(Pending::GeneratedDelete(Box::new(review.preview))))
         }
         Task::ReviewConversionRecovery => Ok(match pending_conversion(host)? {
             Some(location) => Output::Preview(Pending::ConversionRecovery(location)),

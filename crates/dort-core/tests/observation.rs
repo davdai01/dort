@@ -10,8 +10,19 @@ use std::{
         ffi::OsStringExt,
         fs::{PermissionsExt, symlink},
     },
+    path::Path,
 };
 use support::TestHome;
+
+#[test]
+fn roots_and_relative_paths_cannot_be_inspected_as_files() {
+    for path in ["/", "."] {
+        assert!(matches!(
+            observation::inspect(Path::new(path), true),
+            Err(dort_core::Error::Invalid(_)),
+        ));
+    }
+}
 
 #[test]
 fn regular_snapshots_hash_without_exposing_contents_and_change_with_edits() {

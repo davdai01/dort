@@ -13,6 +13,22 @@ use ui::collection::{Collection, Header, RowTargets};
 use ui::design::Tone;
 use ui::reader::{field, section};
 
+pub(super) struct State {
+    pub(super) search: super::inventory::Search,
+    pub(super) region: Region,
+    pub(super) viewport: super::navigation::ListViewport,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            search: Default::default(),
+            region: Region::Queue,
+            viewport: Default::default(),
+        }
+    }
+}
+
 pub fn rollback(row: &Diagnosis) -> bool {
     row.problem.is_none()
         && (matches!(row.journal_schema, Some(1 | 2 | 4 | 5 | 6))
@@ -165,8 +181,8 @@ fn search(frame: &mut Frame, area: Rect, app: &App) {
         frame,
         area,
         "Filter history",
-        &app.history_search.query,
-        app.history_search.editing && app.hits.input_focus_allowed() && !app.busy,
+        &app.history.search.query,
+        app.history.search.editing && app.hits.input_focus_allowed() && !app.busy,
     );
 }
 
@@ -189,7 +205,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     .split(area);
     if let Some(pending) = generated {
         let notice = if let Ok(location) = pending {
-            if !app.history_search.editing {
+            if !app.history.search.editing {
                 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                 app.presented(
                     "Review generated recovery",
@@ -205,7 +221,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     }
     if let Some(pending) = conversion {
         let notice = if pending.is_ok() {
-            if !app.history_search.editing {
+            if !app.history.search.editing {
                 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                 app.presented(
                     crate::services::generated_convert::RECOVERY_LABEL,
@@ -219,8 +235,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         };
         frame.render_widget(Paragraph::new(Line::styled(notice, ui::danger())), rows[2]);
     }
-    if !app.history_search.editing
-        && app.history_region != Region::Details
+    if !app.history.search.editing
+        && app.history.region != Region::Details
         && app
             .data
             .as_ref()
@@ -270,7 +286,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         rows[0],
     );
     search(frame, rows[3], app);
-    if app.history_search.editing {
+    if app.history.search.editing {
         app.presented(
             "Done",
             "Enter",
@@ -279,7 +295,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 ratatui::crossterm::event::KeyModifiers::NONE,
             )),
         );
-    } else if app.history_region == Region::Details {
+    } else if app.history.region == Region::Details {
         app.presented("Back", "Esc", super::input::Target::Back);
     } else if available.is_some() && !app.visible_history_rows().is_empty() {
         app.presented(
@@ -321,10 +337,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let visible = app.visible_history_rows();
-    let active = if app.history_search.editing {
+    let active = if app.history.search.editing {
         Region::Queue
     } else {
-        app.history_region
+        app.history.region
     };
     let workspace = Workspace::new(Scope::Recovery, content, active, !visible.is_empty());
     workspace.bind(&app.hits);
@@ -367,7 +383,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         )
         .titled(title, focused);
         let selected = visible.iter().position(|&i| i == app.selected);
-        let window = collection.window(list, &app.history_viewport, visible.len(), selected);
+        let window = collection.window(list, &app.history.viewport, visible.len(), selected);
         let rows = visible[window.range].iter().map(|&i| {
             let row = &data.history[i];
             let (status, tone) = state(row);

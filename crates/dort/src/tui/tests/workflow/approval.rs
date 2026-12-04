@@ -1,0 +1,373 @@
+use super::*;
+
+#[test]
+fn review_wraps_escaped_metadata_and_returns_to_top_on_home() {
+    let fixture = Fixture::new(false);
+    let mut app = App::new(true);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    app.preview.as_mut().unwrap().text = format!("{}\n{}\nEND", "é".repeat(20), "row\n".repeat(30));
+    let draw = |app: &App| crate::tui::tests::render(app, 48, 14);
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14);
+    let start = draw(&app);
+    assert!(
+        start.matches("\\u{e9}").count() > 8 && !start.contains("END"),
+        "{start}"
+    );
+    press(&mut app, KeyCode::End);
+    assert!(draw(&app).contains("END"));
+    app.resize(140, 60);
+    let wide = crate::tui::tests::render(&app, 140, 60);
+    assert!(wide.contains("\\u{e9}") && wide.contains("END"));
+    press(&mut app, KeyCode::Home);
+    assert!(draw(&app).contains("\\u{e9}"));
+    assert!(!draw(&app).contains("END"));
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!fixture.host.state_dir.exists());
+    assert!(!fixture.host.config_dir.exists());
+}
+
+#[test]
+fn structured_review_keeps_scope_and_shows_the_full_effects_report() {
+    let fixture = Fixture::new(false);
+    let mut manifest = fs::read_to_string(fixture.root.join("dort.toml")).unwrap();
+    manifest
+        .push_str("\n[[files]]\nid='second'\nsource='second'\ntarget='~/.second'\nmode='link'\n");
+    fs::write(fixture.root.join("dort.toml"), manifest).unwrap();
+    fs::write(fixture.root.join("second"), "ordinary settings\n").unwrap();
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let snapshot = |app: &App| {
+        let actions::Pending::Files(plan) = &app.preview.as_ref().unwrap().pending else {
+            panic!("expected file preview")
+        };
+        serde_json::to_value(plan).unwrap()
+    };
+    let original = snapshot(&app);
+    let screen = crate::tui::tests::render(&app, 80, 24);
+    assert!(screen.starts_with("Dort / Review changes"), "{screen}");
+    assert!(
+        screen.contains("Warning:") && !screen.contains("y Confirm"),
+        "{screen}"
+    );
+    assert_eq!(snapshot(&app), original);
+    let stage = crate::tui::components::reader::ReviewStage::Changes;
+    assert!(!app.hits.review_tail_drawn(stage));
+    key(&mut app, KeyCode::End);
+    let tail = crate::tui::tests::render(&app, 140, 40);
+    assert!(
+        tail.contains("second") && tail.contains("permissions:"),
+        "{tail}"
+    );
+    assert!(tail.contains("y Confirm"), "{tail}");
+    assert!(app.hits.review_tail_drawn(stage));
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Esc);
+    assert!(!fixture.host.state_dir.exists() && !fixture.host.config_dir.exists());
+    assert!(
+        !fixture.host.home.join(".editor").exists() && !fixture.host.home.join(".second").exists()
+    );
+}
+
+#[test]
+fn previews_cancellation_and_dry_run_never_create_state() {
+    let fixture = Fixture::new(false);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Esc);
+    assert!(key(&mut app, KeyCode::Char('y')).is_none());
+    key(&mut app, KeyCode::Esc);
+    assert!(app.preview.is_none());
+    assert!(!fixture.host.state_dir.exists());
+    assert!(!fixture.host.config_dir.exists());
+    assert!(!fixture.host.home.join(".editor").exists());
+    let mut app = App::new(true);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    key(&mut app, KeyCode::Enter);
+    assert!(!fixture.host.state_dir.exists());
+}
+#[test]
+fn approved_apply_remove_and_recovery_use_the_same_guarded_services() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let task = approve(&mut app);
+    fixture.execute(task);
+    assert!(fixture.host.home.join(".editor").is_symlink());
+    app.complete(Ok(fixture.prepare(Request::Unmanage {
+        id: "editor".into(),
+        mode: UnmanageMode::Remove,
+    })));
+    assert!(crate::tui::tests::render(&app, 80, 24).contains("editor"));
+    let task = approve(&mut app);
+    fixture.execute(task);
+    assert!(!fixture.host.home.join(".editor").exists());
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("source")).unwrap(),
+        "ordinary settings\n"
+    );
+    let data = actions::load(&fixture.host, Some(&fixture.root)).unwrap();
+    // Only the most recent transaction's original-manifest guards remain current.
+    let row = data
+        .history
+        .iter()
+        .find(|row| {
+            dort_core::recovery::preview(&fixture.host, &row.repository_id, &row.transaction_id)
+                .is_ok()
+        })
+        .unwrap();
+    let preview = actions::perform(
+        Task::Rollback(row.repository_id.clone(), row.transaction_id.clone()),
+        &fixture.host,
+        None,
+        |_| Ok(()),
+    )
+    .unwrap();
+    app.complete(Ok(preview));
+    let task = approve(&mut app);
+    fixture.execute(task);
+    assert!(fixture.host.home.join(".editor").is_symlink());
+}
+#[test]
+fn stale_approval_and_lock_contention_are_not_bypassed() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let approved = approve(&mut app);
+    fs::write(fixture.root.join("source"), "later edit\n").unwrap();
+    assert!(actions::perform(approved, &fixture.host, None, |_| Ok(())).is_err());
+    assert!(!fixture.host.home.join(".editor").exists());
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let approved = approve(&mut app);
+    let _lock = WriterLock::acquire(&fixture.host).unwrap();
+    assert!(matches!(
+        actions::perform(approved, &fixture.host, None, |_| Ok(())),
+        Err(dort_core::Error::Locked)
+    ));
+}
+#[test]
+fn confirmation_snapshots_and_resize_guard() {
+    let fixture = Fixture::new(false);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let screen = crate::tui::tests::render(&app, 48, 14);
+    assert!(
+        screen.contains("Warning:") && !screen.contains("y Confirm"),
+        "{screen}"
+    );
+    assert!(
+        app.key(
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+            40,
+            10
+        )
+        .is_none()
+    );
+    assert!(matches!(
+        crate::tui::tests::approve_ready(&mut app, 80, 24),
+        Some(Task::Execute(_))
+    ));
+    assert!(app.preview.is_none());
+    assert!(!fixture.host.state_dir.exists());
+}
+#[test]
+fn mouse_confirmation_binds_displayed_exact_id_without_typing() {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    fixture.execute(approve(&mut app));
+    app.complete(Ok(fixture.prepare(Request::Unmanage {
+        id: "editor".into(),
+        mode: UnmanageMode::Remove,
+    })));
+    let screen = crate::tui::tests::render(&app, 48, 14);
+    assert!(
+        screen.contains("Warning:") && !screen.contains("Type exact"),
+        "{screen}"
+    );
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14);
+    press(&mut app, KeyCode::End);
+    crate::tui::tests::render(&app, 48, 14);
+    let (x, y) = crate::tui::tests::target_position(&app, 48, 14, |target| {
+        matches!(target, crate::tui::input::Target::Continue)
+    });
+    let task = app
+        .mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: x,
+                row: y,
+                modifiers: KeyModifiers::NONE,
+            },
+            48,
+            14,
+        )
+        .unwrap();
+    fixture.execute(task);
+    assert!(!fixture.host.home.join(".editor").exists());
+    assert!(fixture.root.join("source").is_file());
+}
+#[test]
+fn review_exposes_one_clickable_approval_action_and_consumes_the_review_once() {
+    for (width, height) in [(48, 14), (140, 24)] {
+        let fixture = Fixture::new(false);
+        let mut app = App::new(false);
+        app.complete(Ok(fixture.prepare(Request::Apply)));
+        let press =
+            |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), width, height);
+        press(&mut app, KeyCode::F(3));
+        crate::tui::tests::render(&app, width, height);
+        press(&mut app, KeyCode::End);
+        let screen = crate::tui::tests::render(&app, width, height);
+        assert_eq!(screen.matches("y Confirm").count(), 1, "{screen}");
+        use ratatui::crossterm::event::{KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+        for event in [
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            KeyEvent::new_with_kind(KeyCode::Enter, KeyModifiers::NONE, KeyEventKind::Repeat),
+            KeyEvent::new_with_kind(KeyCode::Char('y'), KeyModifiers::NONE, KeyEventKind::Repeat),
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
+        ] {
+            assert!(app.key(event, width, height).is_none());
+            assert!(app.preview.is_some());
+        }
+        crate::tui::tests::render(&app, width, height);
+        assert!(
+            app.mouse(
+                MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: width - 1,
+                    row: height - 2,
+                    modifiers: KeyModifiers::NONE,
+                },
+                width,
+                height
+            )
+            .is_none()
+        );
+        assert!(matches!(
+            crate::tui::tests::click_label(&mut app, width, height, "y Confirm"),
+            Some(Task::Execute(_))
+        ));
+        assert!(key(&mut app, KeyCode::Enter).is_none());
+        assert!(key(&mut app, KeyCode::Char('y')).is_none());
+        assert!(
+            !fixture.host.state_dir.exists(),
+            "the test has not executed the task"
+        );
+    }
+}
+#[test]
+fn short_full_review_is_ready_without_scrolling_only_at_its_rendered_size() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let press = |app: &mut App, code, w, h| app.key(KeyEvent::new(code, KeyModifiers::NONE), w, h);
+    assert!(press(&mut app, KeyCode::F(3), 48, 14).is_none());
+    let screen = crate::tui::tests::render(&app, 140, 40);
+    assert!(screen.contains("Link { target:") && screen.contains("y Confirm"));
+    assert!(press(&mut app, KeyCode::Char('y'), 48, 14).is_none());
+    assert!(press(&mut app, KeyCode::Char('y'), 140, 40).is_none());
+    let screen = crate::tui::tests::render(&app, 140, 40);
+    assert!(screen.contains("y Confirm"));
+    let task = press(&mut app, KeyCode::Char('y'), 140, 40).unwrap();
+    fixture.execute(task);
+    assert!(fixture.host.home.join(".editor").is_symlink());
+}
+
+#[test]
+fn full_review_requires_the_effect_tail_to_be_drawn_before_approval() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    let (w, h) = (48, 14);
+    let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), w, h);
+    let draw = |app: &App| crate::tui::tests::render(app, w, h);
+    assert!(press(&mut app, KeyCode::F(3)).is_none());
+    assert!(draw(&app).contains("End Read"));
+    assert!(press(&mut app, KeyCode::Char('y')).is_none());
+    assert!(press(&mut app, KeyCode::End).is_none());
+    assert!(press(&mut app, KeyCode::Char('y')).is_none());
+    assert!(draw(&app).contains("y Confirm"));
+    assert!(press(&mut app, KeyCode::Home).is_none());
+    assert!(press(&mut app, KeyCode::Char('y')).is_none());
+    assert!(draw(&app).contains("End Read"));
+    assert!(!fixture.host.home.join(".editor").exists());
+    assert!(press(&mut app, KeyCode::End).is_none());
+    let task = crate::tui::tests::click_label(&mut app, w, h, "y Confirm").unwrap();
+    fixture.execute(task);
+    assert!(fixture.host.home.join(".editor").is_symlink());
+    assert!(press(&mut app, KeyCode::Char('y')).is_none());
+}
+
+#[test]
+fn ascii_monochrome_real_removal_keeps_consent_and_shrink_guards() {
+    for (w, h) in [(48, 14), (80, 24), (140, 40)] {
+        let fixture = Fixture::new(true);
+        std::os::unix::fs::symlink(
+            fixture.root.join("source"),
+            fixture.host.home.join(".editor"),
+        )
+        .unwrap();
+        let mut app = App::new(false);
+        app.appearance = crate::tui::appearance::Appearance::classify(
+            Some("vt100"),
+            Some("C.UTF-8"),
+            None,
+            None,
+            None,
+        );
+        app.complete(Ok(fixture.prepare(Request::Unmanage {
+            id: "editor".into(),
+            mode: UnmanageMode::Remove,
+        })));
+        let screen = crate::tui::tests::render(&app, w, h);
+        assert!(screen.is_ascii(), "{screen}");
+        app.resize(47, 13);
+        app.resize(w, h);
+        assert!(fixture.host.home.join(".editor").is_symlink());
+        let task = crate::tui::tests::approve_ready(&mut app, w, h).unwrap();
+        fixture.execute(task);
+        assert!(!fixture.host.home.join(".editor").exists());
+    }
+}
+
+#[test]
+fn blocked_preview_cannot_confirm_and_errors_remain_inspectable() {
+    let fixture = Fixture::new(false);
+    fs::remove_file(fixture.root.join("source")).unwrap();
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    key(&mut app, KeyCode::Enter);
+    app.complete(Err("unsafe parent\nno mutation".into()));
+    assert!(app.error.is_some());
+    assert!(key(&mut app, KeyCode::Char('a')).is_none());
+    key(&mut app, KeyCode::Esc);
+    assert!(app.error.is_none());
+}
+
+#[test]
+fn correct_apply_is_noop_and_keep_retains_source() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    fixture.execute(approve(&mut app));
+    let count = dort_core::journal::diagnose(&fixture.host).unwrap().len();
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    fixture.execute(approve(&mut app));
+    assert_eq!(
+        dort_core::journal::diagnose(&fixture.host).unwrap().len(),
+        count
+    );
+    app.complete(Ok(fixture.prepare(Request::Unmanage {
+        id: "editor".into(),
+        mode: UnmanageMode::Keep,
+    })));
+    fixture.execute(approve(&mut app));
+    assert!(!fixture.host.home.join(".editor").is_symlink());
+    assert_eq!(
+        fs::read_to_string(fixture.host.home.join(".editor")).unwrap(),
+        "ordinary settings\n"
+    );
+    assert!(fixture.root.join("source").is_file());
+}
