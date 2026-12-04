@@ -367,29 +367,36 @@ fn schema_one_conversion_can_still_be_reviewed_and_resumed() {
 }
 
 #[test]
-fn recovery_does_not_clear_a_terminal_record_with_a_missing_template() {
-    let root = tempfile::tempdir().unwrap();
-    let f = Fixture::new(&root.path().canonicalize().unwrap());
-    let stopped = f.approve().execute_at(|_| Err(Errno::IO)).unwrap();
-    assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
-    {
-        let _lock = WriterLock::acquire_for_generated_recovery(&f.host).unwrap();
-        let state = open_locked_state(&f.host).unwrap();
-        let (mut intent, slot) = load_pending(&state, &f.host).unwrap().unwrap();
-        intent.run(&f.host, &state, &slot, &mut |_| Ok(())).unwrap();
+fn recovery_keeps_a_terminal_record_if_a_completed_effect_changes() {
+    for change in ["missing template", "restored link mapping"] {
+        let root = tempfile::tempdir().unwrap();
+        let f = Fixture::new(&root.path().canonicalize().unwrap());
+        let stopped = f.approve().execute_at(|_| Err(Errno::IO)).unwrap();
+        assert!(matches!(stopped, ConvertOutcome::NeedsRecovery { .. }));
+        {
+            let _lock = WriterLock::acquire_for_generated_recovery(&f.host).unwrap();
+            let state = open_locked_state(&f.host).unwrap();
+            let (mut intent, slot) = load_pending(&state, &f.host).unwrap().unwrap();
+            intent.run(&f.host, &state, &slot, &mut |_| Ok(())).unwrap();
+        }
+        let reviewed = pending_conversion(&f.host).unwrap().unwrap();
+        assert_eq!(reviewed.completed, STEPS);
+        let manifest = f.repo.join("dort.toml");
+        match change {
+            "missing template" => fs::remove_file(f.template()).unwrap(),
+            _ => fs::write(&manifest, MANIFEST).unwrap(),
+        }
+        let before = fs::read(&manifest).unwrap();
+        let outcome = recover_reviewed_conversion(&f.host, &reviewed)
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(outcome, ConvertOutcome::NeedsRecovery { .. }),
+            "{change}: {outcome:?}"
+        );
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+        assert_eq!(pending_conversion(&f.host).unwrap(), Some(reviewed));
     }
-    let reviewed = pending_conversion(&f.host).unwrap().unwrap();
-    assert_eq!(reviewed.completed, STEPS);
-    fs::remove_file(f.template()).unwrap();
-    let outcome = recover_reviewed_conversion(&f.host, &reviewed)
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(outcome, ConvertOutcome::NeedsRecovery { .. }),
-        "{outcome:?}"
-    );
-    assert!(!f.template().exists());
-    assert_eq!(pending_conversion(&f.host).unwrap(), Some(reviewed));
 }
 
 #[test]
