@@ -717,8 +717,8 @@ impl Intent {
         if !self.completed.contains(&ConversionStep::Destination) {
             self.complete(ConversionStep::Destination, state)?;
         }
+        self.ensure_mapping(host, at)?;
         if !self.completed.contains(&ConversionStep::Mapping) {
-            self.ensure_mapping(host, at)?;
             self.complete(ConversionStep::Mapping, state)?;
         }
         Ok(Converted {
@@ -798,19 +798,16 @@ impl Intent {
             fs::AtFlags::SYMLINK_NOFOLLOW,
         ) {
             Ok(stat) => stat,
-            Err(Errno::NOENT) => return Err(stale()),
+            Err(Errno::NOENT) => return Err(conflict()),
             Err(error) => return Err(io_error("inspect destination", &self.destination, error)),
         };
         let completed = self.completed.contains(&ConversionStep::Destination);
-        if !completed && fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Symlink {
+        let source = if completed { None } else { Some(self.bytes()?) };
+        if let Some(bytes) = source
+            && fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Symlink
+        {
             require_link(&self.destination, &self.source.path)?;
-            exchange(
-                &handle,
-                &self.destination,
-                &self.bytes()?,
-                self.permissions,
-                at,
-            )?;
+            exchange(&handle, &self.destination, &bytes, self.permissions, at)?;
         } else if !self.matches_file(&handle, &self.destination, &stat, self.permissions)? {
             return Err(conflict());
         }
@@ -835,26 +832,20 @@ impl Intent {
             return Err(stale());
         }
         let file = find_file(&manifest, &self.file.id)?;
-        let permissions = Mode(self.permissions).label();
-        if file.mode == FileMode::Template {
-            if file.source.as_deref() == Some(self.template.as_path())
-                && file.permissions.as_deref() == Some(permissions.as_str())
-            {
-                return Ok(());
-            }
-            return Err(conflict());
-        }
-        if file != &self.file {
-            return Err(stale());
-        }
-        let mut mapping = file.clone();
+        let mut mapping = self.file.clone();
         mapping.mode = FileMode::Template;
         mapping.source = Some(self.template.clone());
         mapping.template = None;
         mapping.overrides = Default::default();
         mapping.inputs = Default::default();
         mapping.local_inputs = None;
-        mapping.permissions = Some(permissions);
+        mapping.permissions = Some(Mode(self.permissions).label());
+        if file == &mapping {
+            return Ok(());
+        }
+        if self.completed.contains(&ConversionStep::Mapping) || file != &self.file {
+            return Err(conflict());
+        }
         let preview = manifest_edit::Preview::prepare_converted(host, &self.repository, &mapping)?;
         at(Boundary::Mapping).map_err(|error| {
             io_error(

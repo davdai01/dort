@@ -681,7 +681,6 @@ pub fn diagnose(host: &HostContext) -> Result<Vec<Diagnosis>> {
     Ok(reports)
 }
 
-/// Registry and executor writes fail closed on every incomplete/malformed transaction.
 pub(crate) fn ensure_writable(host: &HostContext) -> Result<()> {
     crate::generated::ensure_writable(host)?;
     if let Some(transaction) = diagnose(host)?.into_iter().find(Diagnosis::blocks_writes) {

@@ -163,7 +163,7 @@ def create_run(name, root):
                             env=env, capture_output=True, text=True)
     record(name, "init", f"$ dort --yes init {repo}\nexit {result.returncode}\n{result.stdout}{result.stderr}")
     if result.returncode:
-        shutil.rmtree(root, ignore_errors=True)  # keep evidence, drop the half-made root
+        remove_scratch(root)
         save(name, {**data, "cleaned": True, "failed": "init"})
         fail(f"init failed (exit {result.returncode}); inspect {evidence_dir(name)}, then cleanup {name}")
     (repo / "demo.txt").write_text("hello\n")
@@ -262,7 +262,6 @@ def command_tui(args):
 
 
 def command_smoke(_):
-    """Prove the disposable-HOME path end to end: build, create, read, clean up."""
     command_build(None)
     STORE.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="smoke-", dir=STORE))
@@ -279,12 +278,20 @@ def command_smoke(_):
                     fail(f"dort {label} exited {status.code}; inspect {evidence_dir(name)}")
     finally:
         if root is not None:
-            shutil.rmtree(root, ignore_errors=True)
+            remove_scratch(root)
         if (directory / "run.json").is_file():
             mark_cleaned(name, load(name))
         elif not any(directory.iterdir()):
             directory.rmdir()
     print("PASS disposable HOME: build, init, version, doctor, cleanup")
+
+
+def remove_scratch(root):
+    try:
+        shutil.rmtree(root)
+    except OSError as error:
+        if not isinstance(error, FileNotFoundError) or root.exists():
+            fail(f"could not remove scratch directory {root}: {error}")
 
 
 def mark_cleaned(name, data):
@@ -305,9 +312,7 @@ def command_cleanup(args):
         data = json.loads(manifest.read_text())
         root = Path(data["scratch"])
         if root.name.startswith("dort-verify-") and root.is_dir():
-            # Kill only children this tool started; runs are synchronous, so none
-            # outlive a command. Then drop scratch, keeping evidence.
-            shutil.rmtree(root, ignore_errors=True)
+            remove_scratch(root)
         mark_cleaned(name, data)
     if args.all:
         sweep_orphans()
