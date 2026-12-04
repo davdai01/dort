@@ -85,8 +85,7 @@ def scratch_base():
 def scratch(name):
     # Dort refuses to open a state directory through a symlink, and macOS /tmp is
     # one. Resolve every path to its real form before handing it to the binary.
-    root = Path(tempfile.mkdtemp(prefix=f"dort-verify-{name}-", dir=scratch_base())).resolve()
-    return root, scratch_real_ok(root)
+    return Path(tempfile.mkdtemp(prefix=f"dort-verify-{name}-", dir=scratch_base().resolve()))
 
 
 def scratch_real_ok(path):
@@ -147,25 +146,28 @@ def command_doctor(_):
 def command_new(args):
     if run_dir(args.name).is_dir():
         fail(f"run {args.name!r} exists; use cleanup {args.name} first")
-    root, real = scratch(args.name)
-    if not real:
+    create_run(args.name, scratch(args.name))
+
+
+def create_run(name, root):
+    if not scratch_real_ok(root):
         fail(f"scratch root {root} still contains a symlink; set DORT_VERIFY_SCRATCH to a real directory")
     home = root / "home"
     home.mkdir(mode=0o700)
     repo = root / "repo"
-    data = {"name": args.name, "scratch": str(root), "home": str(home),
+    data = {"name": name, "scratch": str(root), "home": str(home),
             "repo": str(repo), "created": time.time()}
-    save(args.name, data)
+    save(name, data)
     env = iso_env(home)
     result = subprocess.run([str(BINARY), "--yes", "init", str(repo)],
                             env=env, capture_output=True, text=True)
-    record(args.name, "init", f"$ dort --yes init {repo}\nexit {result.returncode}\n{result.stdout}{result.stderr}")
+    record(name, "init", f"$ dort --yes init {repo}\nexit {result.returncode}\n{result.stdout}{result.stderr}")
     if result.returncode:
-        shutil.rmtree(root, ignore_errors=True)  # keep evidence, drop the half-made root
-        save(args.name, {**data, "cleaned": True, "failed": "init"})
-        fail(f"init failed (exit {result.returncode}); inspect {evidence_dir(args.name)}, then cleanup {args.name}")
+        remove_scratch(root)
+        save(name, {**data, "cleaned": True, "failed": "init"})
+        fail(f"init failed (exit {result.returncode}); inspect {evidence_dir(name)}, then cleanup {name}")
     (repo / "demo.txt").write_text("hello\n")
-    print(json.dumps({**data, "evidence": str(evidence_dir(args.name))}, indent=2))
+    print(json.dumps({**data, "evidence": str(evidence_dir(name))}, indent=2))
 
 
 def command_cli(name, label, arguments):
@@ -260,20 +262,41 @@ def command_tui(args):
 
 
 def command_smoke(_):
-    """Prove the disposable-HOME path end to end: build, create, read, clean up."""
     command_build(None)
-    name = "smoke"
-    if run_dir(name).is_dir():
-        command_cleanup(argparse.Namespace(name=name, all=False))
-    command_new(argparse.Namespace(name=name))
-    for label, arguments in (("version", ["--version"]), ("doctor", ["doctor"])):
-        try:
-            command_cli(name, label, arguments)
-        except SystemExit as status:
-            if status.code:
-                fail(f"dort {label} exited {status.code}; inspect {evidence_dir(name)}")
-    command_cleanup(argparse.Namespace(name=name, all=False))
+    STORE.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="smoke-", dir=STORE))
+    name = directory.name
+    root = None
+    try:
+        root = scratch(name)
+        create_run(name, root)
+        for label, arguments in (("version", ["--version"]), ("doctor", ["doctor"])):
+            try:
+                command_cli(name, label, arguments)
+            except SystemExit as status:
+                if status.code:
+                    fail(f"dort {label} exited {status.code}; inspect {evidence_dir(name)}")
+    finally:
+        if root is not None:
+            remove_scratch(root)
+        if (directory / "run.json").is_file():
+            mark_cleaned(name, load(name))
+        elif not any(directory.iterdir()):
+            directory.rmdir()
     print("PASS disposable HOME: build, init, version, doctor, cleanup")
+
+
+def remove_scratch(root):
+    try:
+        shutil.rmtree(root)
+    except OSError as error:
+        if not isinstance(error, FileNotFoundError) or root.exists():
+            fail(f"could not remove scratch directory {root}: {error}")
+
+
+def mark_cleaned(name, data):
+    save(name, {**data, "cleaned": True})
+    print(f"cleaned {name}; evidence kept at {run_dir(name) / 'evidence'}")
 
 
 def command_cleanup(args):
@@ -289,11 +312,8 @@ def command_cleanup(args):
         data = json.loads(manifest.read_text())
         root = Path(data["scratch"])
         if root.name.startswith("dort-verify-") and root.is_dir():
-            # Kill only children this tool started; runs are synchronous, so none
-            # outlive a command. Then drop scratch, keeping evidence.
-            shutil.rmtree(root, ignore_errors=True)
-        save(name, {**data, "cleaned": True})
-        print(f"cleaned {name}; evidence kept at {run_dir(name) / 'evidence'}")
+            remove_scratch(root)
+        mark_cleaned(name, data)
     if args.all:
         sweep_orphans()
 

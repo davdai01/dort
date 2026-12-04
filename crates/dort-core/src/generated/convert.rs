@@ -31,7 +31,7 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 const PENDING: &str = "generated-convert.json";
 const INTENT_LIMIT: u64 = 256 * 1024;
 const DIRECTORY: &str = "templates";
@@ -137,6 +137,8 @@ pub struct ConversionLocation {
     pub template: PathBuf,
     pub retained: PathBuf,
     pub completed: Vec<ConversionStep>,
+    #[serde(skip)]
+    binding: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,6 +157,8 @@ pub enum ConvertOutcome {
 #[serde(deny_unknown_fields)]
 struct Intent {
     schema: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transaction: Option<String>,
     repository: PathBuf,
     scope: Scope,
     file: ManagedFile,
@@ -269,11 +273,11 @@ impl ConvertApproval {
         let _lock = WriterLock::acquire(&c.host)?;
         journal::ensure_writable(&c.host)?;
         c.verify()?;
-        ensure_no_pending_conversion(&c.host)?;
         let state = open_locked_state(&c.host)?;
         let p = c.prepared;
         let mut intent = Intent {
             schema: SCHEMA,
+            transaction: Some(adoption::transaction_id()),
             repository: p.repository,
             scope: p.scope,
             file: p.file,
@@ -307,7 +311,7 @@ fn finish(
             Ok(ConvertOutcome::Converted(converted))
         }
         Err(reason) => Ok(ConvertOutcome::NeedsRecovery {
-            location: intent.location(),
+            location: intent.location()?,
             completed: intent.completed.clone(),
             reason: reason.to_string(),
         }),
@@ -599,37 +603,48 @@ enum Placement {
     Foreign,
 }
 
-/// Whether a path still holds what the review saw, or bytes Dort already wrote.
-fn placement(handle: &ParentHandle, path: &Path, digest: &str, size: u64) -> Result<Placement> {
-    if handle.missing {
-        return Ok(Placement::Reviewed);
-    }
-    let stat = match fs::statat(
-        &handle.directory,
-        &handle.name,
-        fs::AtFlags::SYMLINK_NOFOLLOW,
-    ) {
-        Ok(stat) => stat,
-        Err(Errno::NOENT) => return Ok(Placement::Reviewed),
-        Err(error) => return Err(io_error("inspect file", path, error)),
-    };
-    let fingerprint = Fingerprint::from_stat(&stat);
-    if !record::owned_regular(&stat, &fingerprint)
-        || fingerprint.size < 0
-        || fingerprint.size as u64 != size
-    {
-        return Ok(Placement::Foreign);
-    }
-    let bytes =
-        observation::read_checked_bounded(handle, path, &fingerprint, TEMPLATE_LIMIT as u64)?;
-    Ok(if journal::digest(&bytes) == digest {
-        Placement::Ours
-    } else {
-        Placement::Foreign
-    })
-}
-
 impl Intent {
+    fn matches_file(
+        &self,
+        handle: &ParentHandle,
+        path: &Path,
+        stat: &fs::Stat,
+        permissions: u32,
+    ) -> Result<bool> {
+        let fingerprint = Fingerprint::from_stat(stat);
+        if !record::owned_regular(stat, &fingerprint)
+            || fingerprint.mode & 0o7777 != permissions
+            || u64::try_from(fingerprint.size) != Ok(self.size)
+        {
+            return Ok(false);
+        }
+        let bytes =
+            observation::read_checked_bounded(handle, path, &fingerprint, TEMPLATE_LIMIT as u64)?;
+        Ok(journal::digest(&bytes) == self.digest)
+    }
+
+    fn template_placement(&self, handle: &ParentHandle, path: &Path) -> Result<Placement> {
+        if handle.missing {
+            return Ok(Placement::Reviewed);
+        }
+        let stat = match fs::statat(
+            &handle.directory,
+            &handle.name,
+            fs::AtFlags::SYMLINK_NOFOLLOW,
+        ) {
+            Ok(stat) => stat,
+            Err(Errno::NOENT) => return Ok(Placement::Reviewed),
+            Err(error) => return Err(io_error("inspect file", path, error)),
+        };
+        Ok(
+            if self.matches_file(handle, path, &stat, TEMPLATE_PERMISSIONS)? {
+                Placement::Ours
+            } else {
+                Placement::Foreign
+            },
+        )
+    }
+
     fn bytes(&self) -> Result<Vec<u8>> {
         let fingerprint = self
             .source
@@ -652,29 +667,34 @@ impl Intent {
         Ok(bytes)
     }
 
-    fn receipt(&self, bytes: &[u8]) -> DeploymentRecord {
+    fn receipt(&self) -> DeploymentRecord {
         DeploymentRecord {
-            deployed: Stamp::new(bytes, Mode(self.permissions)),
+            deployed: Stamp::from_digest(self.digest.clone(), Mode(self.permissions)),
             retained: Some(self.source.path.clone()),
             recreation: None,
         }
     }
 
-    fn location(&self) -> ConversionLocation {
-        ConversionLocation {
+    fn location(&self) -> Result<ConversionLocation> {
+        Ok(ConversionLocation {
             destination: self.destination.clone(),
             template: self.repository.join(&self.template),
             retained: self.source.path.clone(),
             completed: self.completed.clone(),
-        }
+            binding: journal::digest(self.encode()?.as_bytes()),
+        })
     }
 
-    fn persist(&self, state: &PrivateDir) -> Result<()> {
+    fn encode(&self) -> Result<String> {
         let text = serde_json::to_string(self).map_err(|_| invalid_intent())?;
         if text.len() as u64 > INTENT_LIMIT {
             return Err(invalid_intent());
         }
-        state.replace(PENDING, &text)
+        Ok(text)
+    }
+
+    fn persist(&self, state: &PrivateDir) -> Result<()> {
+        state.replace(PENDING, &self.encode()?)
     }
 
     fn complete(&mut self, step: ConversionStep, state: &PrivateDir) -> Result<()> {
@@ -689,16 +709,16 @@ impl Intent {
         slot: &Slot,
         at: &mut impl FnMut(Boundary) -> rustix::io::Result<()>,
     ) -> Result<Converted> {
+        self.ensure_template(at)?;
         if !self.completed.contains(&ConversionStep::TemplateFile) {
-            self.ensure_template(at)?;
             self.complete(ConversionStep::TemplateFile, state)?;
         }
+        self.ensure_destination(slot, at)?;
         if !self.completed.contains(&ConversionStep::Destination) {
-            self.ensure_destination(slot, at)?;
             self.complete(ConversionStep::Destination, state)?;
         }
+        self.ensure_mapping(host, at)?;
         if !self.completed.contains(&ConversionStep::Mapping) {
-            self.ensure_mapping(host, at)?;
             self.complete(ConversionStep::Mapping, state)?;
         }
         Ok(Converted {
@@ -718,8 +738,9 @@ impl Intent {
         if !reviewed_parents(&self.scope.template_parents, &handle.parents) {
             return Err(stale());
         }
-        match placement(&handle, &absolute, &self.digest, self.size)? {
+        match self.template_placement(&handle, &absolute)? {
             Placement::Ours => return Ok(()),
+            _ if self.completed.contains(&ConversionStep::TemplateFile) => return Err(conflict()),
             Placement::Foreign => {
                 return Err(invalid(format!(
                     "Something else is at {}. Move it away, then run recovery.",
@@ -758,7 +779,7 @@ impl Intent {
     }
 
     fn ensure_destination(
-        &mut self,
+        &self,
         slot: &Slot,
         at: &mut impl FnMut(Boundary) -> rustix::io::Result<()>,
     ) -> Result<()> {
@@ -777,23 +798,28 @@ impl Intent {
             fs::AtFlags::SYMLINK_NOFOLLOW,
         ) {
             Ok(stat) => stat,
-            Err(Errno::NOENT) => return Err(stale()),
+            Err(Errno::NOENT) => return Err(conflict()),
             Err(error) => return Err(io_error("inspect destination", &self.destination, error)),
         };
-        let bytes = self.bytes()?;
-        if fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Symlink {
+        let completed = self.completed.contains(&ConversionStep::Destination);
+        let source = if completed { None } else { Some(self.bytes()?) };
+        if let Some(bytes) = source
+            && fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Symlink
+        {
             require_link(&self.destination, &self.source.path)?;
             exchange(&handle, &self.destination, &bytes, self.permissions, at)?;
-        } else {
-            let fingerprint = Fingerprint::from_stat(&stat);
-            if !record::owned_regular(&stat, &fingerprint)
-                || fingerprint.mode & 0o7777 != self.permissions
-                || !matches_live(&handle, &self.destination, &fingerprint, &bytes)?
-            {
-                return Err(conflict());
-            }
+        } else if !self.matches_file(&handle, &self.destination, &stat, self.permissions)? {
+            return Err(conflict());
         }
-        ensure_receipt(slot, &self.receipt(&bytes))
+        let receipt = self.receipt();
+        if completed {
+            return if slot.load()?.as_ref() == Some(&receipt) {
+                Ok(())
+            } else {
+                Err(record::invalid())
+            };
+        }
+        ensure_receipt(slot, &receipt)
     }
 
     fn ensure_mapping(
@@ -806,26 +832,20 @@ impl Intent {
             return Err(stale());
         }
         let file = find_file(&manifest, &self.file.id)?;
-        let permissions = Mode(self.permissions).label();
-        if file.mode == FileMode::Template {
-            if file.source.as_deref() == Some(self.template.as_path())
-                && file.permissions.as_deref() == Some(permissions.as_str())
-            {
-                return Ok(());
-            }
-            return Err(conflict());
-        }
-        if file != &self.file {
-            return Err(stale());
-        }
-        let mut mapping = file.clone();
+        let mut mapping = self.file.clone();
         mapping.mode = FileMode::Template;
         mapping.source = Some(self.template.clone());
         mapping.template = None;
         mapping.overrides = Default::default();
         mapping.inputs = Default::default();
         mapping.local_inputs = None;
-        mapping.permissions = Some(permissions);
+        mapping.permissions = Some(Mode(self.permissions).label());
+        if file == &mapping {
+            return Ok(());
+        }
+        if self.completed.contains(&ConversionStep::Mapping) || file != &self.file {
+            return Err(conflict());
+        }
         let preview = manifest_edit::Preview::prepare_converted(host, &self.repository, &mapping)?;
         at(Boundary::Mapping).map_err(|error| {
             io_error(
@@ -837,17 +857,6 @@ impl Intent {
         preview.approve().execute_locked(host)?;
         Ok(())
     }
-}
-
-fn matches_live(
-    handle: &ParentHandle,
-    path: &Path,
-    fingerprint: &Fingerprint,
-    expected: &[u8],
-) -> Result<bool> {
-    let bytes =
-        observation::read_checked_bounded(handle, path, fingerprint, TEMPLATE_LIMIT as u64)?;
-    Ok(bytes == expected)
 }
 
 fn ensure_receipt(slot: &Slot, receipt: &DeploymentRecord) -> Result<()> {
@@ -1029,7 +1038,12 @@ fn load_pending(state: &PrivateDir, host: &HostContext) -> Result<Option<(Intent
         .iter()
         .copied()
         .eq(STEPS.iter().copied().take(intent.completed.len()));
-    if intent.schema != SCHEMA
+    let valid_schema = match (intent.schema, intent.transaction.as_deref()) {
+        (1, None) => true,
+        (SCHEMA, Some(id)) => record::transaction_id_valid(id),
+        _ => false,
+    };
+    if !valid_schema
         || known_repository
             .as_ref()
             .is_none_or(|record| record.root != intent.repository)
@@ -1052,13 +1066,15 @@ pub fn pending_conversion(host: &HostContext) -> Result<Option<ConversionLocatio
     let Some(state) = PrivateDir::open(&host.state_dir, false)? else {
         return Ok(None);
     };
-    Ok(load_pending(&state, host)?.map(|(intent, _)| intent.location()))
+    load_pending(&state, host)?
+        .map(|(intent, _)| intent.location())
+        .transpose()
 }
 
-fn ensure_no_pending_conversion(host: &HostContext) -> Result<()> {
+pub(super) fn ensure_no_pending_conversion(host: &HostContext) -> Result<()> {
     if let Some(location) = pending_conversion(host)? {
         return Err(invalid(format!(
-            "A conversion for {} needs recovery before Dort starts another. Check the template file at {} and the destination.",
+            "A conversion for {} needs recovery before Dort can write again. Check the template file at {} and the destination. Open Recovery or run `dort recovery recover-conversion --dry-run`.",
             location.destination.display(),
             location.template.display(),
         )));
@@ -1066,13 +1082,19 @@ fn ensure_no_pending_conversion(host: &HostContext) -> Result<()> {
     Ok(())
 }
 
-/// Finish the recorded conversion. Performs only the steps that are not done.
-pub fn recover_conversion(host: &HostContext) -> Result<Option<ConvertOutcome>> {
+/// Finish the reviewed conversion. If it is already gone, do nothing.
+pub fn recover_reviewed_conversion(
+    host: &HostContext,
+    reviewed: &ConversionLocation,
+) -> Result<Option<ConvertOutcome>> {
     let _lock = WriterLock::acquire_for_generated_recovery(host)?;
     let state = open_locked_state(host)?;
     let Some((mut intent, slot)) = load_pending(&state, host)? else {
         return Ok(None);
     };
+    if *reviewed != intent.location()? {
+        return Err(stale());
+    }
     crate::pin_journal::guard_pending(host)?;
     crate::pins::guard_target(host, &intent.destination)?;
     let mut at = |_: Boundary| Ok(());

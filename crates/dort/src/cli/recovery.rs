@@ -5,7 +5,7 @@ use super::{
 use crate::services::{generated_convert, generated_update, presentation, recovery::Status};
 use dort_core::context::HostContext;
 use dort_core::generated::{
-    pending_conversion, pending_update, recover_conversion, recover_reviewed_update,
+    pending_conversion, pending_update, recover_reviewed_conversion, recover_reviewed_update,
 };
 use dort_core::recovery;
 use dort_core::state::WriterLock;
@@ -195,7 +195,7 @@ fn recover_generated_conversion(cli: &Cli, host: &HostContext) -> dort_core::Res
             return Ok(ExitCode::SUCCESS);
         }
         approve(cli)?;
-        if let Some(outcome) = recover_conversion(host)? {
+        if let Some(outcome) = recover_reviewed_conversion(host, &location)? {
             return conversion_result(cli, outcome);
         }
     }
