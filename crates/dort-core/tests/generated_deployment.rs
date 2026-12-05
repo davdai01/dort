@@ -85,6 +85,7 @@ fn review_and_cancel_write_nothing_then_approval_writes_exact_bytes_and_mode() {
         let f = Fixture::new();
         f.manifest(&format!("schema = 1\n{FILE}{extra}\n"));
         let canceled = f.prepare().unwrap();
+        assert_eq!(canceled.review().repository, f.repo);
         assert_eq!(canceled.review().destination, f.destination());
         assert_eq!(canceled.review().permissions, label);
         assert_eq!(canceled.review().rendered.as_bytes(), RENDERED);
@@ -150,6 +151,7 @@ fn reviewed_update_publishes_exact_bytes_and_mode_and_keeps_the_old_inode() {
         assert_eq!(f.status(), DriftStatus::UpdateAvailable);
         let update = f.update().unwrap();
         let view = update.review();
+        assert_eq!(view.repository, f.repo);
         assert_eq!(view.deployed, RENDERED);
         assert_eq!(view.deployed_permissions.as_deref(), Some("0600"));
         assert_eq!(view.proposed.as_bytes(), proposed);

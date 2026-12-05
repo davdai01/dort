@@ -20,7 +20,7 @@ Persistent profile controls with clear semantics, cloning without deployment, on
 
 ### 1.0
 
-Wider host and package-manager coverage, migration rules, security review, and release automation.
+Wider host and package-manager coverage, migration rules, and release automation. The security review includes a dependency audit.
 
 ## Not planned
 

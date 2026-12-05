@@ -38,4 +38,6 @@ Backups are private, not encrypted. File and install history are separate.
 
 ## Interface rules
 
-CLI and TUI use the same services. Every supported workflow needs both. The TUI reuses shared components and shows one foreground action strip. See the [design guide](docs/design-system.md).
+Every supported workflow needs a CLI and TUI entry point. Put shared workflow coordination and review presentation in `crates/dort/src/services`. Either interface can call core directly when core already owns the operation.
+
+The TUI reuses shared components and shows one foreground action strip. See the [design guide](docs/design-system.md).

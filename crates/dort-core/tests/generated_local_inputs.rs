@@ -161,6 +161,7 @@ fn empty_is_defined_but_unset_and_inactive_inputs_can_be_omitted() {
     assert_eq!(f.preview().unwrap().rendered, "absent");
     assert!(!f.state.exists());
     let set = f.setting("editor", Some("")).unwrap();
+    assert_eq!(set.review().repository, f.repo);
     assert_eq!(set.review().name, "editor");
     assert_eq!(set.review().previous, None);
     assert_eq!(set.review().proposed, Some(""));

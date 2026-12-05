@@ -1,13 +1,209 @@
-//! Result handling for one service result, grouped by feature.
-//!
-//! `App::complete` owns the shared bookkeeping and the failure policy. Each
-//! handler owns the outcomes of its own feature.
 use super::*;
-use crate::tui::actions::{Completion, Data, Diagnostics, Pending, Task};
+use crate::tui::{
+    actions::{Completion, Data, Diagnostics, Pending, Task},
+    task_surfaces::Activity,
+};
 use dort_core::journal;
 use std::path::PathBuf;
 
+mod files;
+mod repository;
+
 impl App {
+    pub(super) fn complete_foreground(&mut self, result: Result<Output, String>) -> Option<Task> {
+        let (result, recovery) = match result {
+            Ok(Output::RecoveryRequired(blocker)) => (Err(blocker.to_string()), Some(blocker)),
+            other => (other, None),
+        };
+        let blocked = recovery.is_some();
+        self.hits.invalidate_review();
+        let writing = self.is_writing();
+        let activity = self.activity.take();
+        self.failed_write = (writing || blocked) && result.is_err();
+        self.work = if self.exit_requested() || self.should_quit() {
+            WorkState::Quit
+        } else {
+            WorkState::Idle
+        };
+        if result.is_ok() {
+            self.retry = None;
+        }
+        if !matches!(&result, Ok(Output::Data(_) | Output::History { .. })) {
+            self.result.next = None;
+        }
+        let task = match result {
+            Ok(Output::ToolsInstalledPreview(preview)) => {
+                self.accept_tools_installed_preview(preview)
+            }
+            Ok(Output::ToolsInstalled(current)) => self.accept_tools_installed(current),
+            Ok(Output::ToolsCheckPreview(preview)) => self.accept_tools_check_preview(preview),
+            Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked),
+            Ok(Output::ToolsMissingPreview(preview)) => self.accept_tools_missing_preview(preview),
+            Ok(Output::ToolsMissingInstalled(installed)) => {
+                self.accept_tools_missing_installed(installed)
+            }
+            Err(error) => self.accept_failure(error, activity, recovery, writing),
+            Ok(
+                Output::DiscoverContent(_)
+                | Output::DiscoveryTree(_)
+                | Output::GitPreview(_)
+                | Output::TemplatePreview(..)
+                | Output::RecoveryRequired(_),
+            ) => unreachable!(),
+            Ok(Output::Secrets(page)) => self.accept_secrets(page),
+            Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result),
+            Ok(Output::LocalInputs(id, rows)) => self.accept_local_inputs(id, rows),
+            Ok(Output::LocalInputSaved(changed)) => self.accept_local_input_saved(changed),
+            Ok(Output::TemplateList(rows)) => {
+                self.templates.replace(rows);
+                self.status = "".into();
+                None
+            }
+            Ok(Output::DraftSources(rows)) => {
+                self.open_source_choice(rows);
+                self.status = "".into();
+                None
+            }
+            Ok(Output::DraftSource(path, source)) => {
+                let draft = self.shell.generated.as_mut()?;
+                if draft.set_source_text(&path.display().to_string(), source.text().to_owned()) {
+                    self.shell.form_feedback = None;
+                }
+                self.status = "".into();
+                None
+            }
+            Ok(Output::TemplateSource(source)) => self.accept_template_source(*source),
+            Ok(Output::TemplateWritten(outcome, rows)) => {
+                self.accept_template_written(outcome, rows)
+            }
+            Ok(Output::Generated(preview)) => self.accept_generated(*preview),
+            Ok(Output::ComposeFinished(outcome)) => self.accept_compose(*outcome),
+            Ok(Output::GeneratedDeployed(result)) => self.accept_generated_deployment(result),
+            Ok(Output::GeneratedUpdated(outcome)) => self.accept_generated_update(outcome),
+            Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome),
+            Ok(Output::GeneratedDeleted(removal, backup)) => {
+                self.accept_generated_delete(removal, backup)
+            }
+            Ok(Output::History {
+                rows,
+                error,
+                generated_recovery,
+                conversion_recovery,
+            }) => self.accept_history(rows, error, generated_recovery, conversion_recovery),
+            Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report),
+            Ok(Output::HostValues(values)) => self.accept_host_values(values),
+            Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),
+            Ok(Output::ToolClosePreview(preview)) => self.accept_tool_close_preview(preview),
+            Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result),
+            Ok(Output::ToolsSettingsDetected(editor)) => {
+                self.accept_tools_settings_detected(editor)
+            }
+            Ok(Output::ToolsSettingsSaved { preview_only }) => {
+                self.accept_tools_settings_saved(preview_only)
+            }
+            Ok(Output::ToolSettingsRejected(text)) => {
+                self.tools_view.settings.error = Some(text);
+                self.status = "".into();
+                None
+            }
+            Ok(Output::Git(report)) => self.accept_git(report),
+            Ok(Output::Versions(report)) => self.accept_versions(report),
+            Ok(Output::Cleanup(outcome)) => self.accept_cleanup(outcome),
+            Ok(Output::Incoming(incoming)) => self.accept_incoming(incoming),
+            Ok(Output::Data(data)) => self.accept_data(data),
+            Ok(Output::Checked { report, standalone }) => {
+                self.manifest_tool_results.clear();
+                self.accept_checked(report, standalone)
+            }
+            Ok(Output::ManifestChecked {
+                report,
+                standalone,
+                tools,
+            }) => {
+                self.manifest_tool_results = tools;
+                self.accept_checked(report, standalone)
+            }
+            Ok(Output::Profiles {
+                report,
+                requested,
+                standalone,
+                apply,
+            }) => self.accept_profiles(report, requested, standalone, apply),
+            Ok(Output::Discovery(discovery)) => self.accept_discovery(discovery),
+            Ok(Output::Selected(repository, data)) => self.accept_selected(repository, data),
+            Ok(Output::IgnoredPaths(paths)) => self.accept_ignored_paths(paths),
+            Ok(Output::Preview(Pending::ToolDeclaration(_)))
+                if self.tab != Tab::Tools
+                    || !self.tools_view.declaration_open
+                    || self.should_quit() =>
+            {
+                None
+            }
+            Ok(Output::Preview(pending)) => self.accept_preview(pending),
+            Ok(Output::MappingUnchanged) => self.accept_mapping_unchanged(),
+            Ok(Output::InputRejected) => {
+                self.status = "".into();
+                None
+            }
+            Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run),
+            Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run),
+            Ok(Output::RepairDraft(draft)) => self.accept_repair_draft(*draft),
+            Ok(Output::CloneNeedsRepair { repository, reason }) => {
+                self.accept_clone_needs_repair(repository, reason)
+            }
+            Ok(Output::ManifestRepaired(backup)) => self.accept_manifest_repaired(backup),
+            Ok(Output::Completed(completion)) => self.accept_completed(completion, activity),
+        };
+        if task.is_none() {
+            self.hits.clear();
+        }
+        task
+    }
+
+    fn accept_failure(
+        &mut self,
+        error: String,
+        activity: Option<Activity>,
+        recovery: Option<Box<journal::WriteBlocker>>,
+        writing: bool,
+    ) -> Option<Task> {
+        let blocked = recovery.is_some();
+        if self.tools_view.install_open
+            && matches!(
+                self.tools_view.installation.mode,
+                crate::tui::tools_install::Mode::LoadingClose
+            )
+        {
+            self.tools_view.installation.preparation_failed(&error);
+        }
+        self.return_to_discover = false;
+        self.rediscovering_after_adoption = false;
+        self.failure = Some(crate::tui::task_surfaces::Failure {
+            cause: error.clone(),
+            activity,
+            recovery,
+        });
+        self.write_warning |= writing && !blocked;
+        self.result.visible = false;
+        self.git_view.failed();
+        self.details_scroll = 0;
+        self.status = if blocked {
+            error.clone().into()
+        } else if writing {
+            format!(
+                "Error: {error}\nA failed write may leave partial effects. Inspect Recovery; nothing is automatically undone."
+            ).into()
+        } else {
+            format!("Not completed: {error}\nEsc returns to the previous screen.").into()
+        };
+        self.preview = None;
+        if writing {
+            self.retry = None;
+        }
+        self.error = Some(self.status.to_string());
+        None
+    }
+
     pub(super) fn accept_tools_installed_preview(
         &mut self,
         preview: crate::services::installed_tools::Preview,

@@ -1,6 +1,6 @@
 use super::{
     DestinationStatus, DriftStatus, Mode, OUTPUT_LIMIT, Preview,
-    deploy::{Scope, checked_parent, read_declaration},
+    deploy::{RenderedDeclaration, Scope, checked_parent, read_declaration},
     overlaps_secret_target,
     record::{self, DeploymentRecord, Identity, Slot, Stamp},
 };
@@ -115,6 +115,7 @@ pub enum UpdateOutcome {
 }
 
 struct Prepared {
+    repository: PathBuf,
     scope: Scope,
     slot: Slot,
     preview: Preview,
@@ -225,7 +226,7 @@ impl Update {
     pub fn review(&self) -> UpdateReview<'_> {
         let p = &self.prepared;
         UpdateReview {
-            repository: p.scope.manifest.path.parent().expect("manifest parent"),
+            repository: &p.repository,
             active_profiles: &p.scope.profiles,
             id: &p.preview.id,
             source: p.preview.source.as_deref(),
@@ -392,7 +393,7 @@ fn prepare(
     };
     if overlaps_secret_target(
         host,
-        declaration.repository(),
+        &declaration.repository,
         &declaration.manifest,
         path,
         stat.as_ref(),
@@ -405,7 +406,13 @@ fn prepare(
     } else {
         None
     };
-    let (scope, slot, preview, mode) = declaration.render(host)?;
+    let RenderedDeclaration {
+        repository,
+        scope,
+        record: slot,
+        preview,
+        mode,
+    } = declaration.render(host)?;
     let (old, bytes, detected) = match file {
         Some((fingerprint, bytes)) if preview.destination_status == DestinationStatus::Existing => {
             let stamp = Stamp::new(&bytes, Mode(fingerprint.mode & 0o7777));
@@ -427,6 +434,7 @@ fn prepare(
         return Err(ineligible(detected));
     }
     Ok(Prepared {
+        repository,
         scope,
         slot,
         preview,

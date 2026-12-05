@@ -28,10 +28,15 @@ pub struct Deployment {
     host: HostContext,
     explicit: Option<PathBuf>,
     temporary_profiles: Vec<String>,
-    scope: Scope,
-    record: record::Slot,
-    preview: Preview,
-    mode: Mode,
+    prepared: RenderedDeclaration,
+}
+
+pub(super) struct RenderedDeclaration {
+    pub(super) repository: PathBuf,
+    pub(super) scope: Scope,
+    pub(super) record: record::Slot,
+    pub(super) preview: Preview,
+    pub(super) mode: Mode,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,11 +45,12 @@ pub(super) struct Scope {
     pub(super) repository_id: String,
     pub(super) profiles: BTreeSet<String>,
     local: Entry,
-    pub(super) manifest: Entry,
+    manifest: Entry,
     source: Option<Entry>,
     pub(super) destination_parents: Vec<Parent>,
 }
 pub(super) struct Declaration {
+    pub(super) repository: PathBuf,
     scope: Scope,
     pub(super) record: record::Slot,
     pub(super) destination: PathBuf,
@@ -107,28 +113,25 @@ impl Deployment {
         id: &str,
         temporary_profiles: &[String],
     ) -> Result<Self> {
-        let (scope, record, preview, mode) = read_scope(host, explicit, id, temporary_profiles)?;
         Ok(Self {
             host: host.clone(),
             explicit: explicit.map(Path::to_owned),
             temporary_profiles: temporary_profiles.to_vec(),
-            scope,
-            record,
-            preview,
-            mode,
+            prepared: prepare(host, explicit, id, temporary_profiles)?,
         })
     }
 
     pub fn review(&self) -> DeploymentReview<'_> {
+        let p = &self.prepared;
         DeploymentReview {
-            repository: self.scope.manifest.path.parent().expect("manifest parent"),
-            active_profiles: &self.scope.profiles,
-            id: &self.preview.id,
-            source: self.preview.source.as_deref(),
-            destination: &self.preview.destination,
-            resolved_inputs: &self.preview.resolved_inputs,
-            rendered: &self.preview.rendered,
-            permissions: self.mode.label(),
+            repository: &p.repository,
+            active_profiles: &p.scope.profiles,
+            id: &p.preview.id,
+            source: p.preview.source.as_deref(),
+            destination: &p.preview.destination,
+            resolved_inputs: &p.preview.resolved_inputs,
+            rendered: &p.preview.rendered,
+            permissions: p.mode.label(),
         }
     }
 
@@ -139,9 +142,10 @@ impl Deployment {
 
 impl Approval {
     pub fn execute(self) -> Result<Published> {
-        let p = self.0;
-        let _lock = WriterLock::acquire(&p.host)?;
-        journal::ensure_writable(&p.host)?;
+        let deployment = self.0;
+        let p = deployment.prepared;
+        let _lock = WriterLock::acquire(&deployment.host)?;
+        journal::ensure_writable(&deployment.host)?;
         let path = &p.preview.destination;
         let reviewed_parent = || {
             let handle = checked_parent(path)?;
@@ -156,17 +160,17 @@ impl Approval {
         };
         let handle = reviewed_parent()?;
         let verify_review = || {
-            let (scope, _, preview, mode) = read_scope(
-                &p.host,
-                p.explicit.as_deref(),
+            let current = prepare(
+                &deployment.host,
+                deployment.explicit.as_deref(),
                 &p.preview.id,
-                &p.temporary_profiles,
+                &deployment.temporary_profiles,
             )
             .map_err(|_| stale())?;
-            if scope != p.scope
-                || mode != p.mode
-                || preview.destination != *path
-                || !preview.same_render(&p.preview)
+            if current.scope != p.scope
+                || current.mode != p.mode
+                || current.preview.destination != *path
+                || !current.preview.same_render(&p.preview)
             {
                 return Err(stale());
             }
@@ -193,12 +197,12 @@ fn stale() -> Error {
     invalid("Deployment changed. Open a new review. No generated file was written.")
 }
 
-fn read_scope(
+fn prepare(
     host: &HostContext,
     explicit: Option<&Path>,
     id: &str,
     temporary_profiles: &[String],
-) -> Result<(Scope, record::Slot, Preview, Mode)> {
+) -> Result<RenderedDeclaration> {
     let declaration = read_declaration(host, explicit, id, temporary_profiles)?;
     let recorded = declaration
         .record
@@ -206,12 +210,13 @@ fn read_scope(
         .map_err(|_| record::invalid())?
         .is_some();
     require_missing(&declaration.destination, &declaration.handle, recorded)?;
-    let (scope, record, preview, mode) = declaration.render(host)?;
-    if preview.destination_status != DestinationStatus::Missing {
+    let prepared = declaration.render(host)?;
+    if prepared.preview.destination_status != DestinationStatus::Missing {
         return Err(stale());
     }
-    Ok((scope, record, preview, mode))
+    Ok(prepared)
 }
+
 pub(super) fn read_declaration(
     host: &HostContext,
     explicit: Option<&Path>,
@@ -267,6 +272,7 @@ pub(super) fn read_declaration(
     let mut destination_parents = handle.parents.clone();
     observation::stabilize_parents(&mut destination_parents);
     Ok(Declaration {
+        repository: repository.clone(),
         scope: Scope {
             repository_id: repository_id.clone(),
             profiles,
@@ -284,14 +290,7 @@ pub(super) fn read_declaration(
     })
 }
 impl Declaration {
-    pub(super) fn repository(&self) -> &Path {
-        self.scope.manifest.path.parent().expect("manifest parent")
-    }
-
-    pub(super) fn render(
-        mut self,
-        host: &HostContext,
-    ) -> Result<(Scope, record::Slot, Preview, Mode)> {
+    pub(super) fn render(mut self, host: &HostContext) -> Result<RenderedDeclaration> {
         if !self.mode.permits_deployment() {
             return Err(invalid(
                 "Generated permissions must not allow group or other users to write the file.",
@@ -299,7 +298,7 @@ impl Declaration {
         }
         let (preview, source) = Preview::render_file(
             host,
-            self.repository(),
+            &self.repository,
             Some(&self.scope.repository_id),
             &self.manifest,
             &self.file,
@@ -312,7 +311,13 @@ impl Declaration {
         }
         self.scope.source = source.map(Entry::stable_parents);
         preview.permissions = Some(self.mode.label());
-        Ok((self.scope, self.record, preview, self.mode))
+        Ok(RenderedDeclaration {
+            repository: self.repository,
+            scope: self.scope,
+            record: self.record,
+            preview,
+            mode: self.mode,
+        })
     }
 }
 

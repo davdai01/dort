@@ -36,6 +36,7 @@ pub struct Review<'a> {
 
 pub struct Preview {
     host: HostContext,
+    repository: PathBuf,
     slot: Slot,
     manifest: Entry,
     before: Stored,
@@ -92,6 +93,7 @@ impl Preview {
         validate_resolved(host, &file, &proposed)?;
         Ok(Self {
             host: host.clone(),
+            repository: repository.to_owned(),
             slot,
             manifest,
             before,
@@ -102,7 +104,7 @@ impl Preview {
 
     pub fn review(&self) -> Review<'_> {
         Review {
-            repository: self.manifest.path.parent().expect("manifest parent"),
+            repository: &self.repository,
             id: &self.slot.identity.mapping,
             name: &self.name,
             previous: self.before.values.get(&self.name).map(String::as_str),
