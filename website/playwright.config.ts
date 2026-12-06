@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: "./tests",
   use: { baseURL, trace: "retain-on-failure" },
   webServer: {
-    command: `npm run preview -- --port ${port}`,
+    command: `pnpm run preview --port ${port}`,
     url: baseURL,
     reuseExistingServer: false,
   },

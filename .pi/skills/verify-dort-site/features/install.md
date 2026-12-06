@@ -10,7 +10,7 @@ Open `/`, choose **Install Dort**, then choose an installation method. Select **
 
 ## Driving it with Playwright
 
-From `website/`, run `npm test -- --grep 'copies each|narrow touch'`. The first test uses the arrow keys to switch tabs and checks each clipboard result. The second uses touch at 320 pixels wide, blocks clipboard access, and checks that the instructions fit and clear when changing tabs.
+From `website/`, run `ppnpm test --grep 'copies each|narrow touch'`. The first test uses the arrow keys to switch tabs and checks each clipboard result. The second uses touch at 320 pixels wide, blocks clipboard access, and checks that the instructions fit and clear when changing tabs.
 
 ## Gotchas
 

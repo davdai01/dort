@@ -10,7 +10,7 @@ Open `/`. Choose **Read the guide**, or press Tab first to find **Skip to conten
 
 ## Driving it with Playwright
 
-From `website/`, run `npm test -- --grep 'shows Dort'`. The test opens `/`, verifies the heading and link targets, and uses the skip link to focus the main content. It also checks the favicon and expects HTTP 404 at `/missing`.
+From `website/`, run `ppnpm test --grep 'shows Dort'`. The test opens `/`, verifies the heading and link targets, and uses the skip link to focus the main content. It also checks the favicon and expects HTTP 404 at `/missing`.
 
 ## Gotchas
 
