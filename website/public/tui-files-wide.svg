@@ -28,17 +28,17 @@
 <text x="126" y="108" fill="#d9e2ea" font-weight="700" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
 <text x="243.6" y="108" fill="#d9e2ea" font-weight="700" textLength="75.6" lengthAdjust="spacingAndGlyphs">.gitconfi</text>
 <text x="336" y="108" fill="#d9e2ea" font-weight="700" textLength="58.8" lengthAdjust="spacingAndGlyphs">Status:</text>
-<text x="403.2" y="108" fill="#00cd00" textLength="193.2" lengthAdjust="spacingAndGlyphs">Linked&#160;\u{b7}&#160;Live&#160;link</text>
+<text x="403.2" y="108" fill="#00cd00" textLength="151.2" lengthAdjust="spacingAndGlyphs">Linked&#160;·&#160;Live&#160;link</text>
 <text x="16.8" y="124" fill="#d9e2ea" textLength="67.2" lengthAdjust="spacingAndGlyphs">[&#160;]&#160;tmux</text>
 <text x="126" y="124" fill="#00cd00" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
 <text x="243.6" y="124" fill="#d9e2ea" textLength="75.6" lengthAdjust="spacingAndGlyphs">.tmux.con</text>
 <text x="336" y="124" fill="#d9e2ea" font-weight="700" textLength="50.4" lengthAdjust="spacingAndGlyphs">Source</text>
-<text x="453.6" y="124" fill="#d9e2ea" textLength="352.8" lengthAdjust="spacingAndGlyphs">/private/tmp/dort-qqmijyjr/dotfiles/files/</text>
+<text x="453.6" y="124" fill="#d9e2ea" textLength="352.8" lengthAdjust="spacingAndGlyphs">/private/tmp/dort-q_pusz_e/dotfiles/files/</text>
 <text x="16.8" y="140" fill="#d9e2ea" textLength="75.6" lengthAdjust="spacingAndGlyphs">[&#160;]&#160;shell</text>
 <text x="126" y="140" fill="#00cd00" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
 <text x="243.6" y="140" fill="#d9e2ea" textLength="168" lengthAdjust="spacingAndGlyphs">.zshrc&#160;&#160;&#160;&#160;&#160;gitconfig</text>
 <text x="336" y="156" fill="#d9e2ea" font-weight="700" textLength="92.4" lengthAdjust="spacingAndGlyphs">Destination</text>
-<text x="453.6" y="156" fill="#d9e2ea" textLength="310.8" lengthAdjust="spacingAndGlyphs">/private/tmp/dort-qqmijyjr/.gitconfig</text>
+<text x="453.6" y="156" fill="#d9e2ea" textLength="310.8" lengthAdjust="spacingAndGlyphs">/private/tmp/dort-q_pusz_e/.gitconfig</text>
 <text x="336" y="172" fill="#d9e2ea" textLength="470.4" lengthAdjust="spacingAndGlyphs">Keep&#160;writes&#160;a&#160;regular&#160;file.&#160;Both&#160;actions&#160;keep&#160;the&#160;source</text>
 <text x="336" y="188" fill="#d9e2ea" textLength="8.4" lengthAdjust="spacingAndGlyphs">.</text>
 <text x="336" y="220" fill="#00cdcd" font-weight="700" textLength="84" lengthAdjust="spacingAndGlyphs">File&#160;types</text>
