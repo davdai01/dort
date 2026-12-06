@@ -12,9 +12,9 @@ test("shows Dort and links to its documentation", async ({ page }, info) => {
   expect(response?.status()).toBe(200)
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Your dev setup,\s*in Git\./)
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", "https://dort.sh/")
-  await expect(page.getByRole("link", { name: "Read the guide" })).toHaveAttribute("href",
-    "https://github.com/katesongsy/dort/blob/main/docs/user/getting-started.md",
-  )
+  await expect(page.getByRole("link", { name: "Read the guide" })).toHaveAttribute("href", "/docs/getting-started/")
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Guide" }))
+    .toHaveAttribute("href", "/docs/")
   await expect(page.getByRole("link", { name: "Browse release archives" })).toHaveAttribute("href",
     "https://github.com/katesongsy/dort/releases",
   )

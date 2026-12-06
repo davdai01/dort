@@ -14,4 +14,4 @@ From `website/`, run `ppnpm test --grep 'shows Dort'`. The test opens `/`, verif
 
 ## Gotchas
 
-The link targets point to GitHub. This test checks their URLs without depending on GitHub being reachable.
+The guide and quick-start links stay on the site. The release link points to GitHub; the test checks its URL without opening it.

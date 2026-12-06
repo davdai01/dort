@@ -1,6 +1,6 @@
 ---
 name: verify-dort-site
-description: Verify the Dort website in Chromium against a local Cloudflare preview. Use for homepage, install-tab, clipboard, and mobile layout changes.
+description: Verify the Dort website in Chromium against a local Cloudflare preview. Use for the user guide, homepage, install tabs, clipboard, and mobile layout changes.
 ---
 
 # Verify the Dort website
@@ -27,7 +27,7 @@ Run `pnpm test` for every journey or add `--grep 'test name'` for one. See the [
 
 ## Evidence
 
-Keep `website/test-results/` or pass `--output /absolute/path` to save evidence elsewhere. The homepage and mobile tests save full-page screenshots. Failed tests retain a trace. The install test compares the actual clipboard contents with the visible command without executing it.
+Keep `website/test-results/` or pass `--output /absolute/path` to save evidence elsewhere. The homepage and guide tests save desktop and mobile screenshots. Failed tests retain a trace. The install test compares the actual clipboard contents with the visible command without executing it.
 
 ## Cleanup
 
