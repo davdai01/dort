@@ -174,23 +174,17 @@ fn details(app: &App) -> Text<'static> {
             .filter(|_| app.visible_file_rows().contains(&app.selected))
         {
             lines.push(section(&row.id));
-            let status =
-                if row.mode == FileMode::Link && row.pinned.is_none() && data.files_error.is_none()
-                {
-                    format!("{} · Live link", row.state)
-                } else {
-                    row.state.into()
-                };
-            lines.push(field(
-                "Status",
-                &status,
-                match row.state {
-                    "Linked" | "Pinned" => Tone::Success,
-                    "Needs apply" => Tone::Attention,
-                    "Blocked" => Tone::Error,
-                    _ => Tone::Neutral,
-                },
-            ));
+            let tone = match row.state {
+                "Linked" | "Pinned" => Tone::Success,
+                "Needs apply" => Tone::Attention,
+                "Blocked" => Tone::Error,
+                _ => Tone::Neutral,
+            };
+            let mut status = field("Status", row.state, tone);
+            if row.mode == FileMode::Link && row.pinned.is_none() {
+                status.push_span(Span::styled(" · Live link", tone.style()));
+            }
+            lines.push(status);
             if let Some(commit) = &row.pinned {
                 lines.push(ui::metadata("Pinned commit", commit.as_str()));
             }
