@@ -15,7 +15,7 @@ pnpm install --frozen-lockfile
 pnpm exec playwright install --only-shell chromium
 ```
 
-`pnpm test` builds the site, starts Wrangler locally on `127.0.0.1:18787`, and runs the browser tests when the homepage returns HTTP 200. It needs no Cloudflare login. Keep one test run per worktree because builds share `dist/`. Use a separate worktree and set `DORT_TEST_PORT` to an unused port for a parallel run.
+`pnpm test` builds the site, starts Wrangler locally on `127.0.0.1:18787`, and waits for a response before running the browser tests. The homepage test checks for HTTP 200. It needs no Cloudflare login. Keep one test run per worktree because builds share `dist/`. Use a separate worktree and set `DORT_TEST_PORT` to an unused port for a parallel run.
 
 ## Doctor
 

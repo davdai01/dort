@@ -1,29 +1,27 @@
-import { ArrowDown, Check, FileCode, GitBranch, Minus, Terminal } from "lucide-react"
+import { ArrowDown, ArrowRight, Check, FileCode, GitBranch, Minus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Install } from "./install"
 import { links, SiteFooter, SiteHeader } from "./site-chrome"
 
-function TerminalExample() {
+function TerminalCapture() {
   return (
     <figure className="terminal-figure">
       <div className="frame-label eyebrow" aria-hidden="true">
-        <span>Fig. 01</span><span>Manifest check</span>
+        <span>Fig. 01</span><span>Files / Managed</span>
       </div>
-      <div className="terminal-window">
-        <div className="terminal-bar">
-          <Terminal aria-hidden="true" size={16} />
-          <span>~/dotfiles</span>
-        </div>
-        <div className="terminal-session">
-          <p className="terminal-command"><span aria-hidden="true">$</span><code>dort manifest check</code></p>
-          <pre className="terminal-output"><code>
-            <span><strong>Valid manifest:</strong> …/dotfiles/dort.toml</span>
-            <span>Profiles: base</span>
-            <span>Selected: 0 tools, 0 files</span>
-          </code></pre>
-        </div>
-      </div>
-      <figcaption className="terminal-caption">Abridged output from an empty repository.</figcaption>
+      <picture className="terminal-picture">
+        <source media="(max-width: 48rem)" srcSet="/tui-files-compact.svg" width="470" height="304" />
+        <img
+          src="/tui-files-wide.svg"
+          width="806"
+          height="304"
+          alt="Dort's Files view lists .gitconfig, .tmux.conf, and .zshrc as linked."
+        />
+      </picture>
+      <figcaption className="terminal-caption">
+        Dort's Files view, showing managed dotfiles.
+        <a className="terminal-full-size" href="/tui-files-compact.svg">Open full-size capture</a>
+      </figcaption>
     </figure>
   )
 }
@@ -32,16 +30,16 @@ function Workflow() {
   return (
     <section className="workflow" aria-labelledby="workflow-heading">
       <p className="eyebrow">The workflow</p>
-      <h2 id="workflow-heading">How Dort works</h2>
+      <h2 id="workflow-heading">What you can do in Dort</h2>
       <div className="workflow-grid">
         <article>
-          <p className="step-label eyebrow"><span>01</span> Dotfiles</p>
+          <p className="step-label eyebrow"><span>01</span> Files</p>
           <div className="step-diagram tree-diagram" aria-hidden="true">
             <div className="tree-root"><GitBranch size={15} /> dotfiles/</div>
             <div className="tree-entries"><span><FileCode size={14} /> dort.toml</span><span>files/</span></div>
           </div>
           <h3>Keep dotfiles in Git</h3>
-          <p>Adopt existing dotfiles and link them into your home directory. Review each change before you apply it.</p>
+          <p>In Files, adopt existing dotfiles and link them into your home directory. Review each change before you apply it.</p>
         </article>
         <article>
           <p className="step-label eyebrow"><span>02</span> Profiles</p>
@@ -53,7 +51,7 @@ function Workflow() {
             </div>
           </div>
           <h3>Share a base setup</h3>
-          <p>The base profile stays active everywhere. Use other profiles to choose which files and tools each machine needs.</p>
+          <p>Keep shared files and tools in the base profile. Open Profiles to select the setup this machine needs.</p>
         </article>
         <article>
           <p className="step-label eyebrow"><span>03</span> Tools</p>
@@ -62,7 +60,7 @@ function Workflow() {
             <div><span>prettier</span><span className="tool-state tool-missing"><Minus size={14} /> Missing</span></div>
           </div>
           <h3>Check the tools you expect</h3>
-          <p>Check whether declared Homebrew and npm packages are installed. Review what is missing before you install it.</p>
+          <p>In Tools, check whether declared Homebrew and npm packages are installed. Review what is missing before you install it.</p>
         </article>
       </div>
     </section>
@@ -77,19 +75,20 @@ export function App() {
       <main id="main" className="container" tabIndex={-1}>
         <section className="hero" aria-labelledby="hero-heading">
           <div className="hero-copy">
-            <p className="eyebrow hero-label"><span className="status-square" aria-hidden="true" /> Open-source CLI</p>
-            <h1 id="hero-heading">Your dev setup,<br /> <span>in Git.</span></h1>
-            <p className="hero-lead">Keep your dotfiles, machine profiles, and tool list in one Git repository. Link the right files and check for missing tools on each machine.</p>
+            <p className="eyebrow hero-label"><span className="status-square" aria-hidden="true" /> Open-source terminal UI</p>
+            <h1 id="hero-heading">Your dotfiles,<br /> <span>in the terminal.</span></h1>
+            <p className="hero-lead">Manage dotfiles, profiles, and tools in Dort's terminal UI. Keep your setup in Git.</p>
             <div className="hero-actions">
               <Button asChild size="lg" className="hero-button">
                 <a href="#install">Install Dort <ArrowDown aria-hidden="true" /></a>
               </Button>
               <Button asChild size="lg" variant="outline" className="hero-button">
-                <a href={links.quickStart}>Read the guide</a>
+                <a href={links.quickStart}>Quick start <ArrowRight aria-hidden="true" /></a>
               </Button>
             </div>
+            <p className="hero-launch">Run <code>dort</code> after installing. <a href="/docs/commands/#interactive-interface">Interactive interface</a></p>
           </div>
-          <TerminalExample />
+          <TerminalCapture />
         </section>
         <Install releasesUrl={links.releases} />
         <Workflow />
