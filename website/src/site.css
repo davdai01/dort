@@ -52,7 +52,7 @@ body {
 
 code, pre { font-family: var(--mono); }
 ::selection { background: var(--mint); color: var(--ink); }
-:where(a, button, [tabindex]):focus-visible {
+:where(a, button, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--pine);
   outline-offset: 3px;
 }
@@ -334,19 +334,20 @@ code, pre { font-family: var(--mono); }
 
 .guide-layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 14rem) minmax(0, 49rem);
+  grid-template-columns: minmax(13rem, 15rem) minmax(0, 49rem);
   align-items: start;
   gap: clamp(2rem, 5vw, 5rem);
   min-height: 68vh;
   padding-block: clamp(2.75rem, 5.5vw, 5.25rem);
 }
-.guide-sidebar { padding-right: 1.1rem; border-right: 1px solid var(--soft-line); }
-.guide-sidebar .eyebrow { padding-left: 0.7rem; }
-.guide-menu { display: none; border: 1px solid var(--line); background: var(--sheet); }
+.guide-sidebar { padding-inline-end: 1.1rem; border-inline-end: 1px solid var(--soft-line); }
+.guide-sidebar .eyebrow { padding-inline: 0.7rem; margin-bottom: 1rem; }
+.guide-menu { display: none; border: 1px solid var(--line); border-radius: 4px; background: var(--sheet); }
 .guide-menu summary { cursor: pointer; padding: 0.6rem 0.8rem; color: var(--pine); font-weight: 700; }
-.guide-menu .guide-nav { border-top: 1px solid var(--soft-line); padding: 0.25rem 0.65rem; }
-.guide-nav { margin-top: 0.5rem; }
-.guide-nav a { display: block; padding: 0.55rem 0.7rem; color: var(--muted); font-size: 0.925rem; }
+.guide-menu .guide-nav { border-top: 1px solid var(--soft-line); padding: 0.65rem 0.65rem 0.85rem; }
+.guide-section + .guide-section { margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--soft-line); }
+.guide-section h2 { padding-inline: 0.7rem; margin-bottom: 0.25rem; color: var(--ink); font-size: 0.83rem; font-weight: 700; }
+.guide-nav a { display: block; padding: 0.4rem 0.7rem; border-radius: 3px; color: var(--muted); font-size: 0.925rem; line-height: 1.35; }
 .guide-nav a:hover { color: var(--pine); text-decoration: underline; }
 .guide-nav a[aria-current="page"] { background: var(--tint); color: var(--pine); font-weight: 700; }
 .guide-article { overflow-wrap: anywhere; }
@@ -392,6 +393,7 @@ code, pre { font-family: var(--mono); }
   .guide-layout { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; padding-block: 1.5rem 3rem; }
   .guide-sidebar { display: none; }
   .guide-menu { display: block; }
+  .guide-menu .guide-nav a { padding-block: 0.75rem; }
 }
 
 @media (max-width: 43rem) {

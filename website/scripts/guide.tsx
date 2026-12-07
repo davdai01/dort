@@ -12,6 +12,19 @@ const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const generator = "Dort guide generator"
 const marker = `<meta name="generator" content="${generator}"/>`
 
+interface GuideSection {
+  readonly title: string
+  readonly files: readonly string[]
+}
+
+const guideSections: readonly GuideSection[] = [
+  { title: "Start here", files: ["README.md", "getting-started.md", "first-dotfile.md", "another-machine.md"] },
+  { title: "Everyday tasks", files: ["manage-dotfiles.md", "profiles-and-tools.md", "sync.md"] },
+  { title: "Special cases", files: ["commands-generated.md", "secrets.md"] },
+  { title: "Get unstuck", files: ["safety.md", "commands-recovery.md"] },
+  { title: "Reference", files: ["installation.md", "manifest.md", "commands.md", "commands-tools.md", "commands-git.md"] },
+]
+
 interface GuidePage {
   file: string
   path: `/docs/${string}`
@@ -71,14 +84,22 @@ function rewriteLinks(page: GuidePage, pages: ReadonlyMap<string, GuidePage>) {
   }
 }
 
-function guideHtml(page: GuidePage, pages: GuidePage[]) {
-  const nav = (
+function guideHtml(page: GuidePage, sections: readonly { title: string; pages: readonly GuidePage[] }[]) {
+  const nav = (location: "sidebar" | "menu") => (
     <nav className="guide-nav" aria-label="User guide">
-      <ul>
-        {pages.map(({ path, title }) => (
-          <li key={path}><a href={path} aria-current={path === page.path ? "page" : undefined}>{title}</a></li>
-        ))}
-      </ul>
+      {sections.map((section, index) => {
+        const label = `guide-${location}-section-${index}`
+        return (
+          <section className="guide-section" aria-labelledby={label} key={section.title}>
+            <h2 id={label}>{section.title}</h2>
+            <ul>
+              {section.pages.map(({ path, title }) => (
+                <li key={path}><a href={path} aria-current={path === page.path ? "page" : undefined}>{title}</a></li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
     </nav>
   )
 
@@ -101,11 +122,11 @@ function guideHtml(page: GuidePage, pages: GuidePage[]) {
         <div className="container guide-layout">
           <div className="guide-sidebar">
             <p className="eyebrow">Documentation</p>
-            {nav}
+            {nav("sidebar")}
           </div>
           <details className="guide-menu">
             <summary>Browse the user guide</summary>
-            {nav}
+            {nav("menu")}
           </details>
           <main id="main" tabIndex={-1}>
             <article className="guide-article" dangerouslySetInnerHTML={{ __html: markdown.renderer.render(page.tokens, markdown.options, {}) }} />
@@ -125,14 +146,19 @@ function ensureDir(path: string) {
 export function generateGuide(siteDir: string) {
   const sourceDir = join(siteDir, "../docs/user")
   const outputDir = join(siteDir, "docs")
-  const firstFiles = ["README.md", "getting-started.md", "manifest.md", "commands.md", "safety.md"]
-  const files = readdirSync(sourceDir, { withFileTypes: true })
+  const files = new Set(readdirSync(sourceDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-    .map(({ name }) => name)
-    .sort()
-  if (!files.includes("README.md")) throw new Error("Missing docs/user/README.md")
-  const pages = [...firstFiles.filter((file) => files.includes(file)), ...files.filter((file) => !firstFiles.includes(file))]
-    .map((file) => readPage(file, sourceDir))
+    .map(({ name }) => name))
+  const listed = guideSections.flatMap(({ files }) => files)
+  const listedFiles = new Set(listed)
+  if (listedFiles.size !== listed.length) throw new Error("Duplicate files in guideSections")
+  const missing = listed.filter((file) => !files.has(file))
+  if (missing.length) throw new Error(`Guide pages missing from docs/user: ${missing.join(", ")}`)
+  const unlisted = [...files].filter((file) => !listedFiles.has(file))
+  if (unlisted.length) throw new Error(`Add docs/user pages to guideSections: ${unlisted.sort().join(", ")}`)
+
+  const sections = guideSections.map(({ title, files }) => ({ title, pages: files.map((file) => readPage(file, sourceDir)) }))
+  const pages = sections.flatMap(({ pages }) => pages)
   const index = new Map(pages.map((page) => [page.file, page]))
   for (const page of pages) rewriteLinks(page, index)
 
@@ -145,7 +171,7 @@ export function generateGuide(siteDir: string) {
     if (stat && !stat.isFile()) throw new Error(`Not a generated guide file: ${entry}`)
     const previous = stat ? readFileSync(entry, "utf8") : ""
     if (stat && !previous.includes(marker)) throw new Error(`Refusing to overwrite ${entry}`)
-    const html = guideHtml(page, pages)
+    const html = guideHtml(page, sections)
     if (previous !== html) writeFileSync(entry, html)
     return entry
   })
