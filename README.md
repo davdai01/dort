@@ -18,8 +18,6 @@ Working today:
 - Homebrew and npm tool checks, missing-tool installs and declaration editing.
 - CLI and TUI workflows for the supported tasks.
 
-Not implemented: Git staging, commits, pushes, or general package upgrades.
-
 ## Install
 
 [GitHub Releases](https://github.com/katesongsy/dort/releases) provide native archives with SHA-256 checksums. Rust is not required.
