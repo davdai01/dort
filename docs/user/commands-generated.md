@@ -2,37 +2,36 @@
 
 [User guide](README.md) · [Command reference](commands.md)
 
+Generate a regular home file from a repository template. Dort fills in values for this machine, then shows the exact output before you deploy it. Keep secrets out of both templates and inputs.
+
 ## Interactive interface
 
 ### Generated files
 
-In **Files**, press `4` to open **Generated**. Press `s` or choose **New generated file**. Enter a file ID and a Home destination. Press `Tab` or `Shift+Tab` to move between fields. In **Template**, `Enter` adds a newline. Use the arrows, `Home`, and `End` to edit, or paste several lines at once. Jinja tags are colored here and in a template source view, so expressions, statements, comments, strings and keywords read apart. Keep secrets out of templates and inputs.
+1. Open **Files → Generated** (`4`) and choose **New generated file**. Enter a **File ID** and a **Home destination**. Use `Tab` to move between fields. Add the text in **Template**. For a first file, try `machine = {{ host.hostname }}`. Keep **Template content** set to **In dort.toml**.
+2. Press `Esc` to leave the template field, then choose **Continue**. If Dort asks for inputs, fill in the values you need and choose **Review generated file**. For the hostname example, **Continue** opens the review directly. Check the resolved values and output. Approve **Save generated file**. Saving the declaration leaves your home files alone. Choose **Done** to return to **Generated**.
+3. Select the saved row and choose **Preview generated file** (`Enter`). Check the values, output, and destination status. Create the destination's parent folder before deploying. Use a destination that does not exist yet.
+4. Choose **Review deployment** (`R`). Check the destination, permissions, and escaped output. Scroll to the end and approve **Deploy generated file**. The result names the file Dort wrote. General **Apply** does not deploy generated files.
 
-Templates use Jinja. Use `{{ name }}` or `{{ inputs.name }}` for a manifest input. Use `{{ host.os }}` for the operating system or `{{ host.hostname }}` for the hostname. Every host value is read from this computer with no setup. See [Jinja templates](manifest.md#jinja-templates) for examples and all host values.
+### Update or remove a generated mapping
 
-Press `Tab` to the **Template content** row, then `Space` or `Enter` to open **Template content**. The list offers three choices. **In dort.toml** keeps a short template with the mapping. **Existing template file** opens the template file picker and saves a path under `templates/`. **New template file** asks for a path such as `templates/editor.jinja` and keeps its text in **Template**. Use the arrows or a click to select, `Enter` to apply, and `Esc` to keep the draft unchanged. The review shows the folder, the escaped text, mode `0644`, the mapping destination and the rendered output. One approval writes the file and the mapping. When the mapping is not written, the file stays and the result names its path; approving the same draft again writes the mapping alone.
+Open a saved row with **Preview generated file**. If the template changed and the local file still matches the previous deployment, **Update available** appears. Choose **Review update** (`R`). Read the permissions and the `OLD` and `NEW` lines before approving **Update generated file**.
 
-Choose **Open in editor** (`F5`) to edit the template in an external editor. Set `VISUAL` or `EDITOR` before starting Dort, for example `VISUAL='code --wait'`. Dort tries `VISUAL` first. Choose an editor command that waits until you close the file. The editor gets a temporary copy of the template. Save and exit the editor to return to the draft.
+Local changes take precedence over template changes. Choose **Review replacement** (`R`) for local edits or changed permissions. If you approve, Dort keeps the previous file at the private path in the review. For a tracked deletion, choose **Review recreation** (`R`). Dort creates the file only if the destination is still missing and its parent folder exists. Press `Esc` to leave the local state alone.
 
-Press Esc to leave the field, then Enter to continue. You can also click **Continue**. Leave unused inputs unset. Use `F6` to set an empty string or unset a value. **Referenced** marks fields the template may use, even in branches that do not run. For `{{ local.name }}`, press `Space` or click to declare the name.
+If an update, replacement, or recreation stops, keep any files in place and open **Review generated recovery** in **Recovery**. Recovery checks the destination and private paths. It never creates or replaces the file.
 
-Choose **Review generated file** after entering inputs. Check the resolved values, their sources, and the output. Press `y` when **Save generated file** is ready. Esc from review returns to the draft. Leaving with unsaved changes asks whether to discard them. If a declared local input needs a value, choose **Save declaration only**. Saving changes only `dort.toml`.
+To stop managing the generated file, choose **Delete generated file** (`d`) on its row. The review names the home file and any template file. Both stay in place. Dort removes only the mapping and names the private copy of the previous manifest.
 
-Select the saved file and open **Local inputs** (`l`). Select a name and press `Enter` to set its value. Blank sets an empty string. **Clear** (`F6`) makes a set value unset. Review the change, scroll to the end, then press `y` to save it only on this machine. Keep secrets out of local inputs. Preview again to see the new output before deployment.
+### Template text and inputs
 
-Select a saved template in **Generated**. Press `Enter` or `v` for **Preview generated file**. Scroll with the arrows or page keys. `End` jumps to the end of the output. `Esc` returns to the selected template. Press `e` for **Edit generated file**. Open **Files / Templates** to edit a repository template file. `F3` opens the details pane, which offers **Preview**, **Edit** and **Inputs** for the selected template.
+Use **Edit generated file** (`e`) to edit a saved declaration. The template field takes `Enter` as a newline. Press `Esc` before continuing. Use **Open in editor** (`F5`) for an external editor. Set `VISUAL` or `EDITOR` to a command that waits for the file to close, such as `VISUAL='code --wait'`. The editor gets a temporary draft. Save and close it to return to Dort.
 
-The preview shows the resolved inputs and their sources, the proposed output, and the file's status. **Update available** means the template output or permissions changed while the deployed file stayed the same. A local edit, permission change or deletion takes precedence. The preview leaves your local file alone.
+Use **Template content** to keep a short template **In dort.toml**, choose an **Existing template file**, or create a **New template file** under `templates/`. For a new file, read both the template write and the mapping in the review. The new file has mode `0644`. If only the file is written, Dort names its path. Approving the same draft again saves the mapping alone.
 
-Press `h` in **Generated** for **Host values**. The page lists `host.os`, `host.arch`, `host.user`, `host.hostname`, `host.home` and `host.config_home` with the text this computer supplies. Values are read when you open the page, and nothing needs enabling. A value this computer cannot read shows the reason instead. `Esc` returns to **Generated**.
+Templates use Jinja. Use `{{ name }}` or `{{ inputs.name }}` for values shared in the manifest. **Host values** (`h`) lists the `host.*` values Dort reads on this computer without setup. See [Jinja templates](manifest.md#jinja-templates) for syntax, values, and size limits.
 
-For a new file, choose **Review deployment** (`R`). Read the destination, permissions and escaped output. Scroll to the end, then press `y` when **Deploy generated file** appears. `Esc` cancels the review.
-
-When the preview says **Update available**, choose **Review update** (`R`). Read the permission change and the exact lines marked `OLD` and `NEW`. Scroll to the end, then press `y` when **Update generated file** appears.
-
-Press `d` on a saved generated file for **Delete generated file**. Read the review. It names the deployed Home file and the template file, and both stay in place. Only the mapping leaves `dort.toml`, so the deployment record still knows the file. Scroll to the end, then press `y`. The result names the private copy of the previous manifest, and the row leaves the page.
-
-For local edits or changed permissions, **Review replacement** (`R`) compares the exact local file with the proposed output. Dort keeps the local file at the private path shown in the review if you approve. For a tracked deletion, **Review recreation** (`R`) shows the exact output and permissions. Dort creates the file only if the destination is still missing and its folder already exists. Scroll to the end before pressing `y`. Press `Esc` to keep the local file or leave it missing.
+For `{{ local.name }}`, select the name on the input form with `Space` to declare it. **Save declaration only** lets you save if a local value is still missing. On the saved row, open **Local inputs** (`l`). Select a name and press `Enter` to set it. Blank sets an empty string. **Clear** (`F6`) unsets it. Review and approve the change, then preview the output again. Local inputs stay on this machine. Keep secrets out of them.
 
 ### Repository template files
 

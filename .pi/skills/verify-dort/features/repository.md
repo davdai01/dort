@@ -12,7 +12,7 @@
 
 ## How to get to it (user POV)
 
-First run with no repository lands on an onboarding state: "Start with a repository", with Create or attach as the primary action. After one exists, `o` shows Overview and `F2` More still offers Create or attach.
+A fresh terminal launch with no registered repository opens **Overview** with **Create or attach** (`n`) and **Clone repository** (`l`). In **Create or attach**, press `Tab` to edit **Path**. Review and approve **Confirm changes**, then choose **Done**. After setup, `o` shows Overview and **F2 More** still offers **Create or attach**.
 
 CLI:
 

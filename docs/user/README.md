@@ -1,37 +1,35 @@
 # Dort user guide
 
-Dort keeps your development environment in a Git repository: dotfiles, profiles and the tools you expect. It works on macOS, Linux and WSL.
-
-Dort is experimental. Start with a disposable HOME. Do not point it at real dotfiles until you understand the workflows.
+Dort keeps your dotfiles and tool choices in a Git repository. It runs on macOS, Linux, and WSL. Dort is experimental. Practice with a temporary home before using your real files.
 
 ## Start here
 
-1. [Getting started](getting-started.md): install Dort and try a complete workflow in a temporary HOME.
-2. [Manifest guide](manifest.md): describe files, tools and profiles in `dort.toml`.
-3. [Command reference](commands.md): keys, commands, output and exit codes.
-4. [Safety and troubleshooting](safety.md): approvals, recovery, common blockers and state locations.
+1. [Install and open Dort](getting-started.md).
+2. [Manage your first file](first-dotfile.md) in a temporary home.
+3. [Use your setup on another machine](another-machine.md).
 
-[Secrets](secrets.md): set up age keys and deploy encrypted files.
+## Everyday tasks
 
-Upgrading? See [Upgrade from v0.1.0](manifest.md#upgrade-from-v010).
+- [Manage dotfiles](manage-dotfiles.md). Adopt a home file, link a repository file, or stop managing a link.
+- [Choose profiles and check tools](profiles-and-tools.md). Pick the groups you need and see what's installed.
+- [Update pinned files from Git](sync.md). Choose when a new version goes live.
+
+## Special cases
+
+- [Generate a file from a template](commands-generated.md).
+- [Save and deploy encrypted files](secrets.md).
+
+## Get unstuck
+
+- [Safety and troubleshooting](safety.md). Start here if a change is blocked or stopped partway through.
+- [History and recovery commands](commands-recovery.md).
+
+## Reference
+
+- [Installation options](installation.md).
+- [Manifest guide](manifest.md), including [upgrading from v0.1.0](manifest.md#upgrade-from-v010).
+- [Command reference](commands.md), with [tool commands](commands-tools.md) and [Git commands](commands-git.md).
 
 ## What works
 
-| Task | Use |
-| --- | --- |
-| Validate a manifest | `manifest check`, Checks in the TUI |
-| Discover and manage dotfiles | `files discover`, `list`, `plan`, `add`, `apply`, `remove` |
-| Deploy a new generated file | **Files**, **Generated** (`4`), then **Review deployment** (`R` from preview). CLI: `files deploy-generated`. |
-| Create or attach a local repository | `init PATH`, Create/attach |
-| Inspect Git status and diff | Git page shows patch previews; CLI uses `git status` and `git diff --patch` |
-| [Update pinned files from Git](sync.md) | Files → Pin version, then Git → Check incoming |
-| Check installed tools | Tools **Check installed** (`C`), `tools check` |
-| Install missing Homebrew or npm tools | Tools **Install missing** (`i`), `tools install-missing` |
-| Browse installed packages | Tools **Installed** (`2`), `tools inspect` |
-| Inspect install history and close old records | Tools **History** (`3`), `tools attempts`, `tools close-attempt` |
-| Add, edit or remove declarations | Tools `a` / `e` / `d`, `tools declare` / `edit` / `remove` |
-| Inspect or recover interrupted writes | `history`, `recovery list`, Recovery |
-
-Not implemented: Git staging, commits, pushes, or general package upgrades.
-
-Every write needs a preview and confirmation. `--dry-run` previews without writing. Run `dort --help` for command syntax.
+The tasks above cover the terminal interface. Press `F1` in Dort for help with the current screen. Use Git outside Dort to stage, commit, and push.
