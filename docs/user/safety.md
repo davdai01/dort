@@ -1,6 +1,6 @@
 # Safety and troubleshooting
 
-Dort is experimental. Learn the review flow in a [practice home](first-dotfile.md) before using real files.
+Dort is experimental. Keep a backup outside the repository before [adopting your first file](first-dotfile.md).
 
 ## Recovery and blocked writes
 

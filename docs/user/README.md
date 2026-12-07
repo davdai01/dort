@@ -1,11 +1,11 @@
 # Dort user guide
 
-Dort keeps your dotfiles and tool choices in a Git repository. It runs on macOS, Linux, and WSL. Dort is experimental. Practice with a temporary home before using your real files.
+Dort keeps your dotfiles and tool choices in a Git repository. It runs on macOS, Linux, and WSL. Dort is experimental.
 
 ## Start here
 
 1. [Install and open Dort](getting-started.md).
-2. [Manage your first file](first-dotfile.md) in a temporary home.
+2. [Manage your first file](first-dotfile.md).
 3. [Use your setup on another machine](another-machine.md).
 
 ## Everyday tasks
