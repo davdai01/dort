@@ -23,27 +23,27 @@ CLI:
 ```sh
 dort --repo "$DORT_REPO" files discover
 dort --repo "$DORT_REPO" files list
-dort --repo "$DORT_REPO" files add --id demorc --source files/demorc "$HOME/.demorc"
-dort --repo "$DORT_REPO" files remove demorc --mode keep
+dort --repo "$DORT_REPO" files add --id tmux-conf --source files/.tmux.conf "$HOME/.tmux.conf"
+dort --repo "$DORT_REPO" files remove tmux-conf --mode keep
 ```
 
 ## Driving it with drive.py (PTY harness)
 
-Seeding a real dotfile first is required — Discover lists hidden HOME entries, and a run with only Dort's own config has nothing to find. `discover --json` returns `{"candidates": [{"entry": {...}, "link_state", "supported_for_adoption"}]}`, so the path lives at `candidates[].entry.path`, not `candidates[].path`.
+Seed `.tmux.conf` in the disposable HOME as shown in the [verification skill](../SKILL.md). Discover lists hidden HOME entries and skips Dort's own config. `discover --json` returns `{"candidates": [{"entry": {...}, "link_state", "supported_for_adoption"}]}`, so the path lives at `candidates[].entry.path`, not `candidates[].path`.
 
 ```sh
 python3 .pi/skills/verify-dort/drive.py cli my-proof --label discover -- \
   --json --repo @REPO files discover
 ```
 
-Proven end to end on this repo:
+Check the CLI adoption and its effects:
 
 ```sh
 python3 .pi/skills/verify-dort/drive.py cli my-proof --label add -- \
-  --yes --repo @REPO files add --id demorc --source files/demorc @HOME/.demorc
-[ -L "$HOME/.demorc" ] && readlink "$HOME/.demorc"
-cat "$DORT_REPO/files/demorc"
-grep -A4 demorc "$DORT_REPO/dort.toml"
+  --yes --repo @REPO files add --id tmux-conf --source files/.tmux.conf @HOME/.tmux.conf
+[ -L "$HOME/.tmux.conf" ] && readlink "$HOME/.tmux.conf"
+cat "$DORT_REPO/files/.tmux.conf"
+grep -A4 tmux-conf "$DORT_REPO/dort.toml"
 ls "$XDG_STATE_HOME/dort/repositories/"*/transactions/
 ```
 
@@ -56,7 +56,7 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label discover \
 
 ## TUI adoption versus mapping
 
-Follow [Manage your first file](../../../../docs/user/first-dotfile.md) from a fresh practice home. Seed `$HOME/.demo` before launching Dort. Choose **Create or attach**, press `Tab` to edit **Path**, and create the practice repository. Select `.demo` in **Files → Discover**, choose **Adopt**, and approve **Adopt all**. Confirm **Managed** shows **Linked**, check the link destination and source bytes, and verify the scratch directory is removed on quit. A file present only inside the repository is not a Discover candidate.
+Follow [Manage your first file](../../../../docs/user/first-dotfile.md) with a fresh disposable HOME and separate XDG directories. For the setup step, start without a repository. Seed `.tmux.conf` and keep a backup before launching Dort. Enter the full repository path in **Create or attach**. In the **Adopt** draft, enter `~/.tmux.conf` as **TARGET**. Check that the saved mapping keeps `~/`, **Managed** shows **Linked**, and the link and repository source read the backup bytes. Check that **Unmanage** keeps those bytes in a regular file at the home path. Quit Dort, then clean up the fixture separately.
 
 For a repository source, choose **Add file mapping** in **Files → Managed**. Use `Tab` to fill in the fields. Approve **Save manifest change**. Assert that the manifest changed and the home destination is still absent. Choose **Done**, then review and approve **Apply**. Confirm the destination is now a symlink and **Managed** shows **Linked**.
 
@@ -79,7 +79,7 @@ An adoption worked when all four hold:
 
 ## Gotchas
 
-- **Empty Discover.** Nothing seeded in `$HOME`, or the only entries are Dort's own config. Seed `.demorc` first.
+- **Empty Discover.** Nothing seeded in `$HOME`, or the only entries are Dort's own config. Seed `.tmux.conf` first.
 - **`--yes` required.** Nonterminal and `--json` writes exit `2` without it, printing "write requires --yes in JSON/nonterminal mode". Pass `--dry-run` to preview without the flag.
 - **`--dry-run` writes nothing.** It plans the source copy, manifest edit and link replacement, and creates no backup or journal. Confirm no destination file appeared and no transaction directory was added.
 - **Adoption is destructive.** The destination is replaced by a link. Backups live under the repository, not in HOME.

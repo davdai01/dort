@@ -8,7 +8,7 @@ Use **Adopt** to bring an existing regular file into your repository. Keep crede
 
 1. Open **Files**, then **Discover**. Select an eligible file and choose **Adopt**. If Discover doesn't list the file, use **Manual adopt** in **F2 More** and enter its path.
 2. Check the paths in the draft, then choose **Review read-only preview**. Read the source copy, mapping, and link replacement. Choose **Full effects** (`F3`) if offered and use `End` if the footer says **End Read**.
-3. Approve when **Adopt all** appears. Dort copies the file, saves the mapping, and links the destination immediately. Check for **Linked** in **Managed**. For a practice run, see [Manage your first file](first-dotfile.md).
+3. Approve when **Adopt all** appears. Dort copies the file, saves the mapping, and links the destination immediately. Check for **Linked** in **Managed**. For a complete example with an existing config file, see [Manage your first file](first-dotfile.md).
 
 ## Start with a file already in the repository
 

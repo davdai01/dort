@@ -18,7 +18,7 @@ dort
 
 On first launch, Dort opens **Overview**. Choose **Create or attach** to create a local repository or register a Git checkout you already have. Choose **Clone repository** to get a copy of a configured repository.
 
-- [Manage your first file](first-dotfile.md) in a temporary home before using your real files.
+- [Manage your first file](first-dotfile.md) to bring an existing config file into Git.
 - [Use your setup on another machine](another-machine.md) if you already have a configured repository.
 
 Use `F1` for help with the current screen and `q` to quit.
@@ -39,10 +39,6 @@ See [download and verify a release archive](installation.md#prebuilt-archives).
 
 See [install with Cargo or build from a checkout](installation.md#cargo-or-source).
 
-## Try it in a disposable HOME
-
-[Manage your first file](first-dotfile.md) shows how to create a practice repository and verify the resulting link. Quit any Dort session before starting the practice steps.
-
 ## Use an existing repository
 
 Follow [Use your setup on another machine](another-machine.md) to clone or attach a Git repository that has a valid `dort.toml`.
@@ -53,4 +49,4 @@ See [Choose profiles and check tools](profiles-and-tools.md) to check what is in
 
 ## Next steps
 
-Read [Safety and troubleshooting](safety.md) before using real files or approving package-manager commands. Find other tasks in the [user guide](README.md).
+Read [Safety and troubleshooting](safety.md) before adopting files or approving package-manager commands. Find other tasks in the [user guide](README.md).
