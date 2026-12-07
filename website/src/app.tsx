@@ -75,7 +75,6 @@ export function App() {
       <main id="main" className="container" tabIndex={-1}>
         <section className="hero" aria-labelledby="hero-heading">
           <div className="hero-copy">
-            <p className="eyebrow hero-label"><span className="status-square" aria-hidden="true" /> Open-source terminal UI</p>
             <h1 id="hero-heading">Your dotfiles,<br /> <span>in the terminal.</span></h1>
             <p className="hero-lead">Manage dotfiles, profiles, and tools in Dort's terminal UI. Keep your setup in Git.</p>
             <div className="hero-actions">
