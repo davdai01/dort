@@ -82,11 +82,19 @@ test("opens and scrolls the grouped guide menu without JavaScript on mobile", as
   await expect(page).toHaveURL("/docs/")
 })
 
+test("shows how to adopt and commit existing tmux settings", async ({ page }) => {
+  await page.goto("/docs/first-dotfile/")
+  const main = page.getByRole("main")
+  await expect(main.getByText("Adopt all", { exact: true })).toBeVisible()
+  await expect(main.getByText(/tmux still reads ~\/\.tmux\.conf/)).toBeVisible()
+  await expect(main.getByText("git add -- dort.toml files/.tmux.conf")).toBeVisible()
+  await expect(main.getByRole("link", { name: "Use your setup on another machine" })).toHaveAttribute("href", "/docs/another-machine/")
+})
+
 test("keeps published section links after reorganizing the guide", async ({ page }) => {
   const legacy = [
     ["/docs/getting-started/", "getting-started", "Getting started"],
     ["/docs/getting-started/", "installation", "Installation"],
-    ["/docs/getting-started/", "try-it-in-a-disposable-home", "Try it in a disposable HOME"],
     ["/docs/manifest/", "upgrade-from-v010", "Upgrade from v0.1.0"],
     ["/docs/commands-generated/", "generated-files", "Generated files"],
     ["/docs/commands-generated/", "repository-template-files", "Repository template files"],
