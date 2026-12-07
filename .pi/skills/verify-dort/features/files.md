@@ -4,10 +4,11 @@ Adopt a real file from HOME into the repository, and manage the resulting link. 
 
 ## Sub-features
 
-- **Discover** (`2`): hidden `$HOME` entries and `$HOME/.config` entries, metadata only. Marks entries Eligible / Group / Ignored.
+- **Discover** (`2`): hidden `$HOME` entries and `$HOME/.config` entries, not repository sources. Marks entries Eligible / Group / Ignored.
 - **Managed** (`1`): active mappings with their link state.
 - **Ignored paths** (`3`): exclusions.
 - **Adopt**: copy one regular file into `files/`, add a base-profile mapping, replace the destination with a symlink.
+- **Add file mapping** (`n` from Managed): save a mapping for an existing repository source, then use Apply to link it.
 - **Apply** (`a` from Managed): deploy all changed active links as one reviewed batch.
 - **Unmanage** (`u`, or `U` for marked files): drop the mapping and keep the local file.
 - **Remove**: delete the managed link, keep the repository source.
@@ -15,7 +16,7 @@ Adopt a real file from HOME into the repository, and manage the resulting link. 
 
 ## How to get to it (user POV)
 
-Press `f` to open Managed. Press `2` for Discover or `3` for Ignored paths. In Discover, `Enter` opens details. On a wide terminal, `Tab` moves focus between the list and details without changing the selected file. `i` ignores the selected path, and Space marks or unmarks it. Press `a` to adopt the selected file or `A` to adopt marked files. A review shows `y` only after its effects reach the bottom of the pane. Press `g` to open Git.
+Press `f` to open Managed. Press `2` for Discover or `3` for Ignored paths. In Discover, `Enter` opens details. On a wide terminal, `Tab` moves focus between the list and details without changing the selected file. `i` ignores the selected path, and Space marks or unmarks it. Press `a` to adopt the selected file or `A` to adopt marked files. Review the draft. Approving **Adopt all** copies the source and creates the link immediately. No Apply follows adoption. Press `g` to open Git.
 
 CLI:
 
@@ -53,6 +54,12 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label discover \
   "wait:loaded." "send:'f'" "wait:Managed" "send:'2'" "wait:Discover" "snap:discover"
 ```
 
+## TUI adoption versus mapping
+
+Follow [Manage your first file](../../../../docs/user/first-dotfile.md) from a fresh practice home. Seed `$HOME/.demo` before launching Dort. Choose **Create or attach**, press `Tab` to edit **Path**, and create the practice repository. Select `.demo` in **Files → Discover**, choose **Adopt**, and approve **Adopt all**. Confirm **Managed** shows **Linked**, check the link destination and source bytes, and verify the scratch directory is removed on quit. A file present only inside the repository is not a Discover candidate.
+
+For a repository source, choose **Add file mapping** in **Files → Managed**. Use `Tab` to fill in the fields. Approve **Save manifest change**. Assert that the manifest changed and the home destination is still absent. Choose **Done**, then review and approve **Apply**. Confirm the destination is now a symlink and **Managed** shows **Linked**.
+
 ## Form pickers
 
 Seed an inactive profile and an existing mapping with a required tool. From **Discover**, open **Adoption details** and click **Profiles (blank uses base)**. Click the inactive profile, press Esc, then reopen the picker. Confirm the profile is clear. Select it with Space and press Enter. Confirm it appears in the draft and `dort.toml` stays unchanged.
@@ -77,10 +84,10 @@ An adoption worked when all four hold:
 - **`--dry-run` writes nothing.** It plans the source copy, manifest edit and link replacement, and creates no backup or journal. Confirm no destination file appeared and no transaction directory was added.
 - **Adoption is destructive.** The destination is replaced by a link. Backups live under the repository, not in HOME.
 - **`--confirm-remove ID`** is an extra guard beyond `--yes` for `files remove --mode remove`.
-- **Approval needs the whole review.** The review opens on its full effects. The TUI offers `y` only after they reach the bottom of the pane; `End` jumps there.
+- **Approval needs the whole review.** If the review opens on a summary, choose **Full effects** (`F3`). Press `End` when **End Read** is shown. Confirm only once the footer names the `y` action.
 - **`Left`/`Right` fold and unfold a tree group** when the file list has focus.
 - **Preview follows links.** A selected link shows its target's content and names the followed path. Managed files preview their content too.
 - **Discover names managed targets.** An already-managed target shows `Managed` with its ID and refuses adoption.
 - **Groups cannot be adopted directly.** `.config` shows as Group; open it or mark its children.
-- **Template and secret deployment is blocked.** See [Generated configuration](generated.md) for template previews.
+- Ordinary **Apply** excludes generated files and secrets. See [Generated configuration](generated.md) and [Secrets](secrets.md) for their deployment paths.
 - **Content preview reads the file.** A changed or oversized file withholds its content; the preview lists no bytes in reports.

@@ -39,7 +39,7 @@ Press `f` to open **1 Managed**. Use `2` for **Discover**, `3` for **Ignored pat
 - **Managed:** `u` Unmanage keeps the local file; `U` Unmanage marked does the same for marked files. `m` Manual adopt opens an adoption draft. `a` Apply reviews all active files; `A` Apply marked reviews marked files only.
 - **Discover:** `a` Adopt opens a draft for the selected file; `A` Adopt marked opens a batch draft. `i` Ignore reviews excluding the selected path from discovery.
 - **Ignored paths:** `Enter` opens the details for the selected path. `u` Unignore reviews removing it. The path stays where it is.
-- In **Managed**, use **Add mapping** for a file already in the repository. Select a mapping and use **Edit file mapping** to change its declaration. Review and save before applying. Adoption also lets you choose active profiles.
+- In **Managed**, use **Add file mapping** for a file already in the repository. Select a mapping and use **Edit file mapping** to change its declaration. Review and save before applying. Adoption also lets you choose active profiles.
 - In **Managed** and **Discover**, `Space` marks or unmarks. Hidden marks still count. In file lists, `Home` and `End` select the first and last rows.
 - **Delete link** and **Delete marked** are separate actions. Review the paths and confirm the exact mapping IDs before deleting links.
 #### Generated files
@@ -175,13 +175,13 @@ dort --dry-run environment abandon
 dort environment abandon
 ```
 
-Use **Environment check** to update unknown tool results. It runs the reviewed package managers and saves results for ten minutes. **Plan** and `--dry-run` never run a manager. Pass the same `--profile NAME` additions to each command in the workflow.
+Use `dort environment check` to update unknown tool results. It runs the reviewed package managers and saves results for ten minutes. **Plan** and `--dry-run` never run a manager. Pass the same `--profile NAME` additions to each command in the workflow.
 
 Review tools and links together before applying. A required tool must be selected and available at the checked version before a dependent link changes. A blocked plan makes no changes. Package managers may install dependencies. Dort does not roll back packages.
 
-If a run stops, review **Resume**. Dort rechecks confirmed work without reinstalling it. Run **Environment check** after an uncertain install. Repair the tool if the check cannot confirm its version and command. Changed declarations, choices, files, or approved effects can block the old resume.
+If a run stops, review **Resume**. Dort rechecks confirmed work without reinstalling it. Run `dort environment check` after an uncertain install. Repair the tool if the check cannot confirm its version and command. Changed declarations, choices, files, or approved effects can block the old resume.
 
-An unfinished run cannot be replaced with a new plan. If Resume is blocked and you want to start over, review **Abandon environment run**. Dort keeps the old run record and leaves completed links and packages in place. Before retrying an uncertain install, close any unresolved install record in **Tools History** (or `dort tools close-attempt ID`), run **Environment check**, and review a new plan. Dort does not upgrade, downgrade, or uninstall a mismatched package. Use the package manager outside Dort to select the declared version, or correct the declaration, then check again.
+An unfinished run cannot be replaced with a new plan. If Resume is blocked and you want to start over, review **Abandon environment run**. Dort keeps the old run record and leaves completed links and packages in place. Before retrying an uncertain install, close any unresolved install record in **Tools History** (or `dort tools close-attempt ID`), run `dort environment check`, and review a new plan. Dort does not upgrade, downgrade, or uninstall a mismatched package. Use the package manager outside Dort to select the declared version, or correct the declaration, then check again.
 
 In the TUI, open **Overview → Environment** with `3`, or choose **Review environment**. Press `C` or choose **Check environment** to review and run the checks, including package-manager checks for the selected tools. Dort returns to the updated environment review. Checking does not apply files or install packages. To continue after a stopped run, open **Environment run** in **Recovery** and choose **Review resume**. To keep completed changes and start over, choose **Abandon run** on the run record.
 
