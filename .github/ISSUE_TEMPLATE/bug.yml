@@ -1,0 +1,36 @@
+name: Bug report
+description: Report something that did not work as expected.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security vulnerabilities, follow the [security policy](https://github.com/katesongsy/dort/blob/main/SECURITY.md).
+        Remove secrets and personal details from anything you share.
+  - type: input
+    id: version
+    attributes:
+      label: Dort version
+      description: Paste the output of `dort --version`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system
+      placeholder: macOS 15 on Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the commands or TUI actions. Include redacted output if useful.
+    validations:
+      required: true

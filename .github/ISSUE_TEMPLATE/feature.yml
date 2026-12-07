@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to Dort or its documentation.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help?
+      description: Describe your preferred change and any workarounds you have tried.
+    validations:
+      required: true

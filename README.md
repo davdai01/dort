@@ -58,6 +58,8 @@ After installing, [manage your first file](docs/user/first-dotfile.md).
 - [Roadmap](docs/roadmap.md)
 - [Changelog](CHANGELOG.md)
 
+See [Contributing](CONTRIBUTING.md) to report bugs, suggest features, or open a pull request. Use the [security policy](SECURITY.md) to report vulnerabilities privately.
+
 Contributor notes:
 
 - [Architecture](ARCHITECTURE.md): boundaries, data flow and safety limits.
