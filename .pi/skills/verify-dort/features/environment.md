@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Save a repository profile choice and reopen Dort. A temporary addition applies once.
+- Save a repository profile choice and reopen Dort. A temporary addition lasts for the TUI session. A CLI flag applies to one invocation.
 - Clone and register into a new folder without applying its files or tools.
 - Review one ordered environment plan. Check and resume an uncertain install without repeating it.
 - Abandon an unfinished environment run without changing completed work.
@@ -10,7 +10,11 @@
 
 ## How to get to it (user POV)
 
-Open **Profiles**, **Clone repository**, or **Review environment** in **Overview**. Press `C` for **Check environment**. Review the package-manager checks, approve them, and verify that Dort returns to the plan without installing anything. A kept clone offers **Repair manifest** and then **Review attach**. Open **Environment run** in **Recovery** after a stopped run. Scroll to the end of each review before approving.
+In **Overview → Profiles**, select a profile and choose **Local choice**. Pick **Use defaults**, **On**, or **Off**, then approve **Save profile choice**. Check that disabling it leaves any existing link or package in place.
+
+In **Overview**, choose **Clone repository**. Press `Tab` to enter a **Git source** and **New folder**. Approve **Clone and register**. Confirm clone leaves home destinations untouched. A kept invalid clone can offer **Repair manifest** and then **Review attach**.
+
+Choose **Review environment**. If the plan needs tool results, use **Check environment** (`C`). Review the commands, choose **Run checks**, and verify Dort saves the results and returns to the plan without installing anything or applying links. Approve **Run environment** separately and read the result, and press Esc. In **Files → Managed**, choose **F2 More → Refresh data and history**. Verify the link on disk and **Linked** in the refreshed list. After a stopped run, open **Environment run** in **Recovery**. Scroll to the end of each review before approving.
 
 ## Driving it with the harness
 

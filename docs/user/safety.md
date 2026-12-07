@@ -1,100 +1,76 @@
 # Safety and troubleshooting
 
-[User guide](README.md) · [Command reference](commands.md)
-
-Dort is experimental. Start with a disposable HOME. Review every preview before approving a write.
-
-## Approvals
-
-Reads, checks, plans and status do not write. Writes need an in-memory preview and confirmation. `--yes` is the noninteractive approval.
-
-One preview creates one approval. Navigation, resizing below 48×14, or a failed write discards it. Choose the action again for a fresh preview.
-
-`--dry-run` never writes, locks, prompts or queries package managers.
-
-## Sensitive content
-
-Previews can show secrets:
-
-- In a wide Files view, selecting a managed file can show its contents automatically. Discover can show a preview of the selected regular file.
-- The Git page previews changes to the selected file. On the command line, `dort git diff --patch` prints patch content.
-
-Review privately. Check screenshots and logs for secrets before sharing. Discovery filters can miss sensitive files.
-
-Keep plaintext secrets out of the repository and command line. Use [Secrets](secrets.md) to save encrypted files and deploy private copies.
-
-## Tool checks and installs
-
-Package-manager queries can run package-manager code, read configuration and change caches. Installs can change shared files outside the repository.
-
-- **Homebrew** uses the current core formula, not an exact pin. Build and dependency code may run. Dependencies may change. Links can appear on PATH.
-- **npm** installs an exact package into the selected global prefix. Lifecycle scripts are disabled. Links and dependencies can still change shared state.
-- Dort does not edit PATH or runtime configuration.
-- There is no sandbox, automatic rollback or readiness guarantee.
-
-Homebrew needs its prefix folders to exist and be writable by you. World-writable folders and folders writable by groups you are not in are refused. Homebrew's usual admin group is accepted when it is one of your groups.
-
-npm needs a global prefix inside HOME, separate from Node and the npm CLI. Choose another destination in Tool settings if needed. Dort does not silently move it.
-
-Quit waits for the active install. A timeout or failure can leave partial effects.
+Dort is experimental. Keep a backup outside the repository before [adopting your first file](first-dotfile.md).
 
 ## Recovery and blocked writes
 
-A failed or interrupted write keeps a private record. New writes may be blocked until you inspect it.
+| What happened | What to do next |
+| --- | --- |
+| Dort blocked a change | Read the reason before trying again. If Dort names an unfinished operation, open **Recovery** and select its record. For a path or permissions problem, see [Common blockers](#common-blockers). |
+| A file write stopped | Open **Recovery** and inspect what changed. Keep the files and backup paths in place. If a generated update, replacement, or recreation stopped, choose **Review generated recovery**. The new file may already be visible. |
+| An install stopped or its result is uncertain | Check **Tools → History** and inspect the record. Use **Close record** when offered to review a fresh package check. If an environment run stopped, open **Environment run** in **Recovery**. Do not repeat the install until you know what changed. |
+| You lost a secret or its key | Follow [Secrets recovery](secrets.md#save-a-recovery-copy). Recover encrypted backups with a matching private key. Treat the recovered readable copy as private. |
 
-- Run `dort recovery list` or open Recovery.
-- Open the affected record. Dort names the repository and operation.
-- Review the offered action: rollback, resume or abandon.
-- Never delete recovery state to bypass a warning.
+A failed or interrupted write can leave a private record and block later writes. Never delete recovery state to bypass a warning. Use **Recovery** or `dort recovery list` to inspect the record and review the options it offers. Recovery checks the current files before it acts and refuses files that no longer match. Dort never resumes on its own.
 
-Recovery rechecks current files and refuses changed state. It never replays automatically. A completed link or declaration operation can still be rolled back if its files still match.
+**Rollback** can undo eligible file or declaration changes. Reviewing generated recovery checks what already happened and never publishes or replaces a file. See [History and recovery commands](commands-recovery.md) for both cases.
 
-If a generated file change stops, the new file may already be visible. Choose **Review generated recovery** in Recovery or run `dort recovery recover-update --dry-run` to find both paths. Keep any files in place. Recovery never publishes or replaces a file.
+An install can leave packages or other partial changes behind. Closing a record only acknowledges it after a fresh check. For an unfinished environment run, use [the environment recovery steps](commands.md#environment). Dort cannot roll back package installs.
 
-File and install history are separate. Closing an install record acknowledges it. Retry, repair and rollback stay manual.
+## Approvals
+
+- A **preview** lists proposed effects without writing. `--dry-run` also skips locks, prompts, and package-manager calls.
+- A **structural check** validates the declarations and profile selection. Use **Managed** for live links and a package-manager check for installed packages. If **Checks** offers a package-manager check, that step needs separate approval.
+- A **package-manager check** runs the commands you approve. Those commands may read configuration or change caches. **Check environment** saves results for the selected repository and profiles. Checks do not install packages or apply links.
+- **Apply** writes reviewed changes. File **Apply** creates or changes links for the selected scope. **Run environment** can also install tools. Adoption and secret or generated file deployment have their own approvals.
+
+Review the paths, scope, and effects before approving. For a file summary, choose **Full effects** when offered. Press `End` if the footer says **End Read**. One approval covers one review. Changing destinations, shrinking the terminal below 48×14, or a failed write can require a fresh review. In scripts, `--yes` replaces interactive approval.
+
+## Sensitive content
+
+Never adopt credentials as ordinary files. Discovery can miss sensitive files. Use [Secrets](secrets.md) to save an encrypted copy. Deployment writes a readable local copy with mode `0600`. Keep it and all private keys out of Git and off the command line.
+
+Review in private. In a wide Files view, selection can display readable file contents automatically. A supported link can show its target's contents. The Git page can show a patch for the selected file, and `dort git diff --patch` prints patch content. Check screenshots and logs before sharing.
+
+## Tool checks and installs
+
+Read the package manager, command, and paths before approving. Queries can run package-manager code, read configuration, and change caches. Installs can change shared files outside the repository. Dort does not sandbox tools, change PATH or runtime configuration, or guarantee that installed tools work.
+
+- **Homebrew** uses the current core formula, not an exact pin. Build and dependency code may run. Dependencies and links on PATH may change. Prefix folders must exist and be writable by you. Dort refuses world-writable folders or folders writable by a group you are not in. It accepts the usual Homebrew admin group if you belong to it.
+- **npm** installs an exact package into the selected global prefix with lifecycle scripts disabled. Dependencies and links can still change. The prefix must be inside your home folder and separate from Node and the npm CLI. If needed, choose a safe prefix in **Tool settings**.
 
 ## Terminal and interruption
 
-Normal exit, handled errors and panics restore the terminal. Forced termination cannot.
+`q` and `Ctrl-C` wait for active work. They do not cancel an approved write. A timeout or forced stop can leave partial effects.
 
-If the terminal is broken, run `stty sane` and reopen it. Then inspect `dort history`.
-
-`q` and `Ctrl-C` wait for active work. They do not cancel an approved write. No worker is detached.
+Normal exit restores the terminal. Forced termination may leave it unusable. Run `stty sane`, then reopen the terminal and inspect **Recovery** or `dort history`.
 
 ## Where state lives
 
-macOS, Linux and WSL use:
+Dort stores local configuration and records here:
 
 - Configuration: `${XDG_CONFIG_HOME:-$HOME/.config}/dort/`
 - State: `${XDG_STATE_HOME:-$HOME/.local/state}/dort/`
-- Repository records: `state/repositories/<id>/`
-- Tool install records: `state/tools-attempts/`
+- Repository records: `repositories/<id>/` under the state directory
+- Tool install records: `tools-attempts/` under the state directory
 
-Secret backups are encrypted and stored in `state/secret-backups/`. Other backups are private but unencrypted. Keep all state private. See [Secrets](secrets.md) for private key backup and recovery.
+Keep these folders and any backups private. Secret backups are encrypted and use `secret-backups/` under the state directory. Other backups are private but unencrypted. Some file operations keep a backup beside the destination. The result or recovery review names its path.
 
 ## Common blockers
 
 | Message or symptom | Meaning | Next step |
 | --- | --- | --- |
 | Git not found | Git is required for repository and Git workflows | Install Git and put it on PATH |
-| HOME not safe | Target is HOME, Dort state/config, the repository or an overlapping path | Choose another target |
-| Existing link or file | Adoption and apply refuse unexpected files | Inspect the path and keep, remove or move it deliberately |
-| Unsafe parent or permissions | A parent is a symlink, not writable or owned by another account | Fix ownership/permissions or choose another path |
-| Package manager not found | Detection found no usable program | Open Tool settings and set the exact program path |
-| Homebrew folder refused | A required folder is missing or writable by others | Fix the folder, or choose another Homebrew prefix |
-| npm prefix refused | The prefix is outside HOME or too close to Node/the CLI | Choose a safe global prefix |
-| Installation needs attention | No tool can be installed in this review | Open the reason and fix it; check again |
-| Changes blocked | An earlier operation is unfinished or its record cannot be verified | Open Recovery |
-| Version differs | The installed version does not match the declaration | Edit the declaration or leave it; Dort does not silently upgrade |
+| HOME not safe | Target is HOME, Dort state or config, the repository, or an overlapping path | Choose another target |
+| Existing link or file | Adoption and apply refuse unexpected files | Inspect the path and decide whether to keep, remove, or move it |
+| Unsafe parent or permissions | A parent is a symlink, is not writable, or belongs to another account | Fix ownership or permissions, or choose another path |
+| Package manager not found | Dort found no usable program | Open **Tool settings** and set the exact program path |
+| Homebrew folder refused | A required folder is missing or has unsafe permissions | Fix the folder or choose another Homebrew prefix |
+| npm prefix refused | The prefix is outside HOME or overlaps Node or the npm CLI | Choose a safe global prefix |
+| Installation needs attention | No tool is ready to install | Read the reason, fix it, then check again |
+| Changes blocked | An earlier operation is unfinished or Dort cannot verify its record | Open **Recovery** |
+| Version differs | The installed version does not match the declaration | Review the declaration or change the package outside Dort |
 
 ## Reporting a problem
 
-Include:
-
-- Dort version from `dort --version`.
-- Host, platform and terminal size.
-- The command or TUI path.
-- The visible error text.
-- Relevant `--dry-run` or read-only output.
-
-Remove paths, tokens and secrets before sharing. Do not attach state directories or full patches.
+Include `dort --version`, your host platform and terminal size, the command or TUI path, and the visible error. Include relevant `--dry-run` or read-only output. Remove private paths, tokens, and secrets before sharing. Do not attach state directories or full patches.

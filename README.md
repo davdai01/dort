@@ -44,12 +44,14 @@ Cargo:
 cargo install dort --locked
 ```
 
-Cargo builds need Rust **1.99.1**. See [getting started](docs/user/getting-started.md#installation) for installer options, archive selection, checksum verification and a disposable-HOME walkthrough.
+Cargo builds need Rust **1.99.1**. See [installation options](docs/user/installation.md) for release archives and checksum verification.
+
+After installing, [manage your first file](docs/user/first-dotfile.md).
 
 ## Documentation
 
 - [User guide](docs/user/README.md)
-- [Getting started](docs/user/getting-started.md)
+- [Install and open Dort](docs/user/getting-started.md)
 - [Manifest guide](docs/user/manifest.md)
 - [Command reference](docs/user/commands.md)
 - [Safety and troubleshooting](docs/user/safety.md)

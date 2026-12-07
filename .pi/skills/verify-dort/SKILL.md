@@ -7,7 +7,7 @@ description: Launch Dort in a disposable HOME and prove a workflow end to end â€
 
 Dort is a Rust CLI plus a Ratatui TUI over the same services. Both surfaces are real; a workflow only counts as proven when the surface the user reaches it from works.
 
-Everything runs against a throwaway `HOME`. Never point a verification run at your real dotfiles: `dort files apply` rewrites links outside the repository, and recovery is manual.
+Everything runs against a disposable `HOME`. Never point a verification run at your real dotfiles. Adoption and apply can replace files outside the repository.
 
 ## Launch
 
@@ -18,11 +18,11 @@ python3 .pi/skills/verify-dort/drive.py build
 python3 .pi/skills/verify-dort/drive.py new my-proof
 ```
 
-`new` prints `scratch`, `home`, `repo` and `evidence`, and runs `dort --yes init` for you. Put a shell in that run to seed real user files:
+`new` prints `scratch`, `home`, `repo` and `evidence`, and runs `dort --yes init` for you. Open a shell in that run to seed a realistic config file:
 
 ```sh
 eval "$(python3 /absolute/path/to/repo/.pi/skills/verify-dort/drive.py env my-proof)"
-printf 'demo settings\n' > "$HOME/.demorc"
+printf '%s\n' 'set -g mouse on' 'set -g history-limit 10000' > "$HOME/.tmux.conf"
 ```
 
 Use the absolute path for `drive.py`: `env` ends with `cd $HOME`, so a relative path stops resolving.
@@ -49,7 +49,7 @@ Three ways in. Pick the lowest one that reaches the user path you are proving.
 
 ```sh
 python3 .pi/skills/verify-dort/drive.py cli my-proof --label add -- \
-  --yes --repo @REPO files add --id demorc --source files/demorc @HOME/.demorc
+  --yes --repo @REPO files add --id tmux-conf --source files/.tmux.conf @HOME/.tmux.conf
 ```
 
 `@REPO` and `@HOME` expand to the run's paths. Everything after `--` goes to `dort` untouched, so dort's `--json`, `--yes` and `--dry-run` cannot collide with `drive.py`.
@@ -90,7 +90,7 @@ A finished proof needs all four:
 
 1. **The action.** The preview the user approved, or the keystrokes that reached the state.
 2. **The resulting state.** The screen after the action, or stdout after the write.
-3. **The side effect, observed directly.** `[ -L "$HOME/.demorc" ]` and `readlink`, the repository source content, the manifest mapping, a transaction directory under `$XDG_STATE_HOME/dort/repositories/*/transactions/`. A screen that says "Applied" is not evidence the link exists.
+3. **The side effect, observed directly.** `[ -L "$HOME/.tmux.conf" ]` and `readlink`, the repository source content, the manifest mapping, a transaction directory under `$XDG_STATE_HOME/dort/repositories/*/transactions/`. A screen that says "Applied" is not evidence the link exists.
 4. **The exit status.** CLI codes are meaningful: `0` success, `1` I/O, `2` invalid input, `3` writer lock held, `4` blocked plan. Plan `4` prints its body on stdout, so read the body and the code.
 
 Proof standards:
@@ -117,9 +117,9 @@ Start at `features/README.md`. Drive the feature you changed; the map lists the 
 
 ## Proof of this skill
 
-This skill was executed end to end on macOS 15 / ARM64 against `dort 0.1.0`: build, doctor, `new`, seed `$HOME/.demorc`, `files discover --json`, `files add`, side effects (symlink, repository source, manifest mapping, two transaction directories), TUI Managed showing `demorc  Linked  .demorc`, cleanup, then doctor confirming the scratch was gone and the evidence kept. That evidence is at `temp/verify-dort/runs/selftest/evidence/`.
+The first-file guide was verified in the Dort 0.6.0 TUI on macOS ARM64 with a disposable `HOME`. The proof created the repository, adopted `.tmux.conf` once, and checked **Linked**, the link target, the portable manifest mapping, and the original bytes. A local Git commit contained only the manifest and the adopted file. **Unmanage** restored a regular file with the same bytes.
 
-Unverified on the stand-in, and therefore not yet proven:
+Not covered by this proof:
 
 - **Linux and WSL.** The `/tmp` symlink trap and `$TMPDIR` differ; `doctor` is the check that catches a bad scratch path there.
 - **Real package-manager installs.** `tools check` and `tools install-missing` were not run against a real `brew` or `npm`.

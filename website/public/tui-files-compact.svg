@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470.4 304" width="470.4" height="304">
+<rect width="100%" height="100%" fill="#131c23"/>
+<g font-family="Menlo,Consolas,monospace" font-size="13" xml:space="preserve">
+<rect x="0" y="0" width="33.6" height="16" fill="#16242e"/>
+<text x="0" y="12" fill="#77e2cd" font-weight="700" textLength="33.6" lengthAdjust="spacingAndGlyphs">Dort</text>
+<rect x="33.6" y="0" width="92.4" height="16" fill="#16242e"/>
+<text x="42" y="12" fill="#a3b7c7" textLength="75.6" lengthAdjust="spacingAndGlyphs">/&#160;Files&#160;/</text>
+<rect x="126" y="0" width="58.8" height="16" fill="#16242e"/>
+<text x="126" y="12" fill="#e3edf4" font-weight="700" textLength="58.8" lengthAdjust="spacingAndGlyphs">Managed</text>
+<rect x="184.8" y="0" width="285.6" height="16" fill="#16242e"/>
+<rect x="0" y="16" width="470.4" height="16" fill="#16242e"/>
+<text x="0" y="28" fill="#b9cbd8" font-weight="700" textLength="352.8" lengthAdjust="spacingAndGlyphs">Repo:&#160;dotfiles&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Profiles:&#160;base</text>
+<rect x="0" y="32" width="100.8" height="16" fill="#17363c"/>
+<text x="8.4" y="44" fill="#e3edf4" font-weight="700" textLength="75.6" lengthAdjust="spacingAndGlyphs">1&#160;Managed</text>
+<text x="109.2" y="44" fill="#d9e2ea" textLength="235.2" lengthAdjust="spacingAndGlyphs">2&#160;Discover&#160;&#160;&#160;3&#160;Ignored&#160;paths</text>
+<text x="8.4" y="60" fill="#d9e2ea" textLength="310.8" lengthAdjust="spacingAndGlyphs">4&#160;Generated&#160;&#160;&#160;5&#160;Templates&#160;&#160;&#160;6&#160;Secrets</text>
+<text x="8.4" y="76" fill="#d9e2ea" font-weight="700" textLength="159.6" lengthAdjust="spacingAndGlyphs">0&#160;marked&#160;(0&#160;hidden)</text>
+<text x="184.8" y="76" fill="#d9e2ea" textLength="210" lengthAdjust="spacingAndGlyphs">Full&#160;active-profile&#160;scope</text>
+<text x="0" y="92" fill="#d9e2ea" font-weight="700" textLength="100.8" lengthAdjust="spacingAndGlyphs">Filter&#160;files</text>
+<text x="109.2" y="92" fill="#d9e2ea" textLength="361.2" lengthAdjust="spacingAndGlyphs">[&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;]</text>
+<text x="8.4" y="108" fill="#00cdcd" font-weight="700" textLength="168" lengthAdjust="spacingAndGlyphs">3&#160;/&#160;3&#160;shown&#160;[Active]</text>
+<text x="184.8" y="108" fill="#d9e2ea" textLength="285.6" lengthAdjust="spacingAndGlyphs">──────────────────────────────────</text>
+<text x="16.8" y="124" fill="#d9e2ea" font-weight="700" textLength="361.2" lengthAdjust="spacingAndGlyphs">FILE&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;STATE&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;DESTINATION</text>
+<text x="0" y="140" fill="#d9e2ea" font-weight="700" textLength="75.6" lengthAdjust="spacingAndGlyphs">›&#160;[&#160;]&#160;git</text>
+<rect x="168" y="128" width="109.2" height="16" fill="#00cd00"/>
+<text x="168" y="140" fill="#d9e2ea" font-weight="700" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
+<text x="285.6" y="140" fill="#d9e2ea" font-weight="700" textLength="84" lengthAdjust="spacingAndGlyphs">.gitconfig</text>
+<text x="16.8" y="156" fill="#d9e2ea" textLength="67.2" lengthAdjust="spacingAndGlyphs">[&#160;]&#160;tmux</text>
+<text x="168" y="156" fill="#00cd00" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
+<text x="285.6" y="156" fill="#d9e2ea" textLength="84" lengthAdjust="spacingAndGlyphs">.tmux.conf</text>
+<text x="16.8" y="172" fill="#d9e2ea" textLength="75.6" lengthAdjust="spacingAndGlyphs">[&#160;]&#160;shell</text>
+<text x="168" y="172" fill="#00cd00" textLength="50.4" lengthAdjust="spacingAndGlyphs">Linked</text>
+<text x="285.6" y="172" fill="#d9e2ea" textLength="50.4" lengthAdjust="spacingAndGlyphs">.zshrc</text>
+<rect x="0" y="288" width="126" height="16" fill="#77e2cd"/>
+<text x="8.4" y="300" fill="#0c2225" font-weight="700" textLength="109.2" lengthAdjust="spacingAndGlyphs">Enter&#160;Details</text>
+<rect x="126" y="288" width="8.4" height="16" fill="#16242e"/>
+<rect x="134.4" y="288" width="25.2" height="16" fill="#16242e"/>
+<text x="142.8" y="300" fill="#b9cbd8" font-weight="700" textLength="8.4" lengthAdjust="spacingAndGlyphs">p</text>
+<rect x="159.6" y="288" width="109.2" height="16" fill="#16242e"/>
+<text x="159.6" y="300" fill="#a3b7c7" textLength="92.4" lengthAdjust="spacingAndGlyphs">Pin&#160;version</text>
+<rect x="268.8" y="288" width="33.6" height="16" fill="#16242e"/>
+<text x="277.2" y="300" fill="#b9cbd8" font-weight="700" textLength="16.8" lengthAdjust="spacingAndGlyphs">F2</text>
+<rect x="302.4" y="288" width="50.4" height="16" fill="#16242e"/>
+<text x="302.4" y="300" fill="#a3b7c7" textLength="33.6" lengthAdjust="spacingAndGlyphs">More</text>
+<rect x="352.8" y="288" width="33.6" height="16" fill="#16242e"/>
+<text x="361.2" y="300" fill="#b9cbd8" font-weight="700" textLength="16.8" lengthAdjust="spacingAndGlyphs">F1</text>
+<rect x="386.4" y="288" width="84" height="16" fill="#16242e"/>
+<text x="386.4" y="300" fill="#a3b7c7" textLength="33.6" lengthAdjust="spacingAndGlyphs">Help</text>
+</g>
+</svg>

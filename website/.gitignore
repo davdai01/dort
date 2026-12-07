@@ -1,0 +1,9 @@
+node_modules/
+dist/
+/docs/**/*.html
+test-results/
+playwright-report/
+.wrangler/
+.env*
+.dev.vars*
+*.tsbuildinfo

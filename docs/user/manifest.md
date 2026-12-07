@@ -1,27 +1,8 @@
 # Manifest guide
 
-An environment repository contains `dort.toml`. It describes files, tools and profiles.
+Dort stores shared configuration for files, tools, and profiles in `dort.toml`. Use the forms in Dort to review changes. Dort validates the manifest before saving. The examples below are for reference.
 
 `schema = 1` is the manifest format version. Unknown fields, duplicate IDs, invalid paths and broken references are errors.
-
-## Upgrade from v0.1.0
-
-Back up `dort.toml` before upgrading. Keep `schema = 1` and make these changes:
-
-- Rename the `ubuntu` key under `[profiles.platform]` and `[files.overrides]` to `linux`. Profile names and file paths can stay the same.
-- Replace the `macos` and `ubuntu` entries under each `[tools.install]` with one rule for all hosts. For example, replace `macos = { provider = "brew", package = "git" }` with `provider = "brew"` and `package = "git"` on separate lines.
-- Replace APT and mise rules with a Homebrew or npm rule where one fits. Otherwise, manage the tool separately, remove its declaration and update references to its ID in `requires` and `runtime_tool`.
-
-Run `dort manifest check --manifest /absolute/path/to/dort.toml` before applying changes.
-
-### Repair an unregistered clone
-
-1. Choose **Repair manifest** on the clone result. For another unregistered Git working tree, use **Repair unregistered manifest** in **Checks** and enter its absolute path. Opening the draft displays the manifest text.
-2. Review the draft suggestions for legacy `ubuntu` keys and single Homebrew or npm rules. Edit the remaining lines. Use **Up/Down** to select a line, **Ctrl-U** to clear it, **Del** to remove it, and **F4** to insert a line.
-3. Press **Enter** to validate the draft and open the diff. Read it and confirm **Save repaired manifest**. Dort writes only `dort.toml` and keeps its original contents in a private backup. The Git index, registration, Home files and packages stay untouched.
-4. Choose **Review attach** on the repair result to review registration for that folder.
-
-Dort does not choose between competing platform install rules, substitute a manager for APT or mise, or change an unsupported `schema` value. Use a compatible Dort version or migrate the manifest externally if the schema differs. For unsupported managers, choose a supported rule or manage the package separately and update the declaration and its references. Use an external editor for larger files, registered repositories, or files the draft refuses. The guarded TUI write needs the repository and Dort state on the same filesystem.
 
 ## Files
 
@@ -194,8 +175,27 @@ dort --repo /absolute/path/to/dotfiles files list --profile dev
 dort --repo /absolute/path/to/dotfiles files plan apply --profile dev
 ```
 
-`--manifest` works only with `manifest check`; do not combine it with `--repo`.
+For a standalone manifest check, pass `--manifest` without `--repo`.
 
 A valid manifest can still produce a blocked plan. Check the reported reason.
 
 Keep plaintext out of the manifest. Use [Secrets](secrets.md) for private files.
+
+## Upgrade from v0.1.0
+
+Back up `dort.toml` before upgrading. Keep `schema = 1` and make these changes:
+
+- Rename the `ubuntu` key under `[profiles.platform]` and `[files.overrides]` to `linux`. Profile names and file paths can stay the same.
+- Replace the `macos` and `ubuntu` entries under each `[tools.install]` with one rule for all hosts. For example, replace `macos = { provider = "brew", package = "git" }` with `provider = "brew"` and `package = "git"` on separate lines.
+- Replace APT and mise rules with a Homebrew or npm rule where one fits. Otherwise, manage the tool separately, remove its declaration and update references to its ID in `requires` and `runtime_tool`.
+
+Run `dort manifest check --manifest /absolute/path/to/dort.toml` before applying changes.
+
+### Repair an unregistered clone
+
+1. Choose **Repair manifest** on the clone result. For another unregistered Git working tree, use **Repair unregistered manifest** in **Checks** and enter its absolute path. Opening the draft displays the manifest text.
+2. Review the draft suggestions for legacy `ubuntu` keys and single Homebrew or npm rules. Edit the remaining lines. Use **Up/Down** to select a line, **Ctrl-U** to clear it, **Del** to remove it, and **F4** to insert a line.
+3. Press **Enter** to validate the draft and open the diff. Read it and confirm **Save repaired manifest**. Dort writes only `dort.toml` and keeps its original contents in a private backup. The Git index, registration, Home files and packages stay untouched.
+4. Choose **Review attach** on the repair result to review registration for that folder.
+
+Dort does not choose between competing platform install rules, substitute a manager for APT or mise, or change an unsupported `schema` value. Use a compatible Dort version or migrate the manifest externally if the schema differs. For unsupported managers, choose a supported rule or manage the package separately and update the declaration and its references. Use an external editor for larger files, registered repositories, or files the draft refuses. The guarded TUI write needs the repository and Dort state on the same filesystem.

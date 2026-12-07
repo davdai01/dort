@@ -1,155 +1,52 @@
 # Getting started
 
-[User guide](README.md) · [Command reference](commands.md)
-
-Dort runs on macOS, Linux and WSL. It needs a trusted Git executable on PATH for repository and Git workflows.
+Dort runs on macOS, Linux, and WSL. To manage a repository, keep a trusted Git executable on PATH.
 
 ## Installation
 
-### Script
-
-Install the latest release with one command:
+Install the latest release:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/katesongsy/dort/main/install.sh | bash
 ```
 
-The script detects your host, offers to install missing prerequisites, verifies the release SHA-256 and installs `dort` into `/usr/local/bin` when that is writable, otherwise `~/.local/bin`. It prints the export line when the install directory is missing from PATH. Answers come from the terminal, so piping the script into `bash` works.
-
-| Option | Effect |
-| --- | --- |
-| `--tag TAG` | Install a specific release, for example `v0.2.0`. Default: the latest release. |
-| `--install-dir DIR` | Install `dort` into `DIR`. |
-| `--yes` | Accept every prerequisite install. |
-| `--skip-deps` | Leave Homebrew, Git and Node.js alone. |
-| `--version` | Print the installer version. |
-| `--help` | Print usage. |
-
-Pass options through the pipe with `bash -s --`:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/katesongsy/dort/main/install.sh | bash -s -- --tag v0.2.0
-```
-
-The install needs `curl` or `wget`, and `sha256sum` or `shasum`. The checksum matches the archive against the release `SHA256SUMS` file, which detects a corrupt download.
-
-### Homebrew
-
-The [Dort tap](https://github.com/katesongsy/homebrew-tap) installs a verified release:
-
-```sh
-brew install katesongsy/tap/dort
-```
-
-This supports macOS 15+ and Ubuntu 24.04+ (glibc 2.39+).
-
-### Prebuilt archives
-
-Download `SHA256SUMS` and the archive for your host from the same [GitHub release](https://github.com/katesongsy/dort/releases):
-
-| Host | Archive ends with |
-| --- | --- |
-| macOS, Apple Silicon | `aarch64-apple-darwin.tar.gz` |
-| macOS, Intel | `x86_64-apple-darwin.tar.gz` |
-| Linux, ARM64 | `aarch64-unknown-linux-gnu.tar.gz` |
-| Linux, x86_64 | `x86_64-unknown-linux-gnu.tar.gz` |
-
-Verify the checksum before extracting. Set `archive` to the filename you downloaded:
-
-```sh
-archive=dort-v0.2.0-aarch64-apple-darwin.tar.gz
-# macOS:
-grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
-# Linux:
-grep -F "  $archive" SHA256SUMS | sha256sum -c -
-```
-
-Use an empty download directory, not an environment repository. Archives contain `dort`, the license, notices and build info.
-
-### Cargo or source
-
-Cargo builds need Rust 1.99.1:
-
-```sh
-cargo install dort --locked
-```
-
-From a checkout:
-
-```sh
-cargo build --workspace --locked
-target/debug/dort --version
-```
-
-## Try it in a disposable HOME
-
-Use a temporary HOME. Do not point Dort at real dotfiles yet.
-
-```sh
-tmp=$(mktemp -d)
-tmp=$(cd "$tmp" && pwd -P)
-mkdir -p "$tmp/home"
-export HOME="$tmp/home"
-export XDG_CONFIG_HOME="$HOME/.config"
-export XDG_STATE_HOME="$HOME/.local/state"
-cd "$tmp"
-dort init repo
-```
-
-Add a demo file to the repository:
-
-```sh
-printf 'hello\n' > repo/demo
-```
-
-Open the workbench:
+The installer verifies the download. If it prints a line to add Dort to your PATH, run that line before opening Dort.
 
 ```sh
 dort
 ```
 
-Use `o`/`f`/`t`/`r`/`c`/`g` to move between destinations. `F1` opens Help. `q` quits.
+On first launch, Dort opens **Overview**. Choose **Create or attach** to create a local repository or register a Git checkout you already have. Choose **Clone repository** to get a copy of a configured repository.
 
-1. Open **Files**. Choose **Discover**, select the repository file and adopt it with a preview.
-2. Open the file's details and review **Apply**. Confirm once.
-3. Inspect **Status** and **History**. Keep or delete the link when finished.
-4. Open **Checks** to validate the manifest.
+- [Manage your first file](first-dotfile.md) to bring an existing config file into Git.
+- [Use your setup on another machine](another-machine.md) if you already have a configured repository.
 
-The same steps work from the CLI:
+Use `F1` for help with the current screen and `q` to quit.
 
-```sh
-dort --repo "$tmp/repo" files discover
-dort --repo "$tmp/repo" files plan apply
-dort --repo "$tmp/repo" files apply
-dort --repo "$tmp/repo" manifest check
-```
+### Script
 
-`--dry-run` previews without writing. `--yes` approves noninteractive writes.
+See [installer options](installation.md#script) to select a release, change the install location, or skip prerequisite installs.
 
-Remove only the demo directory when finished:
+### Homebrew
 
-```sh
-rm -rf "$tmp"
-```
+If you already use Homebrew, see [install with Homebrew](installation.md#homebrew).
+
+### Prebuilt archives
+
+See [download and verify a release archive](installation.md#prebuilt-archives).
+
+### Cargo or source
+
+See [install with Cargo or build from a checkout](installation.md#cargo-or-source).
 
 ## Use an existing repository
 
-`dort init` accepts an absent path, or an existing Git working tree with a valid `dort.toml`. It registers the repository. Use `dort clone SOURCE PATH` to clone and register before reviewing your environment.
-
-To select another registered repository for one command, use `--repo`.
+Follow [Use your setup on another machine](another-machine.md) to clone or attach a Git repository that has a valid `dort.toml`.
 
 ## Tools
 
-Tools → **1 Declared** lists tools from the manifest. **Check installed** asks before running package managers. **Install missing** reviews one exact set and runs it serially.
-
-Tools → **2 Installed** shows the current package inventory. You can turn a package into a declaration.
-
-Tools → **3 History** shows install records, including failures. Open a record to inspect it or close an unresolved one.
-
-The CLI equivalents are `tools check`, `tools install-missing`, `tools inspect` and `tools attempts`. See [Tool commands](commands-tools.md).
+See [Choose profiles and check tools](profiles-and-tools.md) to check what is installed or review a missing-tool install.
 
 ## Next steps
 
-- Read the [manifest guide](manifest.md).
-- Read [safety](safety.md) before using real files or package managers.
-- Use `--dry-run` and review every preview.
+Read [Safety and troubleshooting](safety.md) before adopting files or approving package-manager commands. Find other tasks in the [user guide](README.md).
