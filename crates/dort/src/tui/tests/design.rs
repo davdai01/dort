@@ -2,6 +2,7 @@
 use super::{
     actions::{Data, ManagedRow, Output},
     app::{App, Tab},
+    appearance::Appearance,
     components as ui,
     shell::{Form, Overlay},
     tests::render,
@@ -159,6 +160,37 @@ fn file_details_show_selected_blocker_before_file_types_and_old_result() {
     assert!(locate(&b, "synthetic blocker").1 < locate(&b, "File types").1);
     assert!(locate(&b, "File types").1 < locate(&b, "Earlier operation finished").1);
     assert!(app.preview.is_none());
+}
+#[test]
+fn file_details_distinguish_live_links_from_pins() {
+    let mut app = files_app();
+    let row = &mut app.data.as_mut().unwrap().managed[0];
+    row.state = "Linked";
+    row.target_kind = "Symlink";
+    row.blockers.clear();
+    let (w, h) = (80, 40);
+    app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), w, h);
+
+    let screen = render(&app, w, h);
+    let status = screen.lines().find(|line| line.starts_with("Status: "));
+    assert_eq!(status, Some("Status: Linked · Live link"));
+    assert!(!screen.contains(r"\u{b7} Live link"));
+
+    app.appearance = Appearance::classify(Some("vt100"), None, None, None, None);
+    let screen = render(&app, w, h);
+    assert!(
+        screen
+            .lines()
+            .any(|line| line == "Status: Linked | Live link")
+    );
+
+    let row = &mut app.data.as_mut().unwrap().managed[0];
+    row.state = "Pinned";
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    row.pinned = Some(dort_core::pins::CommitOid::parse(commit).unwrap());
+    let screen = render(&app, w, h);
+    assert!(screen.lines().any(|line| line == "Status: Pinned"));
+    assert!(screen.contains(&format!("Pinned commit {commit}")));
 }
 #[test]
 fn routine_feedback_uses_default_text_above_the_keys() {
