@@ -44,11 +44,11 @@ fn fixed_brew_query_has_sanitized_explicit_environment_and_root_cwd() {
         r#"
 [ "$#" = 4 ] && [ "$1" = info ] && [ "$2" = --json=v2 ] && [ "$3" = --installed ] && [ "$4" = --formula ]
 [ "$PWD" = / ]
-[ "$XDG_CONFIG_HOME" = "$HOME/.config" ] && [ "$XDG_CACHE_HOME" = "$HOME/.cache" ]
+[ "${XDG_CONFIG_HOME-unset}" = unset ] && [ "$XDG_CACHE_HOME" = "$HOME/.cache" ]
 [ "$XDG_DATA_HOME" = "$HOME/.local/share" ] && [ "$XDG_STATE_HOME" = "$HOME/.local/state" ]
 [ "$PATH" = "$HOME/trusted-bin" ] && [ "$LC_ALL" = C ]
 [ "$HOMEBREW_NO_AUTO_UPDATE" = 1 ] && [ "$HOMEBREW_NO_ANALYTICS" = 1 ]
-[ "$HOMEBREW_NO_INSTALL_FROM_API" = 1 ]
+[ "${HOMEBREW_NO_INSTALL_FROM_API-unset}" = unset ]
 [ "${NODE_OPTIONS-unset}" = unset ] && [ "${NPM_CONFIG_USERCONFIG-unset}" = unset ]
 [ "${RUBYOPT-unset}" = unset ] && [ "${BASH_ENV-unset}" = unset ]
 [ "${MISE_CONFIG_FILE-unset}" = unset ] && [ "${GIT_CONFIG_GLOBAL-unset}" = unset ]
