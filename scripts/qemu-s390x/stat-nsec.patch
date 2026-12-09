@@ -1,0 +1,10 @@
+--- a/linux-user/syscall_defs.h
++++ b/linux-user/syscall_defs.h
+@@ -1887,6 +1887,7 @@
+     abi_long        __unused[3];
+ };
+ #elif defined(TARGET_S390X)
++#define TARGET_STAT_HAVE_NSEC
+ struct target_stat {
+     abi_ulong  st_dev;
+     abi_ulong  st_ino;

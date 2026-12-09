@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="ubuntu:24.04"
+EMULATOR_IMAGE="dort-binfmt-s390x:qemu-10.2.3"
 RUST="1.99.1"
 TARGET="s390x-unknown-linux-gnu"
 USER_PATH="/home/dort/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
@@ -19,18 +20,23 @@ step() {
 }
 
 host() {
-  local common mounts=()
+  local common installed cache_key mounts=()
   [ "$(id -u)" -ne 0 ] || die "run as a normal user. Tests need one, and outputs keep its file ownership."
   command -v docker >/dev/null 2>&1 || die "Docker is required."
+  step "Installing patched QEMU s390x emulator"
+  docker build --load -t "$EMULATOR_IMAGE" "$ROOT/scripts/qemu-s390x"
+  installed="$(docker run --rm --privileged "$EMULATOR_IMAGE" --uninstall s390x --install s390x 2>&1)"
+  grep -qx 'installing: s390x OK' <<<"$installed" || die "cannot register $EMULATOR_IMAGE for s390x: $installed"
   common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)"
   case "$common/" in
     "$ROOT"/*) ;;
     *) mounts=(-v "$common:$common:ro") ;;
   esac
+  cache_key="$(printf '%s\n' "$ROOT" "$(id -u)" | git -C "$ROOT" hash-object --stdin)"
   mkdir -p "$ROOT/target"
   docker run --rm --platform linux/s390x \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DORT_S390X_JOBS \
-    -v "$ROOT:/src" -v dort-s390x-target:/src/target -v dort-s390x-home:/home/dort ${mounts[@]+"${mounts[@]}"} \
+    -v "$ROOT:/src" -v "dort-s390x-$cache_key-target:/src/target" -v "dort-s390x-$cache_key-home:/home/dort" ${mounts[@]+"${mounts[@]}"} \
     -w /src "$IMAGE" /src/scripts/test-s390x.sh --container
 }
 
@@ -42,6 +48,30 @@ bounded_jobs() {
   [ "$jobs" -le "$cpus" ] || jobs="$cpus"
   [ "$jobs" -ge 1 ] || jobs=1
   printf '%s\n' "$jobs"
+}
+
+check_stat_nsec() {
+  step "Checking file timestamp nanoseconds"
+  gcc -x c -o /tmp/stat-nsec - <<'C'
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+
+int main(void) {
+  char path[] = "/tmp/stat-nsec-XXXXXX";
+  struct timespec times[2] = {{1, 123456789}, {1, 123456789}};
+  struct stat by_fd, by_path;
+  int fd = mkstemp(path);
+  if (fd < 0 || futimens(fd, times) || fstat(fd, &by_fd) || fstatat(AT_FDCWD, path, &by_path, 0)) {
+    perror(path);
+    return 2;
+  }
+  printf("mtime nanoseconds: fstat %ld, fstatat %ld\n", by_fd.st_mtim.tv_nsec, by_path.st_mtim.tv_nsec);
+  return by_fd.st_mtim.tv_nsec != 123456789 || by_path.st_mtim.tv_nsec != 123456789;
+}
+C
+  /tmp/stat-nsec || die "fstat drops file timestamp nanoseconds, so the s390x emulator lacks the scripts/qemu-s390x patch."
 }
 
 container() {
@@ -56,6 +86,7 @@ container() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -qq -y --no-install-recommends ca-certificates curl gcc git libc6-dev python3 >/dev/null
+  check_stat_nsec
   existing="$(getent passwd "$HOST_UID" | cut -d: -f1 || true)"
   [ -z "$existing" ] || userdel "$existing"
   getent group "$HOST_GID" >/dev/null || groupadd -g "$HOST_GID" dort

@@ -137,9 +137,6 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: s390x
       - name: Native s390x tests, disposable HOME and release archive
         run: scripts/test-s390x.sh
       - name: Retain native release archive
