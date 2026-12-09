@@ -103,6 +103,8 @@ container() {
 user() {
   local tag
   cd /src
+  # Docker Desktop can expose bind roots as root-owned.
+  git config --global --replace-all safe.directory /src
   step "Installing Rust $RUST"
   if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
