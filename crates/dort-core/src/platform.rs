@@ -32,6 +32,7 @@ impl Platform {
 pub enum Architecture {
     X86_64,
     Aarch64,
+    S390x,
 }
 
 impl Architecture {
@@ -39,6 +40,7 @@ impl Architecture {
         match self {
             Self::X86_64 => "x86_64",
             Self::Aarch64 => "aarch64",
+            Self::S390x => "s390x",
         }
     }
 
@@ -46,6 +48,7 @@ impl Architecture {
         match std::env::consts::ARCH {
             "x86_64" => Ok(Self::X86_64),
             "aarch64" => Ok(Self::Aarch64),
+            "s390x" => Ok(Self::S390x),
             arch => Err(Error::Invalid(format!("unsupported architecture: {arch}"))),
         }
     }

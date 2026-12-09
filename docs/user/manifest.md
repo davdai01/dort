@@ -85,7 +85,7 @@ option = {{ value }}
 | Template name | Value |
 | --- | --- |
 | `host.os` | `linux` or `macos` |
-| `host.arch` | `x86_64` or `aarch64` |
+| `host.arch` | `x86_64`, `aarch64` or `s390x` |
 | `host.user` | Effective OS account name |
 | `host.hostname` | OS hostname |
 | `host.home` | Home directory Dort uses |

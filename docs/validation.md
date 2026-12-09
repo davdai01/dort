@@ -27,6 +27,8 @@ git diff --check
 
 Direct `cargo test` remains valid for debugging. Keep `--test-threads=1`: same-process tests can briefly share a fork-inherited file lock, and two tests in one binary interfere. Two at once is enough to lose a test on some runs. `scripts/test.py` avoids this by giving every test its own process.
 
+`scripts/test-s390x.sh` repeats the s390x CI job in an emulated Ubuntu 24.04 s390x container. It needs Docker with s390x emulation, runs much slower than native, and must run as a normal user so outputs keep your file ownership.
+
 ## Fixtures
 
 - Tests use disposable canonical homes and repositories.

@@ -9,6 +9,7 @@ import io
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -28,8 +29,10 @@ ARCHITECTURES = {
     "x86_64": "x86_64",
     "amd64": "x86_64",
     "x86-64": "x86_64",
+    "s390x": "s390x",
 }
 HOST_SUFFIXES = {"Darwin": "apple-darwin", "Linux": "unknown-linux-gnu"}
+RELEASE_TARGETS = runpy.run_path(str(ROOT / "scripts" / "release.py"))["TARGETS"]
 # Tools install.sh calls, mirrored into a symlink farm. Git, Homebrew and Node.js stay out.
 FARM_TOOLS = (
     "uname", "mktemp", "tar", "gzip", "curl", "wget", "shasum", "sha256sum", "awk",
@@ -41,9 +44,10 @@ def host_target(system, machine):
     """Map uname output to a release target, as install.sh does."""
     architecture = ARCHITECTURES.get(machine)
     suffix = HOST_SUFFIXES.get(system)
-    if architecture is None or suffix is None:
+    target = f"{architecture}-{suffix}"
+    if architecture is None or suffix is None or target not in RELEASE_TARGETS:
         raise ValueError(f"unsupported host {system}/{machine}")
-    return f"{architecture}-{suffix}"
+    return target
 
 
 def fake_binary(version=FAKE_VERSION):
@@ -162,20 +166,24 @@ class InstallerCases(unittest.TestCase):
     def base(self, directory):
         return f"{self.url}/{directory.relative_to(self.root).as_posix()}"
 
-    def fixture(self, scope, **options):
+    def fixture(self, scope, target=None, **options):
         directory = scope / "release"
-        release(directory, self.host, **options)
+        release(directory, target or self.host, **options)
         return self.base(directory)
 
-    def farm(self, scope):
-        """PATH holding only the tools install.sh needs, without git, Homebrew or Node.js."""
+    def farm(self, scope, uname=None):
         directory = scope / "farm"
         directory.mkdir()
         real = os.environ.get("PATH", "/usr/bin:/bin")
         for name in FARM_TOOLS:
             found = shutil.which(name, path=real)
-            if found:
+            if found and not (name == "uname" and uname):
                 (directory / name).symlink_to(found)
+        if uname:
+            system, machine = uname
+            fake = directory / "uname"
+            fake.write_text(f'#!/bin/sh\ncase "$1" in -s) echo {system} ;; -m) echo {machine} ;; *) exit 1 ;; esac\n')
+            fake.chmod(0o755)
         if not (directory / "curl").exists() and not (directory / "wget").exists():
             self.skipTest("host has no curl or wget to place in the farm")
         return str(directory)
@@ -245,9 +253,10 @@ class InstallerCases(unittest.TestCase):
 
     def test_missing_prerequisite_with_piped_stdin(self):
         scope = self.scope("prompt")
-        base = self.fixture(scope)
+        base = self.fixture(scope, "x86_64-unknown-linux-gnu")
         install_dir = scope / "bin"
-        result = run_installer(scope, base, "--install-dir", str(install_dir), path=self.farm(scope))
+        result = run_installer(scope, base, "--install-dir", str(install_dir),
+                               path=self.farm(scope, uname=("Linux", "x86_64")))
         self.assertEqual(result.returncode, 0, describe(result))
         for name in ("brew", "git", "node"):
             self.assertIn(f"Skipped {name}. Install it with:", result.stdout)
@@ -255,6 +264,48 @@ class InstallerCases(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in (scope / "home").iterdir()), [],
                          "a prerequisite installer wrote into HOME")
         self.assertEqual(version_of(install_dir / "dort"), FAKE_VERSION)
+
+    def test_linux_s390x_is_detected_and_never_offered_homebrew(self):
+        scope = self.scope("s390x")
+        base = self.fixture(scope, "s390x-unknown-linux-gnu")
+        install_dir = scope / "bin"
+        result = run_installer(scope, base, "--install-dir", str(install_dir),
+                               path=self.farm(scope, uname=("Linux", "s390x")))
+        self.assertEqual(result.returncode, 0, describe(result))
+        self.assertIn("Installing dort for s390x-unknown-linux-gnu", result.stdout)
+        self.assertNotIn("brew", result.stdout.lower())
+        self.assertIn("Missing git: Git commands and repository history. Install it with: sudo apt-get install git",
+                      result.stdout)
+        self.assertNotIn("Skipped git", result.stdout)
+        self.assertIn("Skipped node. Install it with:", result.stdout)
+        self.assertEqual(sorted(path.name for path in (scope / "home").iterdir()), [],
+                         "a prerequisite installer wrote into HOME")
+        self.assertEqual(version_of(install_dir / "dort"), FAKE_VERSION)
+
+    def test_every_release_target_installs_from_an_override(self):
+        for target in RELEASE_TARGETS:
+            with self.subTest(target=target):
+                scope = self.scope(f"override-{target}")
+                install_dir = scope / "bin"
+                result = run_installer(scope, self.fixture(scope, target), "--install-dir", str(install_dir),
+                                       "--skip-deps", target=target)
+                self.assertEqual(result.returncode, 0, describe(result))
+                self.assertIn(f"Installing dort for {target}", result.stdout)
+                self.assertEqual(version_of(install_dir / "dort"), FAKE_VERSION)
+
+    def test_s390x_macos_is_refused(self):
+        scope = self.scope("darwin-s390x")
+        base = self.fixture(scope, "s390x-unknown-linux-gnu")
+        install_dir = scope / "bin"
+        detected = run_installer(scope, base, "--install-dir", str(install_dir), "--skip-deps",
+                                 path=self.farm(scope, uname=("Darwin", "s390x")))
+        self.assertNotEqual(detected.returncode, 0, describe(detected))
+        self.assertIn("unsupported host Darwin/s390x", detected.stderr)
+        overridden = run_installer(scope, base, "--install-dir", str(install_dir), "--skip-deps",
+                                   target="s390x-apple-darwin")
+        self.assertNotEqual(overridden.returncode, 0, describe(overridden))
+        self.assertIn("unsupported host target s390x-apple-darwin", overridden.stderr)
+        self.assertFalse((install_dir / "dort").exists())
 
     def test_help_and_version_flags(self):
         scope = self.scope("flags")
@@ -278,10 +329,10 @@ def self_test():
             self.assertEqual(host_target("Darwin", "x86-64"), "x86_64-apple-darwin")
             self.assertEqual(host_target("Linux", "aarch64"), "aarch64-unknown-linux-gnu")
             self.assertEqual(host_target("Linux", "x86_64"), "x86_64-unknown-linux-gnu")
-            with self.assertRaises(ValueError):
-                host_target("Plan9", "x86_64")
-            with self.assertRaises(ValueError):
-                host_target("Linux", "s390x")
+            self.assertEqual(host_target("Linux", "s390x"), "s390x-unknown-linux-gnu")
+            for system, machine in [("Plan9", "x86_64"), ("Darwin", "s390x"), ("Linux", "riscv64")]:
+                with self.subTest(system=system, machine=machine), self.assertRaises(ValueError):
+                    host_target(system, machine)
 
         def test_archive_matches_release_layout(self):
             payload = fake_binary()

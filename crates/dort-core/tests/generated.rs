@@ -747,6 +747,14 @@ fn bare_names_and_the_inputs_namespace_read_the_same_manifest_value() {
 }
 
 #[test]
+fn s390x_host_arch_renders_and_selects_template_text() {
+    let mut f = Fixture::new();
+    f.home.host.architecture = dort_core::platform::Architecture::S390x;
+    f.template("{{ host.arch }}{% if host.arch == 's390x' %} on IBM Z{% endif %}\n");
+    assert_eq!(f.preview().unwrap().rendered, "s390x on IBM Z\n");
+}
+
+#[test]
 fn text_that_looked_literal_now_follows_jinja_rules() {
     let f = Fixture::new();
     f.manifest("inputs = { name = 'kept', true = 'as a value' }\n");

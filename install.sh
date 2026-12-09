@@ -7,7 +7,8 @@ REPOSITORY="katesongsy/dort"
 BREW_INSTALLER="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 NVM_VERSION="v0.40.0"
 NVM_INSTALLER="https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
-SUPPORTED_TARGETS="aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu"
+HOMEBREW_TARGETS="aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu"
+SUPPORTED_TARGETS="$HOMEBREW_TARGETS s390x-unknown-linux-gnu"
 
 # name|probe executables|what it is for. Probed in this order, installed in this order.
 PREREQUISITES="brew|brew|Homebrew installs Git and other development tools
@@ -122,6 +123,7 @@ detect_host() {
     case "$machine" in
       arm64|aarch64) arch=aarch64 ;;
       x86_64|amd64|x86-64) arch=x86_64 ;;
+      s390x) arch=s390x ;;
       *) arch=unknown ;;
     esac
     case "$HOST_SYSTEM:$arch" in
@@ -129,6 +131,7 @@ detect_host() {
       Darwin:x86_64) TARGET=x86_64-apple-darwin ;;
       Linux:aarch64) TARGET=aarch64-unknown-linux-gnu ;;
       Linux:x86_64) TARGET=x86_64-unknown-linux-gnu ;;
+      Linux:s390x) TARGET=s390x-unknown-linux-gnu ;;
       *)
         die "unsupported host $HOST_SYSTEM/$machine reported by uname. Supported targets: $SUPPORTED_TARGETS. Set DORT_TARGET to choose one."
         ;;
@@ -137,6 +140,13 @@ detect_host() {
   case " $SUPPORTED_TARGETS " in
     *" $TARGET "*) ;;
     *) die "unsupported host target $TARGET from DORT_TARGET. Supported targets: $SUPPORTED_TARGETS." ;;
+  esac
+}
+
+homebrew_host() {
+  case " $HOMEBREW_TARGETS " in
+    *" $TARGET "*) return 0 ;;
+    *) return 1 ;;
   esac
 }
 
@@ -210,6 +220,9 @@ probe_prerequisites() {
   local name probe reason
   while IFS='|' read -r name probe reason; do
     [ -n "$name" ] || continue
+    if [ "$name" = brew ] && ! homebrew_host; then
+      continue
+    fi
     if prerequisite_present "$probe"; then
       continue
     fi
@@ -255,7 +268,7 @@ install_prerequisites() {
   while [ "$index" -lt "$MISSING_COUNT" ]; do
     name="${MISSING_NAMES[$index]}"
     manual="$(manual_command "$name")"
-    if [ "$SKIP_DEPS" -eq 1 ]; then
+    if [ "$SKIP_DEPS" -eq 1 ] || { [ "$name" = git ] && ! homebrew_host; }; then
       printf 'Missing %s: %s. Install it with: %s\n' "$name" "${MISSING_REASONS[$index]}" "$manual"
     elif confirm "Missing $name: ${MISSING_REASONS[$index]}. Install $name now?"; then
       if install_prerequisite "$name"; then
