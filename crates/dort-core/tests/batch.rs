@@ -447,6 +447,45 @@ fn mixed_noop_watch_and_parent_substitution_refuse_before_inverse_or_next_mutati
     assert!(f.undo(|_| Ok(())).is_err());
 }
 #[test]
+fn replacing_transaction_directory_refuses_completion_with_missing_stages() {
+    let f = Fixture::new(Action::Apply);
+    for name in [".a", ".b"] {
+        fs::remove_file(f.home.host.home.join(name)).unwrap();
+    }
+    let detached = f.home.host.home.join("detached-transaction");
+    let mut replacement = None;
+    let result = f.execute(|event| {
+        if replacement.is_none()
+            && event.boundary == dort_core::adoption::Boundary::Checkpoint
+            && journal::diagnose(&f.home.host)?[0].phase == Some(journal::Phase::Verifying)
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            let named = dort_core::local::repository_state_path(&f.home.host, &f.id)?
+                .join("transactions")
+                .join(&event.transaction_id);
+            fs::rename(&named, &detached).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(&named).unwrap();
+            replacement = Some((named, event.sequence));
+        }
+        Ok(())
+    });
+    let (replacement, sequence) = replacement.expect("replaced the folder before verification");
+    assert!(matches!(result, Err(Error::Invalid(_))), "{result:?}");
+    assert!(fs::read_dir(replacement).unwrap().next().is_none());
+    assert!(!detached.join(format!("{:06}.json", sequence + 1)).exists());
+    assert_eq!(
+        fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+        f.original
+    );
+    for name in ["a", "b"] {
+        let path = f.home.host.home.join(format!(".{name}"));
+        assert_eq!(
+            fs::read_link(path).unwrap(),
+            f.repo.join("files/shared").join(name)
+        );
+    }
+}
+#[test]
 fn batch_planning_is_pure_content_free_bounded_and_creates_no_state() {
     let home = support::TestHome::new();
     let repo = home.repository("repo");

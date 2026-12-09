@@ -8,7 +8,7 @@ use crate::{
     context::HostContext,
     error::io_error,
     journal::{self, Phase, Progress},
-    observation::{self, Entry, Fingerprint, Kind},
+    observation::{self, Entry, Fingerprint, Kind, PrivateDirectorySnapshot},
     planner::{self, Outcome, Request, UnmanageMode},
     state::WriterLock,
 };
@@ -24,11 +24,18 @@ fn stage_path(j: &Journal, id: usize) -> PathBuf {
     j.directory.path.join(stage_name(id))
 }
 fn inspect(path: &Path, role: Role) -> Result<Entry> {
-    if role == Role::Manifest && observation::inspect(path, false)?.kind == Kind::Regular {
-        observation::read_manifest(path).map(|(_, e)| e)
+    inspect_in(path, role, None)
+}
+fn inspect_in(path: &Path, role: Role, stages: Option<&PrivateDirectorySnapshot>) -> Result<Entry> {
+    if role == Role::Manifest && observation::inspect_in(path, false, stages)?.kind == Kind::Regular
+    {
+        observation::read_manifest_in(path, stages).map(|(_, e)| e)
     } else {
-        observation::inspect(path, true)
+        observation::inspect_in(path, true, stages)
     }
+}
+fn stage_directory(j: &Journal) -> Result<PrivateDirectorySnapshot> {
+    PrivateDirectorySnapshot::open(&j.directory.path, &j.directory.file)
 }
 fn notify(
     j: &Journal,
@@ -522,10 +529,10 @@ fn check_parents(j: &Journal, entry: &Entry) -> Result<()> {
     }
     Ok(())
 }
-fn applied(j: &Journal, op: &Operation) -> Result<bool> {
+fn applied(j: &Journal, op: &Operation, stages: &PrivateDirectorySnapshot) -> Result<bool> {
     let live = inspect(&op.before.path, op.role)?;
     check_parents(j, &live)?;
-    let stage = inspect(&stage_path(j, op.id), op.role)?;
+    let stage = inspect_in(&stage_path(j, op.id), op.role, Some(stages))?;
     let strict = op.progress == Progress::Pending;
     let before = same(&op.before, &live, strict) && same(&op.staged, &stage, strict);
     let after = match op.mutation {
@@ -582,11 +589,12 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
         }
         check_parents(j, &manifest)?;
     }
+    let stages = stage_directory(j)?;
     let states: Vec<_> = j
         .record
         .operations
         .iter()
-        .map(|o| applied(j, o))
+        .map(|o| applied(j, o, &stages))
         .collect::<Result<_>>()?;
     for op in j
         .record
@@ -594,7 +602,8 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
         .iter()
         .filter(|o| o.role == Role::Directory)
     {
-        let path = if states[op.id] {
+        let applied = states[op.id];
+        let path = if applied {
             op.before.path.clone()
         } else {
             stage_path(j, op.id)
@@ -617,13 +626,13 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
             })
             .collect::<Result<Vec<_>>>()?;
         expected.sort();
-        if observation::names(&path, 4096)? != expected {
+        if observation::names_in(&path, 4096, (!applied).then_some(&stages))? != expected {
             return Err(Error::Invalid(
                 "created/prepared destination directory contains unapproved entries".into(),
             ));
         }
     }
-    Ok(())
+    stages.verify_named()
 }
 fn mutate(j: &Journal, id: usize, undo: bool) -> Result<()> {
     let op = &j.record.operations[id];
@@ -644,7 +653,8 @@ fn mutate(j: &Journal, id: usize, undo: bool) -> Result<()> {
             "parent substituted during batch mutation".into(),
         ));
     }
-    if applied(j, op)? != undo {
+    let stages = stage_directory(j)?;
+    if applied(j, op, &stages)? != undo {
         return Err(Error::Invalid("batch precondition changed".into()));
     }
     if undo && op.role == Role::Directory && !observation::names(&op.before.path, 1)?.is_empty() {
@@ -652,6 +662,7 @@ fn mutate(j: &Journal, id: usize, undo: bool) -> Result<()> {
             "created destination parent is not empty".into(),
         ));
     }
+    stages.verify_named()?;
     let into_private = match op.mutation {
         Mutation::Publish => undo,
         Mutation::Exchange => false,
@@ -887,7 +898,12 @@ pub fn rollback(
             continue;
         }
         validate_layout(host, &j)?;
-        let was_applied = applied(&j, &j.record.operations[id])?;
+        let was_applied = {
+            let stages = stage_directory(&j)?;
+            let was_applied = applied(&j, &j.record.operations[id], &stages)?;
+            stages.verify_named()?;
+            was_applied
+        };
         j.record.operations[id].progress = Progress::UndoIntent;
         checkpoint(&mut j, &mut observer)?;
         validate_layout(host, &j)?;

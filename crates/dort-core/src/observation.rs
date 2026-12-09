@@ -49,6 +49,14 @@ impl Fingerprint {
             changed: (s.st_ctime as i64, s.st_ctime_nsec as i64),
         }
     }
+
+    fn same_identity_and_access(&self, other: &Self) -> bool {
+        self.device == other.device
+            && self.inode == other.inode
+            && self.mode == other.mode
+            && self.uid == other.uid
+            && self.gid == other.gid
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,13 +108,7 @@ pub(crate) fn stabilize_parents(parents: &mut [Parent]) {
 pub(crate) fn same_parent_identity_and_access(a: &[Parent], b: &[Parent]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
-            let (x, y) = (&a.fingerprint, &b.fingerprint);
-            a.path == b.path
-                && x.device == y.device
-                && x.inode == y.inode
-                && x.mode == y.mode
-                && x.uid == y.uid
-                && x.gid == y.gid
+            a.path == b.path && a.fingerprint.same_identity_and_access(&b.fingerprint)
         })
 }
 
@@ -206,6 +208,89 @@ fn parent_record(file: &File, path: &Path) -> Result<Parent> {
     })
 }
 
+pub(crate) struct PrivateDirectorySnapshot {
+    directory: File,
+    parents: Vec<Parent>,
+}
+
+impl PrivateDirectorySnapshot {
+    pub(crate) fn open(path: &Path, held: &File) -> Result<Self> {
+        let parent = parent_handle(path)?;
+        if parent.missing {
+            return Err(Error::Invalid("transaction folder is missing".into()));
+        }
+        let directory = File::from(
+            fs::openat(
+                &parent.directory,
+                &parent.name,
+                DIRECTORY_FLAGS,
+                Mode::empty(),
+            )
+            .map_err(|e| io_error("open transaction folder without following links", path, e))?,
+        );
+        let record = parent_record(&directory, path)?;
+        let held =
+            fs::fstat(held).map_err(|e| io_error("inspect held transaction folder", path, e))?;
+        if !record
+            .fingerprint
+            .same_identity_and_access(&Fingerprint::from_stat(&held))
+            || record.fingerprint.uid != rustix::process::geteuid().as_raw()
+            || record.fingerprint.mode & 0o077 != 0
+        {
+            return Err(Error::Invalid(
+                "transaction folder replaced or permissions changed".into(),
+            ));
+        }
+        let mut parents = parent.parents;
+        parents.push(record);
+        Ok(Self { directory, parents })
+    }
+
+    pub(crate) fn verify_named(&self) -> Result<()> {
+        let (record, ancestors) = self.parents.split_last().expect("opened directory");
+        let parent = parent_handle(&record.path)?;
+        if parent.missing || !same_parent_identity_and_access(ancestors, &parent.parents) {
+            return Err(Error::Invalid(
+                "transaction folder parent replaced or permissions changed".into(),
+            ));
+        }
+        let named = fs::statat(&parent.directory, &parent.name, AtFlags::SYMLINK_NOFOLLOW)
+            .map_err(|e| io_error("recheck named transaction folder", &record.path, e))?;
+        if !record
+            .fingerprint
+            .same_identity_and_access(&Fingerprint::from_stat(&named))
+        {
+            return Err(Error::Invalid(
+                "transaction folder replaced or permissions changed".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn with_entry_parent<T>(
+    path: &Path,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+    observe: impl FnOnce(Option<&File>, &std::ffi::OsStr, &[Parent]) -> Result<T>,
+) -> Result<T> {
+    if let Some(snapshot) = snapshot {
+        validate_output_path(path)?;
+        let record = snapshot.parents.last().expect("opened directory");
+        let name = path
+            .file_name()
+            .filter(|_| path.parent() == Some(&record.path))
+            .ok_or_else(|| Error::Invalid("expected a direct transaction folder entry".into()))?;
+        observe(Some(&snapshot.directory), name, &snapshot.parents)
+    } else {
+        let handle = parent_handle(path)?;
+        observe(
+            (!handle.missing).then_some(&handle.directory),
+            &handle.name,
+            &handle.parents,
+        )
+    }
+}
+
 /// Output formats intentionally reject non-UTF-8 paths rather than corrupting their identity.
 pub fn validate_output_path(path: &Path) -> Result<()> {
     validate_absolute(path)?;
@@ -219,20 +304,39 @@ pub fn validate_output_path(path: &Path) -> Result<()> {
 
 /// Hash only owned, single-link regular files. Never read directory/special/link contents.
 pub fn inspect(path: &Path, hash: bool) -> Result<Entry> {
-    let handle = parent_handle(path)?;
+    inspect_in(path, hash, None)
+}
+
+pub(crate) fn inspect_in(
+    path: &Path,
+    hash: bool,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+) -> Result<Entry> {
+    with_entry_parent(path, snapshot, |directory, name, parents| {
+        inspect_at(path, hash, directory, name, parents)
+    })
+}
+
+fn inspect_at(
+    path: &Path,
+    hash: bool,
+    directory: Option<&File>,
+    name: &std::ffi::OsStr,
+    parents: &[Parent],
+) -> Result<Entry> {
     let mut entry = Entry {
         path: path.to_owned(),
         kind: Kind::Missing,
         fingerprint: None,
-        parents: handle.parents.clone(),
+        parents: parents.to_vec(),
         link_target: None,
         sha256: None,
         sensitive: sensitive_path(path),
     };
-    if handle.missing {
+    let Some(directory) = directory else {
         return Ok(entry);
-    }
-    let stat = match fs::statat(&handle.directory, &handle.name, AtFlags::SYMLINK_NOFOLLOW) {
+    };
+    let stat = match fs::statat(directory, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
         Err(rustix::io::Errno::NOENT) => return Ok(entry),
         Err(e) => return Err(io_error("inspect file", path, e)),
@@ -245,7 +349,7 @@ pub fn inspect(path: &Path, hash: bool) -> Result<Entry> {
     };
     let fingerprint = Fingerprint::from_stat(&stat);
     if entry.kind == Kind::Symlink {
-        let target = fs::readlinkat(&handle.directory, &handle.name, Vec::new())
+        let target = fs::readlinkat(directory, name, Vec::new())
             .map_err(|e| io_error("read link", path, e))?;
         let target = PathBuf::from(OsString::from_vec(target.into_bytes()));
         if target.to_str().is_none() {
@@ -254,7 +358,7 @@ pub fn inspect(path: &Path, hash: bool) -> Result<Entry> {
             ));
         }
         entry.link_target = Some(target);
-        let after = fs::statat(&handle.directory, &handle.name, AtFlags::SYMLINK_NOFOLLOW)
+        let after = fs::statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
             .map_err(|e| io_error("recheck link", path, e))?;
         if fingerprint != Fingerprint::from_stat(&after) {
             return Err(Error::Invalid("link changed during observation".into()));
@@ -266,7 +370,7 @@ pub fn inspect(path: &Path, hash: bool) -> Result<Entry> {
         && fingerprint.uid == rustix::process::geteuid().as_raw()
         && !entry.sensitive
     {
-        let bytes = read_checked(&handle, path, &fingerprint)?;
+        let bytes = read_at_checked(directory, name, path, &fingerprint, MAX_CONTENT)?;
         entry.sensitive = sensitive_content(&bytes);
         if !entry.sensitive {
             entry.sha256 = Some(format!("{:x}", Sha256::digest(&bytes)));
@@ -339,14 +443,28 @@ pub(crate) fn read_at_checked(
 
 /// Read a manifest through the same no-follow boundary. Contents are never in snapshots.
 pub fn read_manifest(path: &Path) -> Result<(crate::Manifest, Entry)> {
-    let (bytes, entry) = read_manifest_bytes(path)?;
+    read_manifest_in(path, None)
+}
+
+pub(crate) fn read_manifest_in(
+    path: &Path,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+) -> Result<(crate::Manifest, Entry)> {
+    let (bytes, entry) = read_manifest_bytes_in(path, snapshot)?;
     let text =
         std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("manifest must be UTF-8".into()))?;
     Ok((crate::Manifest::parse(text)?, entry))
 }
 
 pub(crate) fn read_manifest_bytes(path: &Path) -> Result<(Vec<u8>, Entry)> {
-    let entry = inspect(path, false)?;
+    read_manifest_bytes_in(path, None)
+}
+
+fn read_manifest_bytes_in(
+    path: &Path,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+) -> Result<(Vec<u8>, Entry)> {
+    let mut entry = inspect_in(path, false, snapshot)?;
     let fp = entry
         .fingerprint
         .as_ref()
@@ -358,12 +476,12 @@ pub(crate) fn read_manifest_bytes(path: &Path) -> Result<(Vec<u8>, Entry)> {
         .ok_or_else(|| {
             Error::Invalid("manifest must be an owned regular file without hard links".into())
         })?;
-    let handle = parent_handle(path)?;
-    if !same_parent_identity_and_access(&handle.parents, &entry.parents) {
-        return Err(Error::Invalid("manifest folder changed during read".into()));
-    }
-    let bytes = read_checked(&handle, path, fp)?;
-    let mut entry = entry;
+    let bytes = with_entry_parent(path, snapshot, |directory, name, parents| {
+        let directory = directory
+            .filter(|_| same_parent_identity_and_access(parents, &entry.parents))
+            .ok_or_else(|| Error::Invalid("manifest folder changed during read".into()))?;
+        read_at_checked(directory, name, path, fp, MAX_CONTENT)
+    })?;
     entry.sha256 = Some(format!("{:x}", Sha256::digest(&bytes)));
     Ok((bytes, entry))
 }
@@ -534,22 +652,28 @@ pub(crate) fn sensitive_content(bytes: &[u8]) -> bool {
 
 /// Enumerate names through a retained no-follow directory descriptor, with a hard limit.
 pub(crate) fn names(path: &Path, limit: usize) -> Result<Vec<OsString>> {
-    let handle = parent_handle(path)?;
-    if handle.missing {
-        return Ok(vec![]);
-    }
-    let directory = File::from(
-        fs::openat(
-            &handle.directory,
-            &handle.name,
-            DIRECTORY_FLAGS,
-            Mode::empty(),
-        )
-        .map_err(|e| io_error("open discovery directory without following links", path, e))?,
-    );
+    names_in(path, limit, None)
+}
+
+pub(crate) fn names_in(
+    path: &Path,
+    limit: usize,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+) -> Result<Vec<OsString>> {
+    with_entry_parent(path, snapshot, |directory, name, _| {
+        let Some(directory) = directory else {
+            return Ok(vec![]);
+        };
+        let directory = fs::openat(directory, name, DIRECTORY_FLAGS, Mode::empty())
+            .map_err(|e| io_error("open discovery directory without following links", path, e))?;
+        directory_names(&File::from(directory), path, limit)
+    })
+}
+
+fn directory_names(directory: &File, path: &Path, limit: usize) -> Result<Vec<OsString>> {
     let mut names = vec![];
-    let dir = fs::Dir::read_from(&directory)
-        .map_err(|e| io_error("read discovery directory", path, e))?;
+    let dir =
+        fs::Dir::read_from(directory).map_err(|e| io_error("read discovery directory", path, e))?;
     for item in dir {
         let item = item.map_err(|e| io_error("read discovery entry", path, e))?;
         let name = item.file_name().to_bytes();
