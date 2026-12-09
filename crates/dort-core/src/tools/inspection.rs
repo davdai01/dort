@@ -331,10 +331,10 @@ fn command(d: &Description) -> Command {
     match d.query {
         Query::BrewFormulae => {
             command
+                .env_remove("XDG_CONFIG_HOME")
                 .env("HOMEBREW_NO_AUTO_UPDATE", "1")
                 .env("HOMEBREW_NO_ANALYTICS", "1")
-                .env("HOMEBREW_NO_ENV_HINTS", "1")
-                .env("HOMEBREW_NO_INSTALL_FROM_API", "1");
+                .env("HOMEBREW_NO_ENV_HINTS", "1");
         }
         Query::NpmGlobals => {}
     }

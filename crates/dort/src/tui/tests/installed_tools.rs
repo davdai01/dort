@@ -309,9 +309,17 @@ fn installed_packages_project_selected_metadata_while_paging_the_list() {
             })
         })
         .collect::<Vec<_>>();
-    f.program("brew", &format!("case \"$*\" in\n'info --json=v2 --installed --formula') printf '%s' '{}' ;;\n*) exit 90;;\nesac", serde_json::json!({"formulae": formulae})));
+    f.program(
+        "brew",
+        &format!(
+            "case \"$*\" in\n'info --json=v2 --installed --formula')\nif [ \"${{HOMEBREW_NO_INSTALL_FROM_API-unset}}\" = 1 ] || [ \"${{XDG_CONFIG_HOME-unset}}\" != unset ]; then\nprintf '%s' '{}'\nelse\nprintf '%s' '{}'\nfi ;;\n*) exit 90;;\nesac",
+            serde_json::json!({"formulae": &formulae[..11]}),
+            serde_json::json!({"formulae": formulae}),
+        ),
+    );
     let mut app = app(&f, false);
     inspect(&f, &mut app);
+    assert_eq!(app.tools_view.installed.rows().len(), 80);
     assert_review_list_navigation(
         &mut app,
         |t, i| matches!(t, Target::ToolsRow(n) if i == n),
