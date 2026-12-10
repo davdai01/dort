@@ -28,7 +28,10 @@ impl App {
                 requested,
                 apply: true,
             }),
-            Intent::Submit(Form::Check) => self.check_task(true, false),
+            Intent::Submit(Form::Check) => Some(Task::Check {
+                manifest: Some(self.standalone_manifest()?),
+                requested: self.shell.check_profiles.clone(),
+            }),
             Intent::Submit(form @ (Form::KeepId | Form::RemoveId)) => {
                 if self.shell.unmanage_id.is_empty() {
                     self.shell.form_feedback =
@@ -569,15 +572,23 @@ impl App {
                 self.inventory.details = true;
                 self.details_scroll = 0;
             }
-            Action::Profiles => return self.check_task(false, true),
-            Action::CheckCurrent => return self.check_task(false, false),
+            Action::CheckCurrent => {
+                return Some(Task::Check {
+                    manifest: None,
+                    requested: vec![],
+                });
+            }
             Action::CheckStandalone => {
                 self.tab = Tab::Checks;
                 self.shell.overlay = Some(Overlay::Form(Form::Check));
             }
             Action::StandaloneProfiles => {
                 self.shell.overlay = Some(Overlay::Form(Form::Check));
-                return self.check_task(true, true);
+                return Some(Task::Profiles {
+                    manifest: self.standalone_manifest()?,
+                    requested: self.shell.check_profiles.clone(),
+                    apply: false,
+                });
             }
             Action::Refresh if self.tab == Tab::Git => return self.git_task(),
             Action::Refresh => return Some(self.refresh_task()),

@@ -39,7 +39,7 @@ pub fn profile_details(picker: &ProfilePicker) -> Text<'static> {
     let choices = &picker.report.choices;
     let effective: std::collections::BTreeSet<_> =
         choices.mandatory.iter().chain(&picker.requested).collect();
-    let mut lines = vec![section("Temporary profiles | Never persisted")];
+    let mut lines = vec![section("Standalone profile additions")];
     if let Some(name) = choices.known.iter().nth(picker.selected) {
         lines.push(fact("Selected", name));
         lines.push(fact(
@@ -54,21 +54,13 @@ pub fn profile_details(picker: &ProfilePicker) -> Text<'static> {
         lines.push(fact("Selected", "Apply additions (validation only)"));
     }
     lines.push(Line::raw(
-        "Apply validates before changing this session. Esc keeps current profiles.",
+        "Apply validates additions for this manifest check. Esc keeps the current selection.",
     ));
     names(&mut lines, "Requested additions", &picker.requested);
     names(&mut lines, "Effective union", effective);
     lines.push(Line::raw("Base is always active."));
     lines.push(Line::default());
     lines.push(section("Profile sources"));
-    lines.push(fact(
-        "Scope",
-        if picker.standalone {
-            "standalone manifest only"
-        } else {
-            "repository file/check scope"
-        },
-    ));
     lines.push(fact(
         "Manifest",
         picker.report.manifest.to_str().unwrap_or("Unavailable"),
@@ -184,11 +176,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
     let (scope, title, details) = match overlay {
         Overlay::Profiles(picker) => (
             Scope::Profiles,
-            if picker.standalone {
-                "Standalone profiles"
-            } else {
-                "Repository profiles"
-            },
+            "Standalone profiles",
             profile_details(picker),
         ),
         Overlay::Repositories { selected } => (

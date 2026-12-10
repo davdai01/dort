@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Save a repository profile choice and reopen Dort. A temporary addition lasts for the TUI session. A CLI flag applies to one invocation.
+- Save a profile choice and reopen Dort to check that it stays selected.
 - Clone and register into a new folder without applying its files or tools.
 - Review one ordered environment plan. Check and resume an uncertain install without repeating it.
 - Abandon an unfinished environment run without changing completed work.
@@ -14,7 +14,7 @@ In **Overview → Profiles**, select a profile and choose **Local choice**. Pick
 
 In **Overview**, choose **Clone repository**. Press `Tab` to enter a **Git source** and **New folder**. Approve **Clone and register**. Confirm clone leaves home destinations untouched. A kept invalid clone can offer **Repair manifest** and then **Review attach**.
 
-Choose **Review environment**. If the plan needs tool results, use **Check environment** (`C`). Review the commands, choose **Run checks**, and verify Dort saves the results and returns to the plan without installing anything or applying links. Approve **Run environment** separately and read the result, and press Esc. In **Files → Managed**, choose **F2 More → Refresh data and history**. Verify the link on disk and **Linked** in the refreshed list. After a stopped run, open **Environment run** in **Recovery**. Scroll to the end of each review before approving.
+Open **Overview → Environment** (`3`). Check that the plan distinguishes item headings, statuses, and blockers. If the plan needs tool results, use **Check environment** (`C`). Review the commands, choose **Run checks**, and verify Dort saves the results and returns to the plan without installing anything or applying links. Approve **Run environment** separately and read the result, and press Esc. In **Files → Managed**, choose **F2 More → Refresh data and history**. Verify the link on disk and **Linked** in the refreshed list. After a stopped run, open **Environment run** in **Recovery**. Scroll to the end of each review before approving.
 
 ## Driving it with the harness
 
@@ -26,7 +26,7 @@ python3 scripts/test.py full
 
 The CLI cases are `saved_profile_off_keeps_installed_link_and_temporary_flag_wins_once`, `clone_review_and_invalid_manifest_keep_home_targets_untouched`, `environment_plan_stops_on_uncertain_result_and_resumes_without_repeating_installs`, and `environment_process_interruption_leaves_durable_intent_and_never_replays`. The TUI cases are `saved_profiles_requires_review_then_reopens_from_local_configuration`, `clone_form_review_registers_without_creating_home_link`, and `environment_review_and_resume_check_tools_before_touching_editor`. They use the production input and approval handlers, a real local Git source, and a disposable Homebrew fixture. The environment cases read the actual link and verify that each package installs once.
 
-For TUI recovery, create a disposable run with `drive.py new`. Use the `support/environment.toml` and `support/environment-brew.sh` fixtures under `crates/dort/tests/` to stop a run after `a` is confirmed and `b` is uncertain. In **Recovery**, open **Environment run**, choose **Abandon run**, inspect the review, then cancel. Check that neither the run record nor provider call log changed. Open the review again and confirm. Check that the old record is archived in the repository's private `environment` directory, the completed `a` command and package remain, and no new provider command ran. Open **Review environment** and verify it requires **Check environment** before retry. The CLI interruption test `environment_abandon_archives_and_requires_fresh_check_and_install_close` also proves that a fresh check alone cannot bypass an unresolved journal.
+For TUI recovery, create a disposable run with `drive.py new`. Use the `support/environment.toml` and `support/environment-brew.sh` fixtures under `crates/dort/tests/` to stop a run after `a` is confirmed and `b` is uncertain. In **Recovery**, open **Environment run**, choose **Abandon run**, inspect the review, then cancel. Check that neither the run record nor provider call log changed. Open the review again and confirm. Check that the old record is archived in the repository's private `environment` directory, the completed `a` command and package remain, and no new provider command ran. Open **Overview → Environment** and verify it requires **Check environment** before retry. The CLI interruption test `environment_abandon_archives_and_requires_fresh_check_and_install_close` also proves that a fresh check alone cannot bypass an unresolved journal.
 
 For manifest recovery, clone a local Git source whose `dort.toml` contains `schema = 1` and a legacy `ubuntu` key. Confirm clone publishes the folder but does not register it. Choose **Repair manifest** on the clone result and inspect the `ubuntu`/`linux` diff. Verify the draft opens for the clone without asking for its path. Cancel and compare the original bytes. Approve a new review, then compare the private `before.toml` to the original and verify the repaired manifest parses. Confirm the registry is unchanged until a separate attach.
 

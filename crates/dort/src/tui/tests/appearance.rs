@@ -25,13 +25,13 @@ fn fixture() -> App {
     let mut app = App::new(false);
     app.complete(Ok(Output::Data(Data {
         repository: Some("/synthetic/root".into()),
-        files: vec![("é".into(), "synthetic metadata".into())],
+        files: vec![("accent-mapping".into(), "synthetic metadata".into())],
         managed: vec![ManagedRow {
             pinned: None,
-            id: "é".into(),
+            id: "accent-mapping".into(),
             mode: dort_core::model::FileMode::Link,
             source: Some("/synthetic/source".into()),
-            target: "/synthetic/target".into(),
+            target: "/synthetic/é".into(),
             state: "Blocked",
             source_kind: "Regular",
             target_kind: "Directory",
@@ -165,7 +165,7 @@ fn compatible_cells_preserve_geometry_raw_mouse_identity_and_textual_states() {
             // Terminal fallback does not change the request ID.
             let task = app.activate(super::shell::Action::Remove);
             assert!(
-                matches!(task,Some(Task::Files(dort_core::planner::Request::Unmanage { ref id, .. })) if id == "é")
+                matches!(task,Some(Task::Files(dort_core::planner::Request::Unmanage { ref id, .. })) if id == "accent-mapping")
             );
             assert!(app.confirmation.is_none());
         }

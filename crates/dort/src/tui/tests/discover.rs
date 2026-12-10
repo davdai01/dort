@@ -346,8 +346,7 @@ fn explicit_next_task_waits_for_the_same_owned_passive_worker() {
     let f = Fixture::new();
     let mut app = f.app();
     let read = discover_content::next(&mut app).unwrap();
-    let mut worker =
-        Some(super::events::Worker::start(read, f.host.clone(), None, vec![]).unwrap());
+    let mut worker = Some(super::events::Worker::start(read, f.host.clone(), None).unwrap());
     let mut queued = None;
     super::dispatch(Task::History, &f.host, &mut app, &mut worker, &mut queued).unwrap();
     assert!(app.is_busy() && worker.is_some());

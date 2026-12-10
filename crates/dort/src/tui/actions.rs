@@ -927,7 +927,7 @@ pub enum Task {
         requested: Vec<String>,
     },
     Profiles {
-        manifest: Option<PathBuf>,
+        manifest: PathBuf,
         requested: Vec<String>,
         apply: bool,
     },
@@ -1023,7 +1023,6 @@ pub enum Output {
     Profiles {
         report: Box<crate::services::CheckReport>,
         requested: Vec<String>,
-        standalone: bool,
         apply: bool,
     },
     Selected(Option<PathBuf>, Data),
@@ -1417,22 +1416,14 @@ pub fn perform_scoped_with_install_progress(
             apply,
         } => {
             let local = LocalConfig::load(host)?;
-            let standalone = manifest.is_some();
-            let path = match manifest {
-                Some(path) => path,
-                None => local
-                    .select_repository(repository.as_deref())?
-                    .join("dort.toml"),
-            };
             let report = Box::new(if apply {
-                crate::services::check_manifest(host, &local, path, &requested)?
+                crate::services::check_manifest(host, &local, manifest, &requested)?
             } else {
-                crate::services::profile_picker(host, &local, path, &requested)?
+                crate::services::profile_picker(host, &local, manifest, &requested)?
             });
             Ok(Output::Profiles {
                 report,
                 requested,
-                standalone,
                 apply,
             })
         }

@@ -1,6 +1,7 @@
 //! Read-only dashboards built from typed data.
 use super::{app::App, components as ui, input::Target, shell::Action};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 use ratatui::{
     Frame,
     layout::Rect,
@@ -14,8 +15,8 @@ use ui::reader::{field, section};
 fn metric(label: &'static str, value: impl ToString, style: Style) -> Metric {
     let value = value.to_string();
     let compact = match label {
-        "Repository" | "Manifest" => value.clone(),
-        "History blockers" | "Blockers" => format!("Blocked writes: {value}"),
+        "Manifest" => value.clone(),
+        "Blockers" => format!("Blocked writes: {value}"),
         _ => format!("{label} {value}"),
     };
     Metric {
@@ -60,51 +61,26 @@ fn count(value: Option<usize>) -> String {
         .unwrap_or_else(|| "Unknown".into())
 }
 
-pub(super) fn overview_controls(app: &App) -> [ui::ActionButton; 2] {
-    if app.registered_repository() {
-        [
-            ui::ActionButton {
-                label: Action::EnvironmentPlan.label(),
-                key: "e",
-                target: Target::Action(Action::EnvironmentPlan),
-            },
-            ui::ActionButton {
-                label: Action::ProfilesPage.label(),
-                key: "s",
-                target: Target::Action(Action::ProfilesPage),
-            },
-        ]
-    } else {
-        [
-            ui::ActionButton {
-                label: "Create or attach",
-                key: "n",
-                target: Target::Action(Action::Init),
-            },
-            ui::ActionButton {
-                label: Action::Clone.label(),
-                key: "l",
-                target: Target::Action(Action::Clone),
-            },
-        ]
-    }
+pub(super) fn overview_controls(app: &App) -> impl Iterator<Item = ui::ActionButton> {
+    [
+        ui::ActionButton {
+            label: "Create or attach",
+            key: "n",
+            target: Target::Action(Action::Init),
+        },
+        ui::ActionButton {
+            label: Action::Clone.label(),
+            key: "l",
+            target: Target::Action(Action::Clone),
+        },
+    ]
+    .into_iter()
+    .filter(|_| !app.registered_repository())
 }
 
 pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
     for control in overview_controls(app) {
         app.hits.present(control);
-    }
-    app.presented(
-        if app.overview_details {
-            "Summary"
-        } else {
-            "Overview details"
-        },
-        "F3",
-        Target::Key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE)),
-    );
-    if app.overview_details {
-        app.presented("Back", "Esc", Target::Back);
     }
     let Some(data) = &app.data else {
         app.presented("Choose repository", "p", Target::Action(Action::Choose));
@@ -131,35 +107,6 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         None if root.is_none() => "Not selected",
         None => "Unknown",
     };
-    let metrics = vec![
-        metric(
-            "Repository",
-            registration,
-            if observation.and_then(|o| o.registered) == Some(true) {
-                ui::design::Tone::Neutral.style()
-            } else {
-                ui::warning()
-            },
-        ),
-        metric(
-            "Files",
-            count(files.map(|f| f.linked + f.changes + f.blocked)),
-            if files.is_some() {
-                ui::heading()
-            } else {
-                ui::warning()
-            },
-        ),
-        metric(
-            "History blockers",
-            count(blockers),
-            if blockers == Some(0) {
-                ui::heading()
-            } else {
-                ui::warning()
-            },
-        ),
-    ];
     let mut lines = Vec::new();
     if root.is_none() {
         app.presented("Choose repository", "p", Target::Action(Action::Choose));
@@ -178,12 +125,7 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         ));
     } else if let Some(root) = root {
         let path = root.to_str().unwrap_or("Unavailable non-UTF-8 root");
-        let path = if app.overview_details {
-            path.to_owned()
-        } else {
-            ui::clip(path, area.width.saturating_sub(14))
-        };
-        lines.push(field("Repository", &path, Tone::Neutral));
+        lines.push(field("Repository", path, Tone::Neutral));
         lines.push(field(
             "Registration",
             registration,
@@ -216,107 +158,92 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
     }
     if let Some(result) = &app.result.message {
         start_section(&mut lines, "Last result");
-        let limit = if app.overview_details { usize::MAX } else { 2 };
-        lines.extend(
-            result
-                .lines()
-                .take(limit)
-                .map(|line| note(line, Tone::Neutral)),
-        );
+        lines.extend(result.lines().map(|line| note(line, Tone::Neutral)));
     }
-    if app.overview_details {
-        start_section(&mut lines, "Active files");
-        if let Some(files) = files {
-            lines.push(fact("Linked", files.linked));
-            lines.push(field(
-                "Needs apply",
-                &files.changes.to_string(),
-                if files.changes > 0 {
-                    Tone::Attention
-                } else {
-                    Tone::Neutral
-                },
-            ));
-            lines.push(field(
-                "Blocked mappings",
-                &files.blocked.to_string(),
-                if files.blocked > 0 {
-                    Tone::Error
-                } else {
-                    Tone::Neutral
-                },
-            ));
-            if files.plan_blocked {
-                lines.push(field("Apply plan", "Blocked", Tone::Error));
-            }
-            lines.push(Line::raw(
-                "Files shows source and target. Apply covers every active file.",
-            ));
-        } else {
-            lines.push(note("File counts unavailable.", Tone::Attention));
-        }
-        lines.push(note(
-            "Writes need a fresh review. A failed write may leave partial effects.",
-            Tone::Attention,
-        ));
-        start_section(&mut lines, "Repository and history");
-        lines.push(fact(
-            "Effective profiles",
-            if files.is_some() {
-                data.profiles.join(", ")
+    start_section(&mut lines, "Active files");
+    if let Some(files) = files {
+        lines.push(fact("Linked", files.linked));
+        lines.push(field(
+            "Needs apply",
+            &files.changes.to_string(),
+            if files.changes > 0 {
+                Tone::Attention
             } else {
-                "Unknown (files unavailable)".into()
+                Tone::Neutral
             },
         ));
-        lines.push(fact("Selected by", app.origin));
-        lines.push(fact(
-            "Registered repositories",
-            count(observation.and_then(|o| o.registry_count)),
+        lines.push(field(
+            "Blocked mappings",
+            &files.blocked.to_string(),
+            if files.blocked > 0 {
+                Tone::Error
+            } else {
+                Tone::Neutral
+            },
         ));
-        lines.push(fact(
-            "Operations",
-            count(data.history_error.is_none().then_some(data.history.len())),
-        ));
-        if blockers == Some(0) {
-            lines.push(fact("Blocked writes", 0));
+        if files.plan_blocked {
+            lines.push(field("Apply plan", "Blocked", Tone::Error));
         }
         lines.push(Line::raw(
-            "Templates, secrets, sync and Git writes need other tools.",
+            "Files shows source and target. Apply covers every active file.",
         ));
-        if let Some(observation) = observation {
-            lines.push(fact(
-                "Host",
-                format!(
-                    "{:?} / {:?}",
-                    observation.host.platform, observation.host.architecture
-                ),
-            ));
-            if let Some(error) = &observation.configuration_error {
-                lines.push(field("Config unavailable", error, Tone::Attention));
-            }
-        }
-        if let Some(error) = &data.history_error {
-            lines.push(field("History unavailable", error, Tone::Attention));
-        }
-        if let Some(error) = &data.files_error {
-            lines.extend(error.lines().map(|line| note(line, Tone::Attention)));
-        }
-    } else if root.is_some() {
-        lines.push(fact("Profiles", data.profiles.join(", ")));
+    } else {
+        lines.push(note("File counts unavailable.", Tone::Attention));
+    }
+    lines.push(note(
+        "Writes need a fresh review. A failed write may leave partial effects.",
+        Tone::Attention,
+    ));
+    start_section(&mut lines, "Repository and history");
+    lines.push(fact(
+        "Effective profiles",
+        if files.is_some() {
+            data.profiles.join(", ")
+        } else {
+            "Unknown (files unavailable)".into()
+        },
+    ));
+    lines.push(fact("Selected by", app.origin));
+    lines.push(fact(
+        "Registered repositories",
+        count(observation.and_then(|o| o.registry_count)),
+    ));
+    lines.push(fact(
+        "Operations",
+        count(data.history_error.is_none().then_some(data.history.len())),
+    ));
+    if blockers == Some(0) {
+        lines.push(fact("Blocked writes", 0));
+    }
+    lines.push(Line::raw(
+        "Templates, secrets, sync and Git writes need other tools.",
+    ));
+    if let Some(observation) = observation {
         lines.push(fact(
-            "Files",
-            files.map_or_else(
-                || "Unknown".into(),
-                |files| {
-                    format!(
-                        "{} linked / {} changes / {} blocked",
-                        files.linked, files.changes, files.blocked
-                    )
-                },
+            "Host",
+            format!(
+                "{:?} / {:?}",
+                observation.host.platform, observation.host.architecture
             ),
         ));
+        if let Some(error) = &observation.configuration_error {
+            lines.push(field("Config unavailable", error, Tone::Attention));
+        }
     }
-    dashboard(frame, area, app, "Repository details", metrics, lines);
+    if let Some(error) = &data.history_error {
+        lines.push(field("History unavailable", error, Tone::Attention));
+    }
+    if let Some(error) = &data.files_error {
+        lines.extend(error.lines().map(|line| note(line, Tone::Attention)));
+    }
+    ui::reader::Reader::new(&app.hits).report(
+        frame,
+        area,
+        "Repository details",
+        Text::from(lines),
+        app.details_scroll,
+        true,
+    );
 }
 
 pub fn checks(frame: &mut Frame, area: Rect, app: &App) {

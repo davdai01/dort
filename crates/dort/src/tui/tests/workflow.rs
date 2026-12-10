@@ -219,13 +219,8 @@ fn onboarding_app(fixture: &Fixture, dry_run: bool) -> App {
 fn run_task(app: &mut App, fixture: &Fixture, task: Task) -> Option<Task> {
     app.activity = Some(super::task_surfaces::Activity::for_task(&task, app));
     app.start(super::writes(&task));
-    let result = actions::perform_scoped(
-        task,
-        &fixture.host,
-        app.repository.clone(),
-        &app.requested_profiles,
-        |_| Ok(()),
-    );
+    let result =
+        actions::perform_scoped(task, &fixture.host, app.repository.clone(), &[], |_| Ok(()));
     app.complete_task(result)
 }
 
@@ -877,7 +872,6 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run_task(&mut app, &fixture, task);
     assert_eq!(app.shell.check_profiles, ["extra"]);
-    assert!(app.requested_profiles.is_empty());
     assert!(matches!(
         app.shell.overlay,
         Some(Overlay::Form(Form::Check))
@@ -903,122 +897,6 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
     assert_eq!(app.shell.manifest_draft, "standalone-q?.toml");
     assert_eq!(app.shell.check_profiles, ["extra"]);
     assert!(!fixture.host.config_dir.exists() && !fixture.host.state_dir.exists());
-}
-
-#[test]
-fn temporary_profile_picker_opens_with_an_inactive_dependency() {
-    let fixture = Fixture::new(true);
-    fs::write(fixture.root.join("dort.toml"), "schema=1\n[profiles]\navailable=['work']\n[[tools]]\nid='formatter'\nbinary='formatter'\nprofiles=['work']\n[tools.install]\nprovider='brew'\npackage='formatter'\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\nrequires=['formatter']\n").unwrap();
-    let config = fs::read(fixture.host.local_config_path()).unwrap();
-    let mut app = onboarding_app(&fixture, false);
-    let task = key(&mut app, KeyCode::Char('T')).unwrap();
-    run_task(&mut app, &fixture, task);
-    assert!(matches!(
-        app.shell.overlay,
-        Some(super::shell::Overlay::Profiles(_))
-    ));
-    key(&mut app, KeyCode::Down);
-    key(&mut app, KeyCode::Char(' '));
-    let task = key(&mut app, KeyCode::Enter).unwrap();
-    let refresh = run_task(&mut app, &fixture, task).unwrap();
-    run_task(&mut app, &fixture, refresh);
-    assert_eq!(app.requested_profiles, ["work"]);
-    assert_eq!(fs::read(fixture.host.local_config_path()).unwrap(), config);
-    assert!(!fixture.host.home.join(".editor").exists());
-}
-
-#[test]
-fn temporary_profiles_are_mandatory_union_and_drive_full_inventory_and_plans() {
-    use super::shell::Overlay;
-    let fixture = Fixture::new(true);
-    fs::write(fixture.root.join("dort.toml"), "schema=1\n[profiles]\navailable=['defaults','platform','local','extra']\ndefault=['defaults']\n[profiles.platform]\nlinux=['platform']\n[[files]]\nid='extra'\nsource='source'\ntarget='~/.extra'\nmode='link'\nprofiles=['extra']\n").unwrap();
-    let config_path = fixture.host.local_config_path();
-    let config = fs::read_to_string(&config_path)
-        .unwrap()
-        .replace("active_profiles = []", "active_profiles = ['local']");
-    fs::write(&config_path, &config).unwrap();
-    let mut app = onboarding_app(&fixture, false);
-    assert_eq!(app.data.as_ref().unwrap().managed[0].state, "Not selected");
-    let task = key(&mut app, KeyCode::Char('T')).unwrap();
-    run_task(&mut app, &fixture, task);
-    let Overlay::Profiles(picker) = app.shell.overlay.as_ref().unwrap() else {
-        panic!("profiles")
-    };
-    assert_eq!(
-        picker
-            .report
-            .choices
-            .mandatory
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["base", "defaults", "local", "platform"]
-    );
-    let screen = super::tests::render(&app, 48, 14);
-    assert!(screen.contains("› [x] base") && screen.contains("Mandatory"));
-    key(&mut app, KeyCode::Char(' ')); // base cannot be removed
-    let Overlay::Profiles(picker) = app.shell.overlay.as_ref().unwrap() else {
-        panic!("profiles")
-    };
-    assert!(picker.requested.is_empty());
-    key(&mut app, KeyCode::Down); // defaults
-    key(&mut app, KeyCode::Down); // extra
-    key(&mut app, KeyCode::Char(' '));
-    for _ in 0..3 {
-        key(&mut app, KeyCode::Down);
-    } // Rows only; Enter applies without focusing a button.
-    assert!(super::tests::has_action(&app, "Apply additions"));
-    let task = key(&mut app, KeyCode::Enter).unwrap();
-    let refresh = run_task(&mut app, &fixture, task).unwrap();
-    run_task(&mut app, &fixture, refresh);
-    assert_eq!(app.requested_profiles, ["extra"]);
-    assert_eq!(app.data.as_ref().unwrap().files[0].0, "extra");
-    let task = key(&mut app, KeyCode::Char('a')).unwrap();
-    run_task(&mut app, &fixture, task);
-    let super::actions::Pending::Files(plan) = &app.preview.as_ref().unwrap().pending else {
-        panic!("files")
-    };
-    let local = dort_core::local::LocalConfig::load(&fixture.host).unwrap();
-    let expected = dort_core::planner::plan(
-        crate::services::observe(
-            &fixture.host,
-            &local,
-            None,
-            &["extra".into()],
-            Request::Apply,
-        )
-        .unwrap(),
-    );
-    assert_observation_parity(plan, &expected);
-    assert!(plan.inputs.active_profiles.contains("extra"));
-    key(&mut app, KeyCode::Esc);
-    let task = key(&mut app, KeyCode::Char('C')).unwrap();
-    run_task(&mut app, &fixture, task);
-    assert!(
-        app.check
-            .as_ref()
-            .unwrap()
-            .0
-            .active_profiles
-            .contains("extra")
-    );
-    // Returning to even the same registered root invalidates optional scope additions.
-    key(&mut app, KeyCode::Char('p'));
-    key(&mut app, KeyCode::Down);
-    let task = key(&mut app, KeyCode::Enter).unwrap();
-    run_task(&mut app, &fixture, task);
-    assert!(app.requested_profiles.is_empty() && app.check.is_none());
-    assert_eq!(fs::read_to_string(&config_path).unwrap(), config);
-    assert!(
-        crate::services::check_manifest(
-            &fixture.host,
-            &local,
-            fixture.root.join("dort.toml"),
-            &["unknown".into()]
-        )
-        .is_err()
-    );
-    assert!(!fixture.host.home.join(".extra").exists());
 }
 
 fn choose_action(app: &mut App, query: &str) {
@@ -1176,33 +1054,9 @@ fn candidate_search_retains_raw_selection_and_does_not_change_manual_drafts() {
 }
 
 #[test]
-fn failed_profile_union_leaves_prior_scope_and_invalid_inventory_is_not_empty_success() {
+fn invalid_inventory_is_not_empty_success() {
     let fixture = Fixture::new(false);
-    fs::write(
-        fixture.root.join("dort.toml"),
-        "schema=1\n[profiles]\navailable=['extra']\n",
-    )
-    .unwrap();
     let mut app = onboarding_app(&fixture, false);
-    app.repository = Some(fixture.root.clone());
-    let task = key(&mut app, KeyCode::Char('T')).unwrap();
-    run_task(&mut app, &fixture, task);
-    key(&mut app, KeyCode::Down);
-    key(&mut app, KeyCode::Char(' ')); // extra
-    // Revalidate on Apply: a later manifest edit makes the requested name unknown.
-    fs::write(fixture.root.join("dort.toml"), "schema=1\n").unwrap();
-    key(&mut app, KeyCode::Down);
-    let task = key(&mut app, KeyCode::Enter).unwrap();
-    run_task(&mut app, &fixture, task);
-    let screen = render(&app, 80, 24);
-    assert!(
-        screen.contains("extra")
-            && screen.contains("Needs attention")
-            && !screen.contains("Try again"),
-        "{screen}"
-    );
-    assert!(app.error.is_none() && app.requested_profiles.is_empty());
-    key(&mut app, KeyCode::Esc); // picker -> destination
     fs::write(fixture.root.join("dort.toml"), "bad manifest").unwrap();
     let data = actions::load(&fixture.host, Some(&fixture.root)).unwrap();
     assert!(data.files_error.is_some() && data.history_error.is_none());
@@ -1261,7 +1115,7 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
 }
 
 #[test]
-fn overview_summary_counts_match_the_shared_full_scope_plan_without_creating_state() {
+fn overview_counts_match_the_shared_full_scope_plan_without_creating_state() {
     let fixture = Fixture::new(false);
     let data = actions::load(&fixture.host, Some(&fixture.root)).unwrap();
     let local = dort_core::local::LocalConfig::load(&fixture.host).unwrap();
@@ -1361,7 +1215,7 @@ fn create_profile_and_map_existing_repository_file_without_deploying() {
         }
         key(app, KeyCode::Esc);
     };
-    assert!(click_label(&mut app, 100, 24, "s Profiles").is_none());
+    assert!(click_label(&mut app, 100, 24, "2 Profiles").is_none());
     assert!(click_label(&mut app, 100, 24, "n New profile").is_none());
     type_text(&mut app, "work");
     let form = super::tests::render(&app, 80, 24);
@@ -1424,7 +1278,7 @@ fn profile_edit_rename_and_delete_use_the_selected_name() {
     let path = f.root.join("dort.toml");
     fs::write(&path, "schema=1\n[profiles]\navailable=['unused', 'work']\n[profiles.platform]\nlinux=['work']\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\nprofiles=['work']\n").unwrap();
     let mut app = onboarding_app(&f, false);
-    assert!(click_label(&mut app, 140, 24, "s Profiles").is_none());
+    assert!(click_label(&mut app, 140, 24, "2 Profiles").is_none());
     let base = super::tests::render(&app, 140, 24);
     assert!(base.contains("base: On (always on)") && !base.contains("Delete profile"));
     let pick = |app: &mut App, name, label| {
@@ -1641,15 +1495,26 @@ fn contextual_workflows_remain_reachable_after_resize() {
     let overview = render(&app, 48, 14);
     let footer = overview.lines().last().unwrap();
     assert!(
-        footer.contains("e Env plan") && footer.contains("s Profiles"),
+        !footer.contains("Env plan") && !footer.contains("Profiles"),
         "{overview}"
     );
-    assert!(click_label(&mut app, 48, 14, "s Profiles").is_none());
+    assert!(overview.contains("Repository details") && overview.contains("Active files"));
+    assert!(!footer.contains("F3"));
+    for code in ['e', 's'] {
+        assert!(key(&mut app, KeyCode::Char(code)).is_none());
+        assert_eq!(render(&app, 48, 14), overview);
+    }
+    assert!(click_label(&mut app, 48, 14, "2 Profiles").is_none());
     let profiles = render(&app, 48, 14);
     assert!(
         profiles.contains("Overview / Profiles") && profiles.contains("n New profile"),
         "{profiles}"
     );
+    assert!(!profiles.lines().last().unwrap().contains("Esc"));
+    assert!(!super::tests::has_action(&app, "Temporary profiles"));
+    assert!(key(&mut app, KeyCode::Esc).is_none());
+    assert!(render(&app, 48, 14).contains("Repository details"));
+    assert!(key(&mut app, KeyCode::Char('2')).is_none());
     assert!(click_label(&mut app, 48, 14, "n New profile").is_none());
     assert!(render(&app, 48, 14).contains("Profile name"));
 
@@ -1700,13 +1565,54 @@ fn contextual_workflows_remain_reachable_after_resize() {
 }
 
 #[test]
+fn managed_tree_displays_destination_names_and_marks_mapping_ids() {
+    use super::tests::click_label;
+    let f = Fixture::new(true);
+    fs::write(f.root.join("dort.toml"), "schema=1\n[[files]]\nid='editor-mapping'\nsource='source'\ntarget='~/.config/editor.conf'\nmode='link'\n[[files]]\nid='shell-mapping'\nsource='source'\ntarget='~/.config/shell.conf'\nmode='link'\n").unwrap();
+    let mut app = onboarding_app(&f, false);
+    key(&mut app, KeyCode::Char('f'));
+    click_label(&mut app, 48, 14, "[>] .config");
+    let compact = render(&app, 48, 14);
+    assert!(
+        compact.contains("[v] .config") && compact.contains("[ ] editor.conf"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("STATE") && compact.contains("Needs apply"),
+        "{compact}"
+    );
+    assert!(
+        !compact.contains("DESTINATION") && !compact.contains("editor-mapping"),
+        "{compact}"
+    );
+    click_label(&mut app, 48, 14, "[ ] editor.conf");
+    assert!(render(&app, 48, 14).contains("[x] editor.conf"));
+    click_label(&mut app, 48, 14, "[v] .config");
+    assert!(!render(&app, 48, 14).contains("editor.conf"));
+    click_label(&mut app, 48, 14, "[>] .config");
+    let reopened = render(&app, 48, 14);
+    assert!(reopened.contains("[x] editor.conf") && reopened.contains("[ ] shell.conf"));
+    assert!(matches!(key(&mut app, KeyCode::Char('A')),
+        Some(Task::Batch(dort_core::batch::Request::Apply(ids))) if ids == ["editor-mapping"]));
+    click_label(&mut app, 48, 14, "editor.conf");
+    key(&mut app, KeyCode::Enter);
+    let details = render(&app, 140, 24);
+    assert!(
+        details.contains("editor-mapping")
+            && details.contains("Destination")
+            && details.contains(".config/editor.conf"),
+        "{details}"
+    );
+}
+
+#[test]
 fn saved_profiles_requires_review_then_reopens_from_local_configuration() {
     let f = Fixture::new(true);
     let manifest = f.root.join("dort.toml");
     fs::write(&manifest, "schema=1\n[profiles]\navailable=['work']\ndefault=['work']\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\nprofiles=['work']\n").unwrap();
     let mut app = App::new(false);
     app.complete(Ok(Output::Data(actions::load(&f.host, None).unwrap())));
-    let show = |app: &mut App| super::tests::click_label(app, 100, 24, "s Profiles");
+    let show = |app: &mut App| super::tests::click_label(app, 100, 24, "2 Profiles");
     assert!(show(&mut app).is_none());
     assert!(super::tests::render(&app, 80, 24).contains("work: On (repository default)"));
     key(&mut app, KeyCode::Down);

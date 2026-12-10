@@ -363,6 +363,7 @@ fn managed_prerequisites_route_to_environment_without_running_tools_or_files() {
         assert!(matches!(task, Task::Environment { resume: false }));
         run(&f, app, task);
         assert!(app.preview.as_ref().unwrap().text.contains("Requires: b"));
+        assert!(super::tests::has_action(app, "Back"));
         assert!(super::tests::approve_ready(app, 48, 14).is_none());
         assert!(f.calls().is_empty());
         assert!(!f.host.home.join(".editor").exists());
@@ -413,6 +414,13 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
             Some(super::actions::Pending::FullCheck(_))
         ));
         assert!(app.tab == tab);
+        assert!(super::tests::has_action(app, "Back"));
+        assert_style(
+            &buffer(app, 180, 24),
+            "Check environment",
+            Color::Cyan,
+            Modifier::BOLD,
+        );
         assert!(key(app, KeyCode::Enter).is_none());
         let approved = super::tests::approve_ready(app, 80, 24).unwrap();
         run(&f, app, approved);
@@ -422,9 +430,37 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
         ));
     };
     key(&mut app, KeyCode::Char('o'));
-    let task = super::tests::click_label(&mut app, 100, 24, "e Review environment").unwrap();
+    let task = super::tests::click_label(&mut app, 100, 24, "3 Environment").unwrap();
     run(&f, &mut app, task);
-    assert!(app.preview.as_ref().unwrap().text.contains("Requires: b"));
+    assert!(!super::tests::has_action(&app, "Back"));
+    assert!(key(&mut app, KeyCode::Esc).is_none());
+    assert!(render(&app, 80, 24).contains("Repository details"));
+    let task = key(&mut app, KeyCode::Char('3')).unwrap();
+    run(&f, &mut app, task);
+
+    use super::design_tests::{assert_style, buffer};
+    use ratatui::style::{Color, Modifier};
+    let preview = app.preview.as_ref().unwrap();
+    let screen = render(&app, 300, 50);
+    for line in preview.text.lines().filter(|line| !line.is_empty()) {
+        assert!(screen.contains(line), "missing environment line: {line}");
+    }
+    let styled = buffer(&app, 300, 50);
+    assert_style(&styled, "Environment plan", Color::Cyan, Modifier::BOLD);
+    assert_style(&styled, "1. a:", Color::Reset, Modifier::BOLD);
+    assert_style(&styled, "Repository:", Color::DarkGray, Modifier::empty());
+    assert_style(&styled, "Blocked:", Color::Red, Modifier::BOLD);
+    let original = app.appearance;
+    app.appearance = super::appearance::Appearance::classify(Some("vt100"), None, None, None, None);
+    let mono = buffer(&app, 300, 50);
+    assert_style(
+        &mono,
+        "Environment plan",
+        Color::Reset,
+        Modifier::BOLD | Modifier::UNDERLINED,
+    );
+    assert_style(&mono, "Blocked:", Color::Reset, Modifier::BOLD);
+    app.appearance = original;
     assert!(f.calls().is_empty());
     check(&mut app, true);
     assert_eq!(f.calls(), "Q");

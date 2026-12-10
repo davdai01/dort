@@ -551,8 +551,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         list_area
             .width
             .saturating_sub(adoption_width + kind_width + 4)
-    } else {
+    } else if generated {
         list_area.width.saturating_mul(32) / 100
+    } else {
+        list_area.width.saturating_sub(17)
     };
     let indent_limit = usize::from(name_width.saturating_sub(15) / 2).min(12);
     let collection = if app.discovering() {
@@ -576,11 +578,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     } else {
         Collection::new(
             [
-                Constraint::Percentage(32),
-                Constraint::Length(13),
                 Constraint::Min(4),
+                Constraint::Length(13),
+                Constraint::Length(0),
             ],
-            Header::Heading(["FILE", "STATE", "DESTINATION"]),
+            Header::Heading(["FILE", "STATE", ""]),
         )
     }
     .titled(&title, focused);
@@ -596,8 +598,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let previous = rows.len();
         #[cfg(test)]
         FORMATTED_ROWS.with(|count| count.set(count.get() + 1));
+        let name = node
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("unavailable");
         let prefix = format!(
-            "{}{} {}",
+            "{}{} {name}",
             "  ".repeat(node.depth.min(indent_limit)),
             if node.branch {
                 let folded = if app.discovering() {
@@ -614,18 +621,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 "[x]"
             } else {
                 "[ ]"
-            },
-            node.path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("unavailable")
+            }
         );
         if node.branch {
-            rows.push(Row::new(vec![
-                Cell::from(ui::inline(&prefix)).style(ui::heading()),
-                Cell::from(""),
-                Cell::from("Dir").style(kind_style(&Kind::Directory)),
-            ]));
+            let mut cells = vec![Cell::from(ui::inline(&prefix)).style(ui::heading())];
+            if app.discovering() {
+                cells.extend([
+                    Cell::from(""),
+                    Cell::from("Dir").style(kind_style(&Kind::Directory)),
+                ]);
+            }
+            rows.push(Row::new(cells));
         } else if let Some(i) = node.raw {
             if app.discovering() {
                 if let Some(c) = app
@@ -648,51 +654,23 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                     ]));
                 }
             } else if let Some(data) = &app.data {
-                if let Some(row) = data.managed.get(i) {
-                    rows.push(Row::new(vec![
-                        Cell::from(if generated {
-                            ui::inline(&row.id)
-                        } else {
-                            format!(
-                                "{}{} {}",
-                                "  ".repeat(node.depth.min(indent_limit)),
-                                if super::tree::marked(app, node) {
-                                    "[x]"
-                                } else {
-                                    "[ ]"
-                                },
-                                ui::inline(&row.id)
-                            )
-                        }),
-                        if generated {
+                if generated {
+                    if let Some(row) = data.managed.get(i) {
+                        rows.push(Row::new([
+                            Cell::from(ui::inline(&row.id)),
                             Cell::from(if row.source.is_some() {
                                 "Template file"
                             } else {
                                 "In dort.toml"
-                            })
-                        } else {
-                            Cell::from(row.state).style(ui::state(row.state))
-                        },
-                        Cell::from(ui::inline(
-                            node.path
-                                .file_name()
-                                .and_then(|p| p.to_str())
-                                .unwrap_or("unavailable"),
-                        )),
-                    ]));
-                } else if let Some((id, _)) = data.files.get(i) {
-                    rows.push(Row::new(vec![
-                        Cell::from(format!(
-                            "{} {}",
-                            if super::tree::marked(app, node) {
-                                "[x]"
-                            } else {
-                                "[ ]"
-                            },
-                            ui::inline(id)
-                        )),
-                        Cell::from("Unknown"),
-                        Cell::from(""),
+                            }),
+                            Cell::from(ui::inline(name)),
+                        ]));
+                    }
+                } else {
+                    let state = data.managed.get(i).map_or("Unknown", |row| row.state);
+                    rows.push(Row::new([
+                        Cell::from(ui::inline(&prefix)),
+                        Cell::from(state).style(ui::state(state)),
                     ]));
                 }
             }

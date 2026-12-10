@@ -7,8 +7,8 @@
 - **Create**: absent path → staged Git repo plus a minimal manifest.
 - **Attach**: existing Git tree with `dort.toml` → validate, register, select.
 - **Register and select**: writes `$XDG_CONFIG_HOME/dort/local.toml`.
-- **Overview** (`o`): repository path, profiles, file counts, history blockers.
-- **Repository details** (`F3`) and **Profiles** (`T`).
+- **Overview** (`o`): repository path, active profiles, file counts, and history blockers.
+- **Profiles** (`2`) and **Environment** (`3`): local pages in Overview.
 
 ## How to get to it (user POV)
 
@@ -28,8 +28,12 @@ dort --yes init /path/to/existing-repository
 ```sh
 python3 .pi/skills/verify-dort/drive.py new my-proof
 python3 .pi/skills/verify-dort/drive.py tui my-proof --label overview \
-  "wait:loaded." "snap:overview"
+  "wait:loaded." "wait:Active files" "snap:overview" \
+  "send:'2'" "wait:Profile definitions" "snap:profiles" \
+  "send:'3'" "wait:Environment plan" "snap:environment"
 ```
+
+Check the Overview footer for no Summary toggle or links to Profiles and Environment. Profiles and Environment have no Back button. Use `1`, `2`, and `3` to switch between the pages.
 
 Attaching an existing tree by hand:
 

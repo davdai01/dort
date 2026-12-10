@@ -5,7 +5,7 @@ Adopt a real file from HOME into the repository, and manage the resulting link. 
 ## Sub-features
 
 - **Discover** (`2`): hidden `$HOME` entries and `$HOME/.config` entries, not repository sources. Marks entries Eligible / Group / Ignored.
-- **Managed** (`1`): active mappings with their link state.
+- **Managed** (`1`): active files grouped by destination folder, with their link state.
 - **Ignored paths** (`3`): exclusions.
 - **Adopt**: copy one regular file into `files/`, add a base-profile mapping, replace the destination with a symlink.
 - **Add file mapping** (`n` from Managed): save a mapping for an existing repository source, then use Apply to link it.
@@ -53,6 +53,8 @@ TUI reach, same run:
 python3 .pi/skills/verify-dort/drive.py tui my-proof --label discover \
   "wait:loaded." "send:'f'" "wait:Managed" "send:'2'" "wait:Discover" "snap:discover"
 ```
+
+For a nested destination, adopt a file such as `$HOME/.config/example/theme.conf` with a mapping ID such as `theme-mapping`. In **Managed**, check that `.config`, `example`, and `theme.conf` appear in the **File** column and the leaf is **Linked**. Fold and reopen `example`. Select `theme.conf` and check the details for its mapping ID and destination.
 
 ## TUI adoption versus mapping
 

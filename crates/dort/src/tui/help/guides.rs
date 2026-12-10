@@ -19,7 +19,6 @@ const TOOL_COMMAND: &str = "Enter the executable name, such as rg. Use a name wi
 const TOOL_DEPENDENCIES: &str = "Press F4 for Dependencies. Open Required tools to select other declared tools. For npm, open npm runtime tool and choose the declared Node tool.";
 const TOOL_PACKAGE: &str = "Choose Homebrew or npm. Package is the formula name, such as ripgrep, or npm package name, such as @scope/name. Leave Version blank for the package manager's default. Both accept latest. Only npm accepts an exact version such as 1.2.3.";
 const SEARCH_FOLDERS: &str = "Enter absolute folder paths separated by colons, such as /opt/homebrew/bin:/usr/bin. Dort searches them for commands.";
-const TEMP_PROFILES: &str = "Base and other mandatory profiles stay on. Use Space to add or remove optional profiles, then Enter to validate the selection. Esc keeps the old choices.";
 const REVIEW_TAIL: &str = "Scroll to the end to see the approval action. If the review is blocked or Preview only, read the reason and go back to change the inputs.";
 const GIT_PATCH: &str = "Select an entry and press Enter to open or focus its patch. Use F3 for metadata such as the path or rename. Dort reads only the selected preview and drops it when you leave. Git inspection makes no changes.";
 
@@ -29,13 +28,9 @@ impl Topic {
             Self::Overview => {
                 guide!("Overview", "Start with a repository, the folder Dort uses to store and share your settings. Choose repository (Ctrl-P) to open one, or use Create/attach to set one up.";
                     "Bring a file into Dort" => "Open Files, then Discover. Select a regular file to adopt. Dort shows where it will copy the file and what link will replace the original before you approve.",
+                    "Read the counts" => "Linked files point to the expected source. Needs apply counts links that need work. Blocked mappings have a conflict. Open Files to see why.",
                     "Find other work" => "Use Tools to check or install packages listed by the repository. Use Git to see repository changes. Use Recovery to inspect earlier operations and see what you can undo.",
-                    "Use a repository you already have" => "Open Profiles to choose groups of files and tools. Open Checks to validate the manifest, the repository's dort.toml file. Review environment to see tool and file changes for this machine.",
-                )
-            }
-            Self::OverviewDetails => {
-                guide!("Repository details", "Check which folder Dort is using, how it was selected and which profiles are active. Read the file counts before reviewing a change.";
-                    "Read the counts" => "Linked files already point to the expected source. Needs apply counts links that need work. Blocked mappings have a conflict. Open Files to see the reasons, or press F3 for Summary.",
+                    "Use a repository you already have" => "Open Profiles to choose groups of files and tools. Open Checks to validate the repository's dort.toml file. Open Environment to see tool and file changes for this machine.",
                 )
             }
             Self::Discover => {
@@ -62,7 +57,7 @@ impl Topic {
                 )
             }
             Self::Managed => {
-                guide!("Managed files", "A mapping tells Dort which repository file to link into your home folder. Select a mapping and press Enter to inspect its source, destination and status.";
+                guide!("Managed files", "The tree shows where files go on this machine. Select a file and press Enter to see the mapping ID, repository source and link status.";
                     "Read status" => "Linked means the destination points to the expected source. Needs apply means it is not in place yet. Blocked means Dort found a conflict. Read the reason in Details before applying.",
                     "Template files" => "Press 5 to open Templates. Press 4 for Generated.",
                     "Choose which files to apply" => "Apply reviews the active profiles, even with a filter on screen. To review a subset, press Space to mark the mappings and use Apply marked. Marks can be hidden by the filter.",
@@ -485,7 +480,7 @@ impl Topic {
             }
             Self::Profiles => {
                 guide!("Profiles", "A profile is a named group of files and tools. Base is always on. Select a profile to see whether it is active and which defaults or local choice apply.";
-                    "Choose where it applies" => "Local choice saves an override on this machine. Edit profile defaults updates the repository for all hosts or a platform. Temporary profiles adds groups for this session only.",
+                    "Choose where it applies" => "Local choice saves an override on this machine. Edit profile defaults updates the repository for all hosts or a platform.",
                     "Manage profile names" => "Use New profile to create a group. Rename profile updates declarations that use the old name. Delete profile is available only for unused groups.",
                 )
             }
@@ -494,15 +489,9 @@ impl Topic {
                     "Set up or use the saved choice" => "Use registered active repository opens the saved local choice if valid. Create/attach opens a draft for a separate setup review. Choosing a repository here does not change the startup preference.",
                 )
             }
-            Self::TemporaryProfiles => {
-                guide!("Temporary profiles", "Add groups of files and tools for this session. The list shows which profiles you can add and which are already mandatory.";
-                    "Choose additions" => TEMP_PROFILES,
-                    "Save a local preference instead" => "To make a choice that lasts after you exit, open Profiles and use Local choice.",
-                )
-            }
             Self::StandaloneProfiles => {
                 guide!("Standalone profiles", "Choose extra groups for this standalone manifest check. These choices are for the check only. Your repository and its profiles stay as they were.";
-                    "Choose additions" => TEMP_PROFILES,
+                    "Choose additions" => "Base and other mandatory profiles stay on. Use Space to add or remove optional profiles, then Enter to validate the selection. Esc keeps the old choices.",
                 )
             }
             Self::Ignored => {
