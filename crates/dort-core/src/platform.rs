@@ -1,5 +1,6 @@
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::{ffi::OsStr, os::unix::process::CommandExt, process::Command};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,4 +53,15 @@ impl Architecture {
             arch => Err(Error::Invalid(format!("unsupported architecture: {arch}"))),
         }
     }
+}
+
+/// Builds a command that reports process-start errors.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    if cfg!(all(target_os = "linux", target_arch = "s390x")) {
+        // QEMU s390x loses posix_spawn exec errors. The hook selects fork/exec.
+        // SAFETY: the callback is empty, so it is async-signal-safe.
+        unsafe { command.pre_exec(|| Ok(())) };
+    }
+    command
 }

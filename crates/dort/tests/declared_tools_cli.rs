@@ -420,7 +420,8 @@ fn interrupted_environment() -> Fixture {
     let _ = child.kill();
     child.wait().unwrap();
     fs::remove_file(f.host.home.join("hold-b")).unwrap();
-    assert!(reached && wait("provider-done"));
+    assert!(reached, "provider did not start");
+    assert!(wait("provider-done"), "provider did not finish");
     f
 }
 

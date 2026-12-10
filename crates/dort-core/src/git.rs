@@ -464,7 +464,7 @@ impl Git {
     }
 
     fn command(&self, root: &Path) -> Command {
-        let mut command = Command::new(&self.executable);
+        let mut command = crate::platform::command(&self.executable);
         command
             .env_clear()
             .env("HOME", "/no-external-programs")
