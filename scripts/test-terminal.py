@@ -959,10 +959,9 @@ def run():
             session.edit_fields('TARGET')
             session.click_label('Review read-only preview')
             session.wait(b"Not completed")
-            session.click_action('Try again')  # Fresh read/preview intent, never execution.
-            session.settle()
-            session.wait(b"Not completed")
-            session.click_action('Back')
+            footer = session.screen.text().splitlines()[-1]
+            assert footer.split() == [b'Enter', b'Done', b'F1', b'Help'], footer
+            session.click_action('Done')
             session.settle()
             session.wait(b".q?config")
             assert b"private-body-marker" not in session.screen.text(), "Discover content entered retained adoption/error UI"
@@ -1310,10 +1309,11 @@ def run():
             session.send(b"y")
             session.wait(b"Operation result")
             session.wait(b"Everything is up to date.")
-            session.more_action('Refresh data')
+            session.wait(b'Enter Done')
             session.settle()
-            session.wait(b"Everything is up to date.")
-            session.click_action('Back')
+            footer = session.screen.text().splitlines()[-1]
+            assert footer.split() == [b'Enter', b'Done', b'F1', b'Help'], footer
+            session.click_action('Done')
             session.settle()
             assert b"Operation result" not in session.screen.text()
             session.send(b"q")
@@ -1321,7 +1321,7 @@ def run():
         assert retained == {str(path.relative_to(state)): hashlib.sha256(path.read_bytes()).digest()
                             for path in state.rglob("*.json")}, "No-op/receipt refresh changed history"
         assert target.is_symlink() and (repo / "source").read_text() == "ordinary settings\n"
-        print("PASS compact no-op receipt, read-only refresh and clicked Back without a journal")
+        print("PASS compact no-op receipt with Done and Help, without a journal")
 
         with (state / "dort/lock").open("r+b") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1336,7 +1336,7 @@ def run():
                 session.settle()
                 assert b"Possible partial effects" in session.screen.text(), "Risk scrolled out of view"
                 assert b"Retry execution" not in session.screen.text()
-                session.more_action('Refresh data')  # Must work while the writer lock is held.
+                session.click_action('Done')
                 session.wait(b"Earlier write failed:")
                 session.destination("Recovery")
                 session.wait(b"Blocked writes: 0")
@@ -1346,7 +1346,7 @@ def run():
         assert retained == {str(path.relative_to(state)): hashlib.sha256(path.read_bytes()).digest()
                             for path in state.rglob("*.json")}, "Failed-write feedback replayed execution"
         assert target.is_symlink() and (repo / "source").read_text() == "ordinary settings\n"
-        print("PASS compact failed-write risk, safe refresh and Recovery while the writer lock is held")
+        print("PASS compact failed-write risk and Recovery while the writer lock is held")
 
         with Session([binary, "tui"], env) as session:
             session.wait(b"loaded.")
@@ -1372,8 +1372,8 @@ def run():
             session.send(b"y")
             session.wait(b"Operation result")
             assert not target.exists() and not target.is_symlink()
-            # Return from the retained receipt before navigating.
-            session.click_action('Back')
+            # Close the receipt before navigating.
+            session.click_action('Done')
             # A new action needs a new actual preview and confirmation.
             session.destination("Overview")
             session.send(b"a")

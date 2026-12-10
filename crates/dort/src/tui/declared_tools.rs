@@ -559,7 +559,7 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
                 app.details_scroll,
                 false,
             );
-        action(app, "Done", "Enter", KeyCode::Enter);
+        ui::done(&app.hits);
         return true;
     }
     if !state.result_open {
@@ -605,7 +605,7 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
             app.details_scroll,
             false,
         );
-    action(app, "Done", "Enter", KeyCode::Enter);
+    ui::done(&app.hits);
     true
 }
 fn draw_tool(

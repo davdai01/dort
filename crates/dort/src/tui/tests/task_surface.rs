@@ -1,6 +1,6 @@
 //! Actual input/cell tests for metadata-only task feedback; no filesystem access.
 use super::{
-    actions::{Completion, Data, Output, Retry, Task},
+    actions::{Completion, Data, Output, Task},
     app::{App, Tab},
     task_surfaces::{Activity, Progress},
     tests::render,
@@ -8,45 +8,23 @@ use super::{
 use ratatui::{
     Terminal,
     backend::TestBackend,
-    crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     style::Color,
 };
 fn key(app: &mut App, code: KeyCode) -> Option<Task> {
     app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14)
 }
-fn click(app: &mut App, label: &str) -> Option<Task> {
-    use super::{input::Target, task_surfaces::Control};
-    let wanted = match label {
-        "[Try again" | "[Refresh" => Control::Retry,
-        "[Recovery" => Control::Recovery,
-        "[Back" => Control::Back,
-        _ => panic!("unknown feedback action"),
-    };
-    let matches = |target| {
-        matches!(
-            (target, wanted),
-            (Target::Feedback(Control::Retry), Control::Retry)
-                | (Target::Feedback(Control::Recovery), Control::Recovery)
-                | (Target::Feedback(Control::Back), Control::Back)
-        )
-    };
-    render(app, 48, 14);
-    let position = (0..14)
-        .flat_map(|y| (0..48).map(move |x| (x, y)))
-        .find(|(x, y)| app.hits.target(*x, *y).is_some_and(matches));
-    let Some((x, y)) = position else {
-        return super::tests::more_target(app, matches);
-    };
-    app.mouse(
-        MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: x,
-            row: y,
-            modifiers: KeyModifiers::NONE,
-        },
-        48,
-        14,
-    )
+fn assert_done_footer(screen: &str) {
+    assert_eq!(
+        screen
+            .lines()
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["Enter", "Done", "F1", "Help"],
+        "{screen}"
+    );
 }
 fn task_cells(app: &mut App) -> String {
     let mut joined = String::new();
@@ -123,25 +101,17 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
     assert!(render(&app, 48, 14).contains("Exit requested"));
 }
 #[test]
-fn read_failure_buttons_retry_only_retained_intent_and_back_retains_draft() {
+fn read_failure_done_keeps_draft_without_retrying() {
     let mut app = App::new(false);
-    let raw = std::path::PathBuf::from("/synthetic/q?manifest\u{1b}[31m");
     app.shell.choose_draft = "retained-q?/scope".into();
-    let task = Task::Check {
-        manifest: Some(raw.clone()),
-        requested: vec!["dev".into()],
-    };
-    app.retry = task.retry_intent();
-    begin(&mut app, &task, false);
-    app.complete(Err("sanitized failure\nsecond diagnostic line".into()));
-    let text = render(&app, 48, 14);
-    assert!(text.contains("Not completed") && text.contains("sanitized failure"));
-    let retry = click(&mut app, "[Try again").unwrap();
-    assert!(matches!(retry, Task::Check { manifest: Some(path), .. } if path == raw));
-    app.retry = Some(Retry::Refresh);
     begin(&mut app, &Task::Refresh, false);
-    app.complete(Err("again".into()));
-    assert!(click(&mut app, "[Back").is_none());
+    app.complete(Err("sanitized failure\nsecond diagnostic line".into()));
+    let screen = render(&app, 48, 14);
+    assert!(screen.contains("Not completed") && screen.contains("sanitized failure"));
+    assert_done_footer(&screen);
+    assert!(key(&mut app, KeyCode::Char('R')).is_none());
+    assert!(app.error.is_some());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
     assert!(app.error.is_none());
     assert_eq!(app.shell.choose_draft, "retained-q?/scope");
     assert!(!app.write_warning);
@@ -198,7 +168,6 @@ fn unresolved_active_root_is_not_presented_as_a_frozen_old_observation() {
 fn failed_write_pins_risk_after_back_and_reads_and_never_retries_execution() {
     let mut app = App::new(false);
     app.repository = Some("/synthetic/original-scope".into());
-    app.retry = Some(Retry::Discover); // Must be removed even if a caller retained an old read.
     begin(&mut app, &Task::Refresh, true);
     app.complete(Err("lock or guard refusal".into()));
     let mut terminal = Terminal::new(TestBackend::new(48, 14)).unwrap();
@@ -214,20 +183,18 @@ fn failed_write_pins_risk_after_back_and_reads_and_never_retries_execution() {
             .any(|c| c.symbol() == "P" && c.fg == Color::Red)
     );
     assert!(render(&app, 48, 14).contains("Possible partial effects"));
-    assert!(app.retry.is_none() && app.preview.is_none());
+    assert!(app.preview.is_none());
     for _ in 0..20 {
         key(&mut app, KeyCode::PageDown);
         assert!(render(&app, 48, 14).contains("Possible partial effects"));
     }
-    assert!(matches!(click(&mut app, "[Refresh"), Some(Task::Refresh)));
-    begin(&mut app, &Task::Refresh, false);
-    app.complete(Ok(Output::Data(Data::default())));
-    assert!(render(&app, 48, 14).contains("Earlier write failed"));
-    begin(&mut app, &Task::Refresh, true);
-    app.complete(Err("second failure".into()));
-    assert!(matches!(click(&mut app, "[Recovery"), Some(Task::History)));
-    assert!(app.tab == Tab::Recovery);
+    assert_done_footer(&render(&app, 48, 14));
+    assert!(super::tests::click_label(&mut app, 48, 14, "Enter Done").is_none());
+    assert!(app.error.is_none());
+    assert!(app.write_warning);
     assert!(app.preview.is_none());
+    key(&mut app, KeyCode::Char('r'));
+    assert!(app.tab == Tab::Recovery);
 }
 #[test]
 fn earlier_operation_blocker_has_its_own_message_scope_and_recovery_action() {
@@ -253,7 +220,6 @@ fn earlier_operation_blocker_has_its_own_message_scope_and_recovery_action() {
                 super::actions::present(Err(dort_core::Error::RecoveryRequired(Box::new(blocker))));
             assert!(app.complete(result).is_none());
             assert!(app.failed_write && !app.write_warning);
-            assert!(app.retry.is_none());
             let screen = render(&app, width, height);
             assert!(screen.contains("Changes blocked"));
             assert!(
@@ -274,8 +240,11 @@ fn earlier_operation_blocker_has_its_own_message_scope_and_recovery_action() {
             } else {
                 "did not finish"
             }));
-            assert!(matches!(key(&mut app, KeyCode::Enter), Some(Task::History)));
-            assert!(app.tab == Tab::Recovery && app.error.is_none());
+            assert_done_footer(&render(&app, width, height));
+            assert!(key(&mut app, KeyCode::Enter).is_none());
+            assert!(app.error.is_none());
+            key(&mut app, KeyCode::Char('r'));
+            assert!(app.tab == Tab::Recovery);
         }
     }
 }
@@ -326,7 +295,8 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
         );
         for (width, height) in [(48, 14), (80, 24), (120, 30)] {
             let cells = render(&app, width, height);
-            assert!(cells.contains("Operation result") && cells.contains("Esc Back"));
+            assert!(cells.contains("Operation result"));
+            assert_done_footer(&cells);
         }
         if let Some(id) = &transaction {
             assert!(task_cells(&mut app).contains(id));
@@ -339,14 +309,8 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
         assert!(pages.contains("Operation ID") || pages.contains("Everything is up to date"));
         key(&mut app, KeyCode::Home);
         assert!(key(&mut app, KeyCode::Tab).is_none() && app.result.visible);
-        assert!(click(&mut app, "[Back").is_none());
+        assert!(super::tests::click_label(&mut app, 48, 14, "Enter Done").is_none());
         assert!(!app.result.visible && app.result.receipt.is_some());
         assert!(render(&app, 48, 14).contains("TARGET"));
-        app.result.visible = true;
-        assert!(matches!(
-            key(&mut app, KeyCode::Char('h')),
-            Some(Task::History)
-        ));
-        assert!(app.tab == Tab::Recovery);
     }
 }

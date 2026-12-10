@@ -387,12 +387,7 @@ pub(crate) fn render(
             receipt: result, ..
         } => {
             let scroll = receipt(&mut canvas, body, app, result);
-            let navigation = if scroll.limit > 0 {
-                "↑↓ Scroll"
-            } else {
-                ""
-            };
-            (scroll, "Esc  Back to workspace", navigation)
+            (scroll, "Enter  Done", "")
         }
         Screen::Browse | Screen::Filter(_) | Screen::Details => {
             let active = matches!(app.screen(), Screen::Details);

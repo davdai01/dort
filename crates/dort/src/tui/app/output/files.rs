@@ -9,6 +9,9 @@ impl App {
         if let Some(Overlay::Secrets(previous)) = &self.shell.overlay {
             page.restore_selection(previous);
         }
+        self.preview = None;
+        self.result = Default::default();
+        self.details_scroll = 0;
         self.shell.overlay = Some(Overlay::Secrets(page));
         self.status = "".into();
         None
@@ -18,10 +21,13 @@ impl App {
         &mut self,
         result: dort_core::secrets::SecretResult,
     ) -> Option<Task> {
-        if matches!(
-            result.operation,
-            dort_core::secrets::SecretOperation::Edit | dort_core::secrets::SecretOperation::Import
-        ) && let Some(Overlay::Secrets(page)) = &mut self.shell.overlay
+        if result.action != dort_core::secrets::SecretAction::Unchanged
+            && matches!(
+                result.operation,
+                dort_core::secrets::SecretOperation::Edit
+                    | dort_core::secrets::SecretOperation::Import
+            )
+            && let Some(Overlay::Secrets(page)) = &mut self.shell.overlay
         {
             page.mark_selected_saved();
         }

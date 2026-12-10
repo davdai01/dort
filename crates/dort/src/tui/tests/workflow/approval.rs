@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn review_wraps_escaped_metadata_and_returns_to_top_on_home() {
+fn review_wraps_printable_unicode_and_returns_to_top_on_home() {
     let fixture = Fixture::new(false);
     let mut app = App::new(true);
     app.complete(Ok(fixture.prepare(Request::Apply)));
@@ -10,16 +10,16 @@ fn review_wraps_escaped_metadata_and_returns_to_top_on_home() {
     let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14);
     let start = draw(&app);
     assert!(
-        start.matches("\\u{e9}").count() > 8 && !start.contains("END"),
+        start.matches('é').count() > 8 && !start.contains("END"),
         "{start}"
     );
     press(&mut app, KeyCode::End);
     assert!(draw(&app).contains("END"));
     app.resize(140, 60);
     let wide = crate::tui::tests::render(&app, 140, 60);
-    assert!(wide.contains("\\u{e9}") && wide.contains("END"));
+    assert!(wide.contains('é') && wide.contains("END"));
     press(&mut app, KeyCode::Home);
-    assert!(draw(&app).contains("\\u{e9}"));
+    assert!(draw(&app).contains('é'));
     assert!(!draw(&app).contains("END"));
     assert!(key(&mut app, KeyCode::Enter).is_none());
     assert!(!fixture.host.state_dir.exists());

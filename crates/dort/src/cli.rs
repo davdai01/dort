@@ -265,6 +265,9 @@ enum FilesCommand {
         source: PathBuf,
         #[arg(long = "profile")]
         profiles: Vec<String>,
+        /// Confirm adoption of a file that may contain a secret in plain text.
+        #[arg(long)]
+        confirm_plain_text: bool,
     },
     /// Link all changed active files as one recoverable operation.
     Apply {
@@ -565,7 +568,7 @@ fn execute(cli: &Cli) -> dort_core::Result<ExitCode> {
         Command::Environment { command } => environment::run(cli, &host, &local, command),
         Command::Profiles { command } => profiles::run(cli, &host, &local, command),
         Command::Status { profiles } | Command::Plan { profiles } => {
-            files::file_operation(cli, &host, &local, profiles, Request::Apply, false)
+            files::file_operation(cli, &host, &local, profiles, Request::Apply, false, false)
         }
         Command::Rollback {
             repository_id,

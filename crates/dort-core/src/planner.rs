@@ -218,7 +218,7 @@ fn observe_inner(
                     "Path overlaps a protected secret file.".into(),
                 ));
             }
-            observation::inspect(path, hash)
+            observation::inspect_link_file(path, hash)
         })() {
             Ok(entry) => Some(entry),
             Err(error) => {
@@ -383,6 +383,8 @@ pub struct FilePlan {
     pub note: Option<&'static str>,
     pub destructive: bool,
     pub requires_removal_acknowledgement: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub requires_plain_text_confirmation: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -411,13 +413,12 @@ fn regular(entry: &Entry, label: &str, user_id: u32, blockers: &mut Vec<String>)
             "{label} must be owned by this user, single-link, without special permission bits"
         ));
     }
-    if entry.sensitive {
-        blockers.push(format!(
-            "{label} appears sensitive; ordinary link/adoption is refused"
-        ));
-    }
     if entry.sha256.is_none() {
-        blockers.push(format!("{label} has no safe content fingerprint"));
+        if entry.sensitive {
+            blockers.push(format!("{label} appears sensitive; use Secrets in Files"));
+        } else {
+            blockers.push(format!("{label} has no safe content fingerprint"));
+        }
     }
 }
 
@@ -460,6 +461,7 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
             ),
             destructive: false,
             requires_removal_acknowledgement: false,
+            requires_plain_text_confirmation: false,
         };
         if file.pinned.is_some() || generated {
             if file.pinned.is_some() {
@@ -482,10 +484,10 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
         if let (Some(source_path), Some(source), Some(destination)) =
             (&file.source_path, &file.source, &file.destination)
         {
-            if destination.sensitive {
-                result.blockers.push(
-                    "destination appears sensitive; ordinary link operations are refused".into(),
-                );
+            if !matches!(snapshot.request, Request::Adopt { .. }) && destination.sensitive {
+                result
+                    .blockers
+                    .push("destination appears sensitive; use Secrets in Files".into());
             }
             if destination
                 .fingerprint
@@ -515,6 +517,7 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
                             .push("adoption source path appears sensitive".into());
                     }
                     result.destructive = true;
+                    result.requires_plain_text_confirmation = destination.sensitive;
                     result.effects = vec![
                         Effect::Backup {
                             path: manifest.clone(),
@@ -606,6 +609,7 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
             result.effects.clear();
             result.destructive = false;
             result.requires_removal_acknowledgement = false;
+            result.requires_plain_text_confirmation = false;
         }
         files.push(result);
     }
@@ -615,6 +619,12 @@ fn plan_inner(snapshot: Snapshot, environment: bool) -> Plan {
 impl Plan {
     pub fn has_blockers(&self) -> bool {
         self.files.iter().any(|f| !f.blockers.is_empty())
+    }
+
+    pub fn requires_plain_text_confirmation(&self) -> bool {
+        self.files
+            .iter()
+            .any(|file| file.requires_plain_text_confirmation)
     }
 
     pub fn human(&self) -> String {
@@ -653,6 +663,13 @@ impl Plan {
                     );
                 } else {
                     let _ = writeln!(text, "  Template: Inline in dort.toml");
+                }
+                if file.requires_plain_text_confirmation {
+                    let _ = writeln!(
+                        text,
+                        "Warning: {} may contain a secret. Adoption copies it into the repository as plain text.",
+                        input.target_path.display()
+                    );
                 }
                 let _ = writeln!(
                     text,

@@ -160,6 +160,51 @@ fn register_secret_only_updates_manifest_after_approval() {
 }
 
 #[test]
+fn delete_secret_backs_up_the_encrypted_copy_and_leaves_local_file() {
+    let f = Fixture::new();
+    RepositoryRegistry::register(&f.host, &WriterLock::acquire(&f.host).unwrap(), &f.repo).unwrap();
+    f.setup();
+    fs::write(f.target(), OLD).unwrap();
+    f.import().unwrap().approve().execute().unwrap();
+    let original = fs::read(f.cipher()).unwrap();
+    let prepare = || secrets::removal::Preview::prepare(&f.host, &f.repo, "settings").unwrap();
+    let preview = prepare();
+    assert!(preview.human().contains("Leave the local file"));
+    assert_eq!(fs::read(f.cipher()).unwrap(), original);
+    assert_eq!(secrets::list(&f.host, &f.repo).unwrap().len(), 1);
+
+    fs::remove_file(f.cipher()).unwrap();
+    fs::write(f.cipher(), &original).unwrap();
+    assert!(preview.approve().execute().is_err());
+    assert_eq!(fs::read(f.cipher()).unwrap(), original);
+    assert_eq!(secrets::list(&f.host, &f.repo).unwrap().len(), 1);
+
+    let backup = prepare().approve().execute().unwrap().unwrap();
+    assert!(!f.cipher().exists());
+    assert!(secrets::list(&f.host, &f.repo).unwrap().is_empty());
+    assert_eq!(fs::read(f.target()).unwrap(), OLD);
+    assert_eq!(mode(&backup), 0o600);
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    assert_eq!(f.decrypt_file(&backup), OLD);
+}
+
+#[test]
+fn delete_unsaved_secret_does_not_need_a_key_or_touch_the_local_file() {
+    let f = Fixture::new();
+    RepositoryRegistry::register(&f.host, &WriterLock::acquire(&f.host).unwrap(), &f.repo).unwrap();
+    fs::write(f.target(), OLD).unwrap();
+    let result = secrets::removal::Preview::prepare(&f.host, &f.repo, "settings")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    assert!(result.is_none());
+    assert!(secrets::list(&f.host, &f.repo).unwrap().is_empty());
+    assert_eq!(fs::read(f.target()).unwrap(), OLD);
+    assert!(!f.key().exists());
+}
+
+#[test]
 fn register_secret_rejects_invalid_or_unsafe_declarations() {
     let f = Fixture::new();
     let other = f.host.home.join("checkout");

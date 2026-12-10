@@ -153,6 +153,7 @@ pub(super) fn run(
             id,
             source,
             profiles,
+            confirm_plain_text,
         } => {
             return file_operation(
                 cli,
@@ -161,10 +162,11 @@ pub(super) fn run(
                 profiles,
                 adopt_request(target, id, source),
                 true,
+                *confirm_plain_text,
             );
         }
         FilesCommand::Apply { profiles } => {
-            return file_operation(cli, host, local, profiles, Request::Apply, true);
+            return file_operation(cli, host, local, profiles, Request::Apply, true, false);
         }
         FilesCommand::Remove { id, mode, profiles } => {
             return file_operation(
@@ -180,6 +182,7 @@ pub(super) fn run(
                     },
                 },
                 true,
+                false,
             );
         }
         FilesCommand::Discover => {
@@ -623,6 +626,7 @@ pub(super) fn file_operation(
     profiles: &[String],
     request: Request,
     write: bool,
+    confirm_plain_text: bool,
 ) -> dort_core::Result<ExitCode> {
     let removal = match &request {
         Request::Unmanage {
@@ -661,8 +665,24 @@ pub(super) fn file_operation(
             "--confirm-remove is only valid for remove mode".into(),
         ));
     }
-    approve(cli)?;
-    let approval = crate::services::FileApproval::from_plan(plan, removal.as_deref())?;
+    let approval = if plan.requires_plain_text_confirmation() {
+        if !cli.yes && interactive(cli) {
+            if !super::confirmed("Adopt into the repository as plain text? [y/N] ")? {
+                return Err(Error::Invalid("Adoption not approved".into()));
+            }
+        } else {
+            if !confirm_plain_text {
+                return Err(Error::Invalid(
+                    "File may contain a secret. Preview with --dry-run, then use --confirm-plain-text to adopt it as plain text".into(),
+                ));
+            }
+            approve(cli)?;
+        }
+        crate::services::FileApproval::from_plain_text_plan(plan)?
+    } else {
+        approve(cli)?;
+        crate::services::FileApproval::from_plan(plan, removal.as_deref())?
+    };
     let tid = approval.execute(host, |_| Ok(()))?;
     mutation_report("files", tid)?;
     Ok(ExitCode::SUCCESS)

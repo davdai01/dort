@@ -192,7 +192,7 @@ fn adoption_refuses_links_directories_special_files_hardlinks_and_sensitive_cont
         planner::plan(planner::observe(&home.host, &repo, &[], adopt()).unwrap()).has_blockers()
     );
     fs::remove_file(home.host.home.join("hard")).unwrap();
-    fs::write(&target, "password = SENSITIVE-SENTINEL").unwrap();
+    fs::write(&target, "-----BEGIN PRIVATE KEY-----\nSENSITIVE-SENTINEL").unwrap();
     let plan = planner::plan(planner::observe(&home.host, &repo, &[], adopt()).unwrap());
     assert!(plan.has_blockers());
     assert!(plan.files[0].effects.is_empty());

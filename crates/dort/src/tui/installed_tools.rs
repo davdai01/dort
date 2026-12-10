@@ -2,6 +2,7 @@
 use super::input::Hits;
 use super::{actions::Task, components as ui, input::Target, shell::edit_text};
 use crate::services::installed_tools as discovery;
+use dort_core::model::Tool;
 use ratatui::{
     Frame,
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
@@ -69,7 +70,7 @@ impl State {
     }
     pub fn key(&mut self, key: KeyEvent, dry_run: bool, hits: &Hits) -> Option<Task> {
         if self.error.is_some() {
-            if key.code == KeyCode::Esc {
+            if matches!(key.code, KeyCode::Enter | KeyCode::Esc) {
                 self.error = None;
             }
             return None;
@@ -157,6 +158,7 @@ impl State {
         row: (usize, usize),
         hits: &super::input::Hits,
         focused: bool,
+        declarations: &[Tool],
     ) {
         let Some((scope, package)) = self.current.as_ref().and_then(|c| c.package(row)) else {
             return;
@@ -170,6 +172,10 @@ impl State {
                 "From the last check. Packages may change; a package does not prove its command works.",
             ),
         ];
+        let declared = discovery::declared_as(scope, package, declarations).collect::<Vec<_>>();
+        if !declared.is_empty() {
+            lines.insert(1, ui::metadata("Declared as", &declared.join(", ")));
+        }
         if let Some(prefix) = &scope.npm_global_prefix {
             lines.push(ui::metadata("Global prefix", &prefix.display().to_string()));
         }
@@ -191,7 +197,14 @@ impl State {
                 focused,
             );
     }
-    pub fn draw(&self, frame: &mut Frame, area: Rect, dry_run: bool, hits: &super::input::Hits) {
+    pub fn draw(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        dry_run: bool,
+        hits: &Hits,
+        declarations: &[Tool],
+    ) {
         let action = |label, key, code| {
             hits.present(ui::ActionButton {
                 label,
@@ -291,7 +304,7 @@ impl State {
                 error,
                 ui::design::Tone::Attention,
             );
-            action("Back", "Esc", KeyCode::Esc);
+            ui::done(hits);
             return;
         }
         let rows = self.rows();
@@ -374,7 +387,14 @@ impl State {
             let workspace = Workspace::new(Scope::InstalledTools, body, active, true);
             workspace.bind(hits);
             if let (Some(pane), Some(row)) = (workspace.details, selected) {
-                self.draw_package(frame, pane, row, hits, active == Region::Details);
+                self.draw_package(
+                    frame,
+                    pane,
+                    row,
+                    hits,
+                    active == Region::Details,
+                    declarations,
+                );
             }
             if active == Region::Details {
                 action("Add declaration", "a", KeyCode::Char('a'));
@@ -387,6 +407,7 @@ impl State {
                 .queue_content(frame, "Installed packages")
                 .expect("visible queue");
             let capacity = ui::design::pair_capacity(list);
+            let version_status_width = (list.width / 3).clamp(20, 24).min(list.width);
             let first = self
                 .viewport
                 .start(rows.len(), capacity, selected.map(|_| self.selected));
@@ -397,6 +418,9 @@ impl State {
                 .take(capacity)
                 .filter_map(|(identity, row)| {
                     self.current.as_ref()?.package(*row).map(|(scope, p)| {
+                        let declared = discovery::declared_as(scope, p, declarations)
+                            .next()
+                            .is_some();
                         (
                             identity,
                             format!(
@@ -408,28 +432,46 @@ impl State {
                                     .map(|b| format!("npm: {}", b.runtime_tool))
                                     .unwrap_or_else(|| discovery::label(scope.query).into())
                             ),
-                            p.version.clone(),
+                            if declared {
+                                let status = " (Declared)";
+                                let version = ui::clip(
+                                    &p.version,
+                                    version_status_width.saturating_sub(status.len() as u16),
+                                );
+                                format!("{version}{status}")
+                            } else {
+                                p.version.clone()
+                            },
+                            declared,
                         )
                     })
                 })
                 .collect();
             let pairs = values
                 .iter()
-                .map(|(identity, name, version)| ui::design::PairRow {
+                .map(|(identity, name, version, _)| ui::design::PairRow {
                     identity: *identity,
                     values: [name, version],
                 })
                 .collect::<Vec<_>>();
-            ui::design::pairs(
+            ui::design::styled_pairs(
                 frame,
                 list,
                 ui::design::PairTable {
-                    headers: ["PACKAGE / MANAGER", "VERSION"],
+                    headers: ["PACKAGE / MANAGER", "VERSION / STATUS"],
                     rows: &pairs,
                     selected: self.selected,
                 },
                 hits,
                 Target::ToolsRow,
+                version_status_width,
+                |identity| {
+                    if values.get(identity - first).is_some_and(|row| row.3) {
+                        ui::design::Tone::Success
+                    } else {
+                        ui::design::Tone::Neutral
+                    }
+                },
             );
             if active == Region::Queue {
                 action("Package details", "Enter", KeyCode::Enter);

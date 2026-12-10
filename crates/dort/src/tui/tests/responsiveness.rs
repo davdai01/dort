@@ -68,7 +68,7 @@ impl Fixture {
         let task = discovery_tree::next(app).expect("passive preparation pending");
         let mut worker = None;
         super::launch(task, &self.host, app, &mut worker).unwrap();
-        assert!(!app.is_busy() && app.activity.is_none() && app.retry.is_none());
+        assert!(!app.is_busy() && app.activity.is_none());
         let output = worker.as_mut().unwrap().join().unwrap().unwrap();
         app.complete(Ok(output));
     }

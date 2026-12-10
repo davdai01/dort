@@ -205,7 +205,7 @@ fn dry_run_shrink_cancel_and_late_preparation_cannot_approve_declaration() {
     assert!(dort_core::journal::diagnose(&f.host).unwrap().is_empty());
 }
 #[test]
-fn stale_declaration_write_discards_approval_and_retry_only_prepares_new_preview() {
+fn stale_declaration_done_keeps_draft_and_fresh_review_is_required() {
     let f = Fixture::new();
     let mut app = f.app(false);
     f.review(&mut app);
@@ -214,9 +214,11 @@ fn stale_declaration_write_discards_approval_and_retry_only_prepares_new_preview
     app.start(true);
     app.complete(f.output(task).map_err(|e| actions::diagnostic(&e)));
     assert!(app.failed_write && app.preview.is_none());
-    let retry = key(&mut app, KeyCode::Char('R')).unwrap();
-    assert!(matches!(retry, Task::ToolDeclaration(_)));
-    app.complete(f.output(retry).map_err(|e| actions::diagnostic(&e)));
+    assert!(key(&mut app, KeyCode::Char('R')).is_none());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    let review = key(&mut app, KeyCode::Enter).unwrap();
+    assert!(matches!(review, Task::ToolDeclaration(_)));
+    app.complete(f.output(review).map_err(|e| actions::diagnostic(&e)));
     assert!(app.preview.is_some());
     assert!(render(&app, 80, 24).contains("Add tool declaration"));
     assert_eq!(

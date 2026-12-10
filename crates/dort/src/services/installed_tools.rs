@@ -3,6 +3,7 @@ use super::{inspection_defaults::Inputs, tools};
 use dort_core::{
     Error, Result,
     context::HostContext,
+    model::{Provider, Tool},
     observation,
     tools::inspection::{self, Query},
 };
@@ -14,6 +15,25 @@ pub fn label(query: Query) -> &'static str {
         Query::NpmGlobals => "npm",
     }
 }
+pub fn declared_as<'a>(
+    scope: &'a inspection::Description,
+    package: &'a inspection::Installation,
+    declarations: &'a [Tool],
+) -> impl Iterator<Item = &'a str> {
+    let provider = match scope.query {
+        Query::BrewFormulae => Provider::Brew,
+        Query::NpmGlobals => Provider::Npm,
+    };
+    declarations.iter().filter_map(move |tool| {
+        (tool.install.provider == provider
+            && tool.install.package == package.package
+            && scope.npm_binding.as_ref().is_none_or(|binding| {
+                tool.install.runtime_tool.as_deref() == Some(binding.runtime_tool.as_str())
+            }))
+        .then_some(tool.id.as_str())
+    })
+}
+
 const MAX_SCOPES: usize = 16;
 const MAX_RECORDS: usize = 65_536;
 #[derive(Serialize)]

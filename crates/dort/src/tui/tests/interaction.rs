@@ -152,7 +152,7 @@ fn list_enter_opens_details_and_only_explicit_review_approves_checks_once() {
     assert!(dry.tools_view.declared_details);
 }
 #[test]
-fn trusted_separators_render_but_program_path_status_metadata_stays_escaped() {
+fn unicode_typography_renders_and_unsafe_provider_metadata_stays_escaped() {
     let f = Fixture::new();
     let path = f.bin.join("provider·\u{202e}\u{1b}");
     fs::copy(f.bin.join("fake-provider"), &path).unwrap();
@@ -163,16 +163,16 @@ fn trusted_separators_render_but_program_path_status_metadata_stays_escaped() {
     app.status = "Provider metadata: · \u{202e}\u{1b}".to_owned().into();
     let s = render(&app, 320, 40);
     assert!(s.contains("Tool settings"));
-    assert!(s.contains("provider\\u{b7}"));
+    assert!(s.contains("provider·"));
     assert!(
         f.calls().is_empty(),
         "Displaying settings never executes programs"
     );
-    assert!(s.contains("\\u{b7}") && s.contains("\\u{202e}") && s.contains("\\u{1b}"));
+    assert!(s.contains('·') && s.contains("\\u{202e}") && s.contains("\\u{1b}"));
     assert!(!s.contains('\u{202e}') && !s.contains('\u{1b}'));
     app.tab = Tab::Overview; // Ordinary status still uses the escaped metadata boundary.
     let s = render(&app, 320, 40);
-    assert!(s.contains("\\u{b7}") && s.contains("\\u{202e}") && s.contains("\\u{1b}"));
+    assert!(s.contains('·') && s.contains("\\u{202e}") && s.contains("\\u{1b}"));
     app.status = "Trusted · separator".into();
     let s = render(&app, 80, 24);
     assert!(s.contains("Trusted · separator"));
@@ -182,7 +182,7 @@ fn trusted_separators_render_but_program_path_status_metadata_stays_escaped() {
     assert!(s.contains("Trusted | separator"));
     app.status = "Provider metadata: · \u{202e}\u{1b}".to_owned().into();
     let s = render(&app, 320, 40);
-    assert!(s.contains("\\u{202e}") && s.contains("\\u{b7}"));
+    assert!(s.contains("Provider metadata: | \\u{202e}"));
     assert_eq!(ui::chrome_clip("界界界", 4), "...");
 }
 #[test]

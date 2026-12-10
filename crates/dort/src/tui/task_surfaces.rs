@@ -70,13 +70,6 @@ pub struct Receipt {
     pub transaction_id: Option<String>,
     pub activity: Option<Activity>,
 }
-#[derive(Clone, Copy)]
-pub enum Control {
-    Retry,
-    Recovery,
-    Back,
-}
-
 fn request_label(request: &Request) -> &'static str {
     match request {
         Request::Apply => "Apply active mappings",
@@ -104,6 +97,7 @@ impl Activity {
         let operation = match task {
             Task::Secrets(super::secrets::Request::Add(..)) => "Check secret settings",
             Task::Secrets(super::secrets::Request::Import(..)) => "Prepare encrypted copy",
+            Task::Secrets(super::secrets::Request::Delete(..)) => "Review secret deletion",
             Task::Secrets(_) => "Read secrets",
             Task::ReviewSecretSetup(_, setup) => setup.label(),
             Task::ToolsInstalledPrepare(_) => "Prepare installed-package inspection (no execution)",
@@ -170,6 +164,7 @@ impl Activity {
             Task::ReviewCleanup(_) => "Review old versions to remove",
             Task::ReviewRestoreVersion(..) => "Review pinned version restore",
             Task::ReviewIncoming { .. } => "Review incoming fetch",
+            Task::ReviewMarkedPins(_) => "Review pin for marked files",
             Task::ReviewPin { action, .. } => match action {
                 crate::services::sync::FileAction::Pin => "Review pin",
                 crate::services::sync::FileAction::Repair => "Review pin repair",
@@ -195,6 +190,7 @@ impl Activity {
                     Approved::Sync(_) => "Pinned version change",
                     Approved::Secret(_) => "Write secret",
                     Approved::AddSecret(..) => "Save secret settings",
+                    Approved::DeleteSecret(..) => "Delete secret",
                     Approved::SecretSetup(_, setup) => setup.label(),
                     Approved::ToolDeclaration(_) => "Tool declaration",
                     Approved::Environment(_) => "Run environment",
@@ -395,7 +391,9 @@ impl Activity {
         let (operation, scope) = match pending {
             Pending::Sync(preview) => (preview.label(), vec![]),
             Pending::Secret(prepared) => (prepared.label(), vec![]),
-            Pending::AddSecret(..) => (pending.confirmation_label(), vec![]),
+            Pending::AddSecret(..) | Pending::DeleteSecret(_) => {
+                (pending.confirmation_label(), vec![])
+            }
             Pending::SecretSetup(_, setup) => (setup.label(), vec![]),
             Pending::Configuration(super::configuration::Preview::Repair(p)) => (
                 "Save repaired manifest",
@@ -605,32 +603,7 @@ fn panel(
     );
     app.hits.wheel(area, Wheel::Preview);
 }
-fn controls(_frame: &mut Frame, _area: Rect, app: &App, failed_write: bool) {
-    let choices = if failed_write {
-        vec![
-            ("Recovery", "Enter", Control::Recovery),
-            ("Refresh data", "r", Control::Retry),
-            ("Back", "Esc", Control::Back),
-        ]
-    } else if app.error.is_some() {
-        vec![
-            ("Try again", "Enter", Control::Retry),
-            ("Recovery", "h", Control::Recovery),
-            ("Back", "Esc", Control::Back),
-        ]
-    } else {
-        vec![
-            ("Done", "Enter", Control::Back),
-            ("Refresh data", "r", Control::Retry),
-            ("Recovery", "h", Control::Recovery),
-            ("Back", "Esc", Control::Back),
-        ]
-    };
-    for (label, key, control) in choices {
-        app.presented(label, key, Target::Feedback(control));
-    }
-}
-pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
+pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let width = area.width.min(88);
     let area = Rect::new(
         area.x + (area.width - width) / 2,
@@ -638,7 +611,6 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
         width,
         area.height,
     );
-    let actions = Rect::new(area.x, actions.y, width, actions.height);
     if let Some(error) = &app.error {
         if let Some(blocker) = app.failure.as_ref().and_then(|f| f.recovery.as_ref()) {
             let mut lines = vec![
@@ -665,7 +637,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
                 true,
                 lines,
             );
-            controls(frame, actions, app, true);
+            ui::done(&app.hits);
             return;
         }
         let mut lines = vec![Line::from(Span::styled("Cause", ui::heading()))];
@@ -689,9 +661,9 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             app.failure.as_ref().and_then(|f| f.activity.as_ref()),
         );
         lines.push(Line::raw(if app.failed_write {
-            "Open Recovery before trying another write. Refresh rereads current state."
+            "Open Recovery before trying another write."
         } else {
-            "Change the file or value this names, then try again. Esc returns without changing anything."
+            "Choose Done, correct the problem, then start the action again."
         }));
         panel(
             frame,
@@ -710,7 +682,7 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             app.failed_write,
             lines,
         );
-        controls(frame, actions, app, app.failed_write);
+        ui::done(&app.hits);
     } else if app.result.visible
         && let Some(receipt) = &app.result.receipt
     {
@@ -724,13 +696,6 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
         if app.is_busy() {
             lines.push(Line::raw("Refreshing read-only data. Result kept."));
         }
-        lines.push(Line::raw(
-            if receipt.operation == crate::services::sync::RESTORE_LABEL {
-                "Open Versions in Git to review another pinned version."
-            } else {
-                "Open Recovery for history. Rollback is manual."
-            },
-        ));
         panel(
             frame,
             area,
@@ -740,17 +705,21 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
             false,
             lines,
         );
-        if !app.is_busy() {
-            controls(frame, actions, app, false);
-        }
+        ui::done(&app.hits);
     } else if app.result.visible
         && let Some(result) = &app.result.message
     {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let is_record = app.environment_record_open();
         panel(
             frame,
             area,
             app,
-            "Operation result",
+            if is_record {
+                "Environment run"
+            } else {
+                "Operation result"
+            },
             &app.status,
             false,
             result
@@ -758,31 +727,25 @@ pub fn draw(frame: &mut Frame, area: Rect, actions: Rect, app: &App) {
                 .map(|line| Line::raw(line.to_owned()))
                 .collect(),
         );
-        for key in ['m', 'a', 's', 'x'] {
-            if let Some(action) = app.result_action(ratatui::crossterm::event::KeyCode::Char(key)) {
-                let label = if action == super::shell::Action::EnvironmentResume {
-                    "Review resume"
-                } else {
-                    action.label()
-                };
-                app.presented(
-                    label,
-                    match key {
-                        'm' => "m",
-                        'a' => "a",
-                        's' => "s",
-                        _ => "x",
-                    },
-                    Target::Action(action),
-                );
-            }
+        if is_record {
+            app.presented(
+                "Review resume",
+                "s",
+                Target::Action(super::shell::Action::EnvironmentResume),
+            );
+            app.presented(
+                "Review abandon",
+                "x",
+                Target::Action(super::shell::Action::EnvironmentAbandon),
+            );
+            app.presented(
+                "Done",
+                "Enter",
+                Target::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            );
+        } else {
+            ui::done(&app.hits);
         }
-        if app.data.as_ref().is_some_and(|data| {
-            data.generated_recovery.is_some() || data.conversion_recovery.is_some()
-        }) {
-            app.presented("Recovery", "h", Target::Feedback(Control::Recovery));
-        }
-        app.presented("Back", "Esc", Target::Back);
     } else if app.is_busy() {
         let mut lines = vec![];
         let progress = app.activity.as_ref().and_then(|a| a.progress.as_ref());

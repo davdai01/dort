@@ -25,9 +25,6 @@ impl App {
         } else {
             WorkState::Idle
         };
-        if result.is_ok() {
-            self.retry = None;
-        }
         if !matches!(&result, Ok(Output::Data(_) | Output::History { .. })) {
             self.result.next = None;
         }
@@ -52,6 +49,16 @@ impl App {
             ) => unreachable!(),
             Ok(Output::Secrets(page)) => self.accept_secrets(page),
             Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result),
+            Ok(Output::SecretDeleted(page, backup)) => {
+                self.accept_secrets(page);
+                let mut receipt = "Secret deleted. Local file unchanged.".to_owned();
+                if let Some(path) = backup {
+                    receipt.push_str(&format!("\nEncrypted backup: {path:?}"));
+                }
+                self.result.message = Some(receipt);
+                self.result.visible = true;
+                None
+            }
             Ok(Output::LocalInputs(id, rows)) => self.accept_local_inputs(id, rows),
             Ok(Output::LocalInputSaved(changed)) => self.accept_local_input_saved(changed),
             Ok(Output::TemplateList(rows)) => {
@@ -197,9 +204,6 @@ impl App {
             format!("Not completed: {error}\nEsc returns to the previous screen.").into()
         };
         self.preview = None;
-        if writing {
-            self.retry = None;
-        }
         self.error = Some(self.status.to_string());
         None
     }
@@ -603,6 +607,9 @@ impl App {
                     Some(crate::tui::task_surfaces::Activity::for_pending(&pending));
                 self.status = match &pending {
                     Pending::Sync(preview) if preview.blocked() => "No unused copies to remove.",
+                    _ if pending.requires_plain_text_confirmation() => {
+                        "Possible secret. Review before copying into the repository as plain text."
+                    }
                     _ if pending.adoption() => {
                         "Review all mappings; Adopt all approves this exact set once."
                     }

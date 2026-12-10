@@ -428,10 +428,18 @@ impl State {
         }
         None
     }
-    pub fn draw(&self, frame: &mut Frame, area: Rect, dry_run: bool, hits: &super::input::Hits) {
+    pub fn draw(&self, frame: &mut Frame, area: Rect, app: &super::app::App) {
+        let dry_run = app.dry_run;
+        let hits = &app.hits;
         hits.wheel(area, super::input::Wheel::Tools);
         if self.installed_open {
-            self.installed.draw(frame, area, dry_run, hits);
+            let declarations = app
+                .data
+                .as_ref()
+                .and_then(|data| data.tools.as_ref()?.as_ref().ok())
+                .map_or(&[][..], Vec::as_slice);
+            self.installed
+                .draw(frame, area, dry_run, hits, declarations);
             return;
         }
         if self.declaration_open {

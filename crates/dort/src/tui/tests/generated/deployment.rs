@@ -412,11 +412,12 @@ fn check_generated_recovery(
         "{screen}"
     );
     assert!(screen.contains("/home/.saved/file"), "{screen}");
-    assert!(screen.contains("h Recovery"), "{screen}");
-    assert!(!screen.contains("No changes were made"));
+    assert!(screen.contains("Enter Done"), "{screen}");
+    assert!(!screen.contains("h Recovery") && !screen.contains("No changes were made"));
 
-    let task = w.app.key(key(KeyCode::Char('h')), w.width, w.height);
-    assert!(matches!(task, Some(Task::History)));
+    assert!(w.app.key(key(KeyCode::Enter), w.width, w.height).is_none());
+    w.app.key(key(KeyCode::Char('r')), w.width, w.height);
+    assert!(w.app.tab == crate::tui::app::Tab::Recovery);
     w.app.complete(Ok(Output::History {
         conversion_recovery: None,
         rows: vec![],

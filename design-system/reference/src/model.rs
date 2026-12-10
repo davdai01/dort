@@ -229,7 +229,7 @@ impl App {
                 _ => scroll(&mut self.modal_scroll, key, view.scroll_limit),
             },
             Screen::Receipt { from, .. } => match key {
-                KeyCode::Esc => self.screen = return_to(*from),
+                KeyCode::Enter | KeyCode::Esc => self.screen = return_to(*from),
                 _ => scroll(&mut self.modal_scroll, key, view.scroll_limit),
             },
         }

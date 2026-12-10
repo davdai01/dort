@@ -18,7 +18,7 @@ impl App {
             {
                 Some("Choose a registered Git repository.")
             }
-            Action::Pin | Action::RepairPin | Action::SwitchToLive
+            Action::Pin | Action::PinMarked | Action::RepairPin | Action::SwitchToLive
                 if !self.registered_repository() =>
             {
                 Some("Choose a registered repository.")
@@ -205,14 +205,17 @@ impl App {
             {
                 Some("A batch can hold 32 files. Clear some marks.")
             }
-            Action::ApplyMarked | Action::KeepMarked | Action::RemoveMarked
+            Action::ApplyMarked | Action::PinMarked | Action::KeepMarked | Action::RemoveMarked
                 if self.tab != Tab::Files
                     || self.files_page != FilesPage::Managed
                     || self.inventory.managed_marks.is_empty() =>
             {
-                Some(
-                    "Mark managed files with Space. A/U/D review the batch; Apply covers every active file.",
-                )
+                Some("Mark managed files with Space before starting a batch.")
+            }
+            Action::PinMarked
+                if self.inventory.managed_marks.len() > dort_core::batch::MAX_FILES =>
+            {
+                Some("A batch can hold 32 files. Clear some marks.")
             }
             Action::Keep | Action::Remove | Action::AdoptSelected
                 if self.inventory.group.is_some() =>

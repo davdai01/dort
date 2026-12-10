@@ -21,7 +21,9 @@ pub(super) fn entry(action: Action, primary: Option<usize>) -> Entry {
     let scope = match action {
         Inspect | AdoptSelected | Keep | Remove | IgnoreSelected | Rollback | Resume | Abandon
         | ToggleMark => Scope::Item,
-        BatchAdopt | ApplyMarked | KeepMarked | RemoveMarked | ClearMarks => Scope::Marked,
+        BatchAdopt | ApplyMarked | PinMarked | KeepMarked | RemoveMarked | ClearMarks => {
+            Scope::Marked
+        }
         _ => Scope::View,
     };
     Entry {
@@ -55,6 +57,7 @@ pub fn entries(app: &App) -> Vec<Entry> {
                 Apply,
                 Keep,
                 ApplyMarked,
+                PinMarked,
                 KeepMarked,
                 RemoveMarked,
                 ToggleMark,

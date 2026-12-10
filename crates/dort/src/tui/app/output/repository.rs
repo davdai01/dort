@@ -66,9 +66,7 @@ impl App {
         run: dort_core::environment::Run,
     ) -> Option<Task> {
         self.result.receipt = None;
-        if !run.abandoned() && !run.complete() {
-            self.result.next = Some(ResultNext::RecoverRun);
-        }
+        self.result.next = None;
         self.result.message = Some(run.human());
         self.result.visible = true;
         self.details_scroll = 0;
@@ -77,7 +75,7 @@ impl App {
         } else if run.complete() {
             "Environment completed.".into()
         } else {
-            "Environment stopped. Review the run record before resuming.".into()
+            "Environment stopped. Open Environment run in Recovery to review it.".into()
         };
         self.tools_view.declared.invalidate();
         None
@@ -102,7 +100,7 @@ impl App {
         self.shell.back();
         self.result.receipt = None;
         self.result.message = Some(format!(
-            "Clone kept at {repository:?}.\n\n{reason}\n\nRepair dort.toml before attaching the repository."
+            "Clone kept at {repository:?}.\n\n{reason}\n\nChoose Done to open the manifest repair draft."
         ));
         self.result.next = Some(ResultNext::Repair(repository));
         self.result.visible = true;
@@ -118,7 +116,7 @@ impl App {
         self.shell.back();
         self.result.receipt = None;
         self.result.message = Some(format!(
-            "Saved repaired manifest. The folder is still unregistered.\n\nPrivate backup: {backup:?}\n\nReview Create/attach for this exact folder to register it."
+            "Saved repaired manifest. The folder is still unregistered.\n\nPrivate backup: {backup:?}\n\nChoose Done to review attaching this folder."
         ));
         self.result.visible = true;
         self.details_scroll = 0;

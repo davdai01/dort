@@ -260,7 +260,11 @@ impl App {
                 let (_, place) = *crate::tui::navigation::local_catalog(group).get(index)?;
                 self.go_place(place)
             }
-            Target::Feedback(control) => self.feedback(control, width, height),
+            Target::Done => self.action_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                width,
+                height,
+            ),
             Target::Continue => self.action_key(Approval::event(), width, height),
             Target::DiscoverFocus(content) => {
                 self.content.focused = content && self.content.available();
@@ -583,46 +587,6 @@ impl App {
                 } else {
                     None
                 }
-            }
-        }
-    }
-    pub(super) fn feedback(
-        &mut self,
-        control: crate::tui::task_surfaces::Control,
-        width: u16,
-        height: u16,
-    ) -> Option<Task> {
-        use crate::tui::task_surfaces::Control;
-        if self.error.is_some() {
-            return self.action_key(
-                KeyEvent::new(
-                    match control {
-                        Control::Retry => KeyCode::Char('r'),
-                        Control::Recovery => KeyCode::Char('h'),
-                        Control::Back => KeyCode::Esc,
-                    },
-                    KeyModifiers::NONE,
-                ),
-                width,
-                height,
-            );
-        }
-        self.result.visible = false;
-        self.details_scroll = 0;
-        match control {
-            Control::Retry => {
-                self.result.visible = true;
-                Some(Task::Refresh)
-            }
-            Control::Recovery => {
-                self.git_view.discard_preview();
-                self.tab = Tab::Recovery;
-                self.shell.overlay = None;
-                Some(Task::History)
-            }
-            Control::Back => {
-                self.status = "".into();
-                None
             }
         }
     }

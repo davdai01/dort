@@ -66,6 +66,7 @@ impl Topic {
                     "Read status" => "Linked means the destination points to the expected source. Needs apply means it is not in place yet. Blocked means Dort found a conflict. Read the reason in Details before applying.",
                     "Template files" => "Press 5 to open Templates. Press 4 for Generated.",
                     "Choose which files to apply" => "Apply reviews the active profiles, even with a filter on screen. To review a subset, press Space to mark the mappings and use Apply marked. Marks can be hidden by the filter.",
+                    "Pin marked files" => "Mark installed live links and choose Pin marked files (P). Review the exact commit and all marked files before you approve.",
                     "Change what Dort manages" => "Add file mapping or Edit file mapping saves a declaration for later apply. Unmanage leaves a regular copy at the destination. Delete link removes the link at the destination. Both keep the repository source.",
                     "Pin a link" => "Select an installed live link and choose Pin version (p). In Git, choose Check incoming (i) to review updates. To restore a missing pinned link, choose Repair pin (p).",
                     "Switch to live" => "Select a pinned link and choose Switch to live (s). Review the checkout source before approving. Future edits to that source appear at the Home path.",
@@ -115,6 +116,7 @@ impl Topic {
                     "Set up this computer" => "Choose Set up key (k) and confirm. Then choose Add this key (a) so this computer can unlock new saves.",
                     "Import or create" => "Select a secret and press Enter. Import existing file keeps the local file unchanged. Create new secret opens your terminal editor. Enter content before closing it.",
                     "Edit or deploy a saved secret" => "Edit encrypted copy (e) opens VISUAL or EDITOR. Turn off swap, backups and history. Review deploy (Enter) lets you check before writing a private local copy.",
+                    "Delete a secret" => "Choose Review deletion (d). Confirm to remove the entry and encrypted copy. Dort keeps an encrypted backup and leaves the local file alone.",
                     "Keys" => "Choose Keys (s) to see the public keys and find your private key file. Keep a private backup.",
                 )
             }
@@ -299,6 +301,7 @@ impl Topic {
             }
             Self::Installed => {
                 guide!("Installed packages", "Browse packages reported by Homebrew or npm on this machine. Select a package and press Enter for Package details. Use Filter packages (/) to narrow the list.";
+                    "Declared" => "The manifest lists this package. Open Package details to see the matching tool names.",
                     "Use the findings" => "A package report does not prove that its command works. Check installed again to refresh. Add declaration fills known fields for review without installing anything.",
                 )
             }
@@ -551,13 +554,13 @@ impl Topic {
                 )
             }
             Self::Error => {
-                guide!("When an action fails", "Read the problem and any next step shown. Use Try again when available; it re-runs the same read. For a failed write, inspect the current state before attempting another change.";
-                    "Check for partial effects" => "A failed write may have already changed files or packages. Open Recovery if Dort offers it. A retry that changes state needs a new review.",
+                guide!("When an action fails", "Read the problem, then choose Done to return and correct it.";
+                    "Check for partial effects" => "A failed write may have already changed files or packages. Open Recovery to inspect the operation before trying another change.",
                 )
             }
             Self::Result => {
-                guide!("Read the result", "Check the outcome and recorded effects. If Dort offers a next action, read it before leaving. Otherwise choose Done to return.";
-                    "Follow up" => "Refresh if you need current file or repository details. If work stopped with partial effects, open Recovery when offered rather than repeating the same change.",
+                guide!("Read the result", "Check the outcome and recorded effects. Choose Done to close it.";
+                    "Follow up" => "If work stopped with partial effects, open Recovery before repeating the change.",
                 )
             }
         }

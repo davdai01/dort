@@ -29,6 +29,19 @@ impl Approval {
     /// An explicit caller approval boundary, not an interactive prompt. The caller must
     /// privately review the destination content and present the preview before calling.
     pub fn from_plan(plan: Plan) -> Result<Self> {
+        Self::approve(plan, false)
+    }
+
+    pub fn from_plain_text_plan(plan: Plan) -> Result<Self> {
+        Self::approve(plan, true)
+    }
+
+    fn approve(plan: Plan, confirmed_plain_text: bool) -> Result<Self> {
+        if plan.requires_plain_text_confirmation() != confirmed_plain_text {
+            return Err(Error::Invalid(
+                "Review and confirm plain-text adoption separately".into(),
+            ));
+        }
         if !matches!(plan.inputs.request, Request::Adopt { .. })
             || plan.files.len() != 1
             || plan.has_blockers()
@@ -163,7 +176,7 @@ fn inspect(path: &Path, role: Role) -> Result<Entry> {
     if role == Role::Manifest && observation::inspect(path, false)?.kind == Kind::Regular {
         observation::read_manifest(path).map(|(_, entry)| entry)
     } else {
-        observation::inspect(path, true)
+        observation::inspect_link_file(path, true)
     }
 }
 

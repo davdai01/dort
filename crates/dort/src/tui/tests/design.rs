@@ -542,7 +542,7 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
         assert_eq!(t.get_cursor_position().unwrap(), (x + 6, y).into());
         locate(t.backend().buffer(), "Filter history");
         let screen = render(&app, w, h);
-        assert!(!screen.contains('\u{1b}') && !screen.contains('é'));
+        assert!(!screen.contains('\u{1b}') && screen.contains('é'));
         assert!(screen.contains("Blocked writes: 2"));
     }
 }
@@ -1014,7 +1014,7 @@ fn git_metadata_unknown_empty_and_filter_caret_remain_distinct_at_the_floor() {
         assert_eq!(t.get_cursor_position().unwrap(), (x + 6, y).into());
         locate(t.backend().buffer(), "Filter changes");
         let screen = render(&app, w, h);
-        assert!(!screen.contains('é') && !screen.contains('\u{1b}'));
+        assert!(screen.contains('é') && !screen.contains('\u{1b}'));
     }
 }
 #[test]

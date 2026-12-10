@@ -130,13 +130,14 @@ impl Appearance {
         let heading = TextRole::Heading.style();
         let success = TextRole::Success.style();
         for cell in &mut buffer.content {
-            if self.ascii {
-                // Only trusted, single-cell decoration. Unknown symbols are not
-                // rewritten: metadata escaping belongs to its existing boundary.
-                let replacement = super::components::glyphs::ascii(cell.symbol());
-                if let Some(symbol) = replacement {
-                    cell.set_symbol(symbol);
-                }
+            let symbol = cell.symbol();
+            if symbol
+                .chars()
+                .any(crate::services::presentation::unsafe_display)
+            {
+                cell.set_symbol("?");
+            } else if self.ascii && !symbol.is_ascii() {
+                cell.set_symbol(super::components::glyphs::ascii(symbol).unwrap_or("?"));
             }
             if self.monochrome {
                 // ANSI cyan + bold is reserved for headings and focus accents.
@@ -247,7 +248,7 @@ mod tests {
         }
         .apply(&mut buffer);
         for (cell, expected) in buffer.content.iter().zip([
-            "+", "+", "+", "+", "+", "+", "+", "+", "+", "-", "|", "|", "é", "x", "\\", "+", "v",
+            "+", "+", "+", "+", "+", "+", "+", "+", "+", "-", "|", "|", "?", "x", "\\", "+", "v",
             ">",
         ]) {
             assert_eq!(cell.symbol(), expected);

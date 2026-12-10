@@ -124,11 +124,11 @@ fn recovery_lock_failure_needs_new_preview_and_confirmation_not_replayed_approva
     let lock = WriterLock::acquire(&fixture.host).unwrap();
     run_task(&mut app, &fixture, task);
     assert!(app.error.as_ref().unwrap().contains("partial effects"));
-    assert!(app.preview.is_none() && app.retry.is_none());
+    assert!(app.preview.is_none());
     assert!(fixture.host.home.join(".editor").is_symlink());
     drop(lock);
-    let task = key(&mut app, KeyCode::Char('h')).unwrap();
-    run_task(&mut app, &fixture, task);
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    key(&mut app, KeyCode::Char('r'));
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
     assert!(app.preview.is_some());
@@ -140,7 +140,7 @@ fn recovery_lock_failure_needs_new_preview_and_confirmation_not_replayed_approva
 }
 
 #[test]
-fn preview_read_retry_keeps_intent_but_reads_new_state_before_any_approval() {
+fn done_returns_from_preview_error_and_a_new_review_uses_corrected_input() {
     let fixture = Fixture::new(true);
     let mut app = App::new(false);
     app.repository = Some(fixture.root.clone());
@@ -154,7 +154,12 @@ fn preview_read_retry_keeps_intent_but_reads_new_state_before_any_approval() {
     assert!(app.error.is_some());
     assert!(!crate::tui::tests::render(&app, 120, 35).contains("private-value-marker"));
     fs::write(fixture.root.join("dort.toml"), old).unwrap();
-    let task = key(&mut app, KeyCode::Char('R')).unwrap();
+    assert!(key(&mut app, KeyCode::Char('R')).is_none());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    app.complete(Ok(Output::Data(
+        actions::load(&fixture.host, Some(&fixture.root)).unwrap(),
+    )));
+    let task = app.activate(super::super::shell::Action::Apply).unwrap();
     assert!(matches!(task, Task::Files(Request::Apply)));
     run_task(&mut app, &fixture, task);
     assert!(app.preview.is_some());

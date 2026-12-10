@@ -105,7 +105,6 @@ pub struct App {
     pub diagnostics: Option<super::actions::Diagnostics>,
     pub showing_diagnostics: bool,
     pub(super) history: super::recovery::State,
-    pub retry: Option<super::actions::Retry>,
     pub selected: usize,
     pub hits: super::input::Hits,
     last_click: Option<RowClick>,
@@ -216,7 +215,6 @@ impl App {
             diagnostics: None,
             showing_diagnostics: false,
             history: Default::default(),
-            retry: None,
             selected: 0,
             hits: Default::default(),
             last_click: None,
@@ -514,13 +512,36 @@ impl App {
         self.help = Some(super::help::State::open(self));
         super::discover_content::sync(self, self.viewport.0, self.viewport.1);
     }
+    pub(super) fn environment_record_open(&self) -> bool {
+        self.result.visible && matches!(self.result.next, Some(ResultNext::RecoverRun))
+    }
+
     pub(super) fn result_action(&self, code: KeyCode) -> Option<Action> {
         match (&self.result.next, code) {
-            (Some(ResultNext::Repair(_)), KeyCode::Char('m')) => Some(Action::RepairClone),
-            (Some(ResultNext::Attach), KeyCode::Char('a')) => Some(Action::AttachRepaired),
             (Some(ResultNext::RecoverRun), KeyCode::Char('s')) => Some(Action::EnvironmentResume),
             (Some(ResultNext::RecoverRun), KeyCode::Char('x')) => Some(Action::EnvironmentAbandon),
             _ => None,
+        }
+    }
+
+    fn dismiss_feedback(&mut self) -> Option<Task> {
+        self.details_scroll = 0;
+        self.status = "".into();
+        if self.error.take().is_some() {
+            self.failure = None;
+            self.failed_write = false;
+            self.result.visible = false;
+            self.result.next = None;
+            return None;
+        }
+        self.result.visible = false;
+        match self.result.next {
+            Some(ResultNext::Repair(_)) => self.activate(Action::RepairClone),
+            Some(ResultNext::Attach) => self.activate(Action::AttachRepaired),
+            _ => {
+                self.result.next = None;
+                None
+            }
         }
     }
 

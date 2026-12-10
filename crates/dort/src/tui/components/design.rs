@@ -231,18 +231,19 @@ pub fn filter(
     }
     let width = usize::from(input.width - 2);
     let escaped = ui::inline(value);
-    // Escaping produces ASCII, so a tail cannot split an untrusted terminal cell.
     let value_width = width.saturating_sub(usize::from(focused));
-    let visible = &escaped[escaped.len().saturating_sub(value_width)..];
+    let visible = ui::cell_tail(&escaped, value_width);
+    let visible_width = Span::raw(visible).width();
     let boundary = if focused { ui::accent() } else { ui::muted() };
     let line = Line::from(vec![
         Span::styled("[", boundary),
-        Span::raw(format!("{visible:width$}")),
+        Span::raw(visible),
+        Span::raw(" ".repeat(width.saturating_sub(visible_width))),
         Span::styled("]", boundary),
     ]);
     frame.render_widget(Paragraph::new(line), input);
     if focused {
-        frame.set_cursor_position((input.x + 1 + visible.len() as u16, input.y));
+        frame.set_cursor_position((input.x + 1 + visible_width as u16, input.y));
     }
     input
 }
@@ -311,7 +312,8 @@ pub fn pairs(
     hits: &Hits,
     target: impl Fn(usize) -> Target,
 ) {
-    pairs_with_disclosure(frame, area, table, hits, target, false);
+    let right = (area.width / 3).clamp(6, 24);
+    styled_pairs(frame, area, table, hits, target, right, |_| Tone::Neutral);
 }
 
 /// Rows whose second value is a one-line description. The label column fits its longest label.
@@ -376,19 +378,19 @@ pub fn described_pairs(
     );
 }
 
-/// Metadata stays escaped; the optional disclosure glyph is trusted decoration.
-pub fn pairs_with_disclosure(
+pub fn styled_pairs(
     frame: &mut Frame,
     area: Rect,
     table: PairTable<'_>,
     hits: &Hits,
     target: impl Fn(usize) -> Target,
-    disclosure: bool,
+    right: u16,
+    tone: impl Fn(usize) -> Tone,
 ) {
     if area.height < 2 {
         return;
     }
-    let right = (area.width / 3).clamp(6, 24).min(area.width);
+    let right = right.min(area.width);
     let left = area.width.saturating_sub(right + 4);
     let rows = table
         .rows
@@ -406,26 +408,20 @@ pub fn pairs_with_disclosure(
             } else {
                 Cell::from(" ")
             };
+            let row_style = tone(row.identity).style();
+            let style = if current {
+                row_style
+                    .fg
+                    .map_or_else(selection, |ink| selection().bg(ink))
+            } else {
+                row_style
+            };
             Row::new([
                 marker,
-                Cell::from(Line::from(vec![
-                    Span::raw(ui::clip(
-                        row.values[0],
-                        left.saturating_sub(if disclosure { 2 } else { 0 }),
-                    )),
-                    Span::raw(if disclosure {
-                        format!(" {}", glyphs::EXPAND)
-                    } else {
-                        String::new()
-                    }),
-                ])),
+                Cell::from(ui::clip(row.values[0], left)),
                 Cell::from(ui::clip(row.values[1], right)),
             ])
-            .style(if current {
-                selection()
-            } else {
-                Tone::Neutral.style()
-            })
+            .style(style)
         });
     let header = Row::new(["", table.headers[0], table.headers[1]]).style(TextRole::Label.style());
     frame.render_widget(

@@ -91,9 +91,14 @@ fn compatible_cells_preserve_geometry_raw_mouse_identity_and_textual_states() {
             app.appearance = appearance(ascii, mono);
             let compatible = draw(&app, w, h);
             check_cells(&compatible, ascii, mono);
-            for label in ["Files / Managed", "Blocked", "F2 More", "\\u{e9}"] {
+            for label in ["Files / Managed", "Blocked", "F2 More"] {
                 assert_eq!(locate(&original, label), locate(&compatible, label));
             }
+            let accent = locate(&original, "é");
+            assert_eq!(
+                compatible.backend().buffer()[accent].symbol(),
+                if ascii { "?" } else { "é" }
+            );
             let mut index = 0;
             for y in 0..h {
                 for x in 0..w {
@@ -157,7 +162,7 @@ fn compatible_cells_preserve_geometry_raw_mouse_identity_and_textual_states() {
                 key(&mut app, KeyCode::Enter, w, h),
                 Some(Task::Files(dort_core::planner::Request::Apply))
             ));
-            // The displayed escaped ID must never replace the actual request ID.
+            // Terminal fallback does not change the request ID.
             let task = app.activate(super::shell::Action::Remove);
             assert!(
                 matches!(task,Some(Task::Files(dort_core::planner::Request::Unmanage { ref id, .. })) if id == "é")

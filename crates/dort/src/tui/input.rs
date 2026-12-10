@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 #[derive(Clone, Copy)]
 pub enum Target {
     Workspace(super::workspace::Scope, super::workspace::Region),
-    Feedback(super::task_surfaces::Control),
+    Done,
     TreeFold(usize),
     TreeMark(usize),
     BatchControl(usize, bool),

@@ -227,49 +227,19 @@ fn preparing_table_enter_inspects_then_the_visible_action_uses_raw_identity() {
     assert!(app.status.contains("Resume is unavailable"));
 }
 #[test]
-fn error_retry_never_retains_approval_and_failed_writes_offer_read_only_recovery() {
+fn error_done_never_repeats_work_and_recovery_stays_reachable() {
     let mut app = App::new(false);
-    app.retry = Task::Files(dort_core::planner::Request::Apply).retry_intent();
     app.complete(Err("stale preview read".into()));
-    assert!(matches!(
-        key(&mut app, KeyCode::Char('R')),
-        Some(Task::Files(_))
-    ));
-    assert!(app.preview.is_none());
-    app.retry = Task::Files(dort_core::planner::Request::Apply).retry_intent();
-    app.start(true);
-    app.complete(Err("held writer lock".into()));
-    assert!(app.retry.is_none());
-    assert!(matches!(
-        key(&mut app, KeyCode::Char('R')),
-        Some(Task::Refresh)
-    ));
+    assert!(key(&mut app, KeyCode::Char('R')).is_none());
+    assert!(app.error.is_some());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(app.error.is_none() && app.preview.is_none());
     app.start(true);
     app.complete(Err("failed after publication".into()));
-    assert!(matches!(
-        key(&mut app, KeyCode::Char('h')),
-        Some(Task::History)
-    ));
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(app.error.is_none() && app.write_warning);
+    key(&mut app, KeyCode::Char('r'));
     assert!(app.tab == Tab::Recovery && app.preview.is_none());
-    app.retry = Task::Files(dort_core::planner::Request::Apply).retry_intent();
-    app.complete(Err("another preview read failure".into()));
-    key(&mut app, KeyCode::Esc);
-    assert!(app.retry.is_none());
-    app.tab = Tab::Git;
-    app.repository = Some(std::path::PathBuf::from("/missing-git-root"));
-    key(&mut app, KeyCode::Char('R'));
-    assert!(app.error.is_some());
-    assert!(
-        key(&mut app, KeyCode::Char('R')).is_none(),
-        "missing Git must not retry an unrelated file intent"
-    );
-    key(&mut app, KeyCode::Esc);
-    app.retry = Task::Files(dort_core::planner::Request::Apply).retry_intent();
-    app.complete(Ok(Output::Data(Data::default())));
-    assert!(
-        app.retry.is_none(),
-        "successful jobs do not retain retry history"
-    );
 }
 #[test]
 fn about_reports_build_version_and_returns_to_prior_focus_and_details() {

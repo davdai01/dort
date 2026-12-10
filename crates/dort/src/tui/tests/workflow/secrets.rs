@@ -1,6 +1,88 @@
 use super::*;
 
 #[test]
+fn leaving_the_secret_editor_never_returns_to_an_old_adoption_review() {
+    use crate::tui::{app::Tab, shell::Action};
+    let fixture = Fixture::new(true);
+    let local = fixture.host.home.join(".private-config");
+    let candidate = fixture.host.home.join(".other");
+    fs::write(&candidate, "ordinary settings").unwrap();
+    fs::write(&local, "private-fixture").unwrap();
+    fs::write(
+        fixture.root.join("dort.toml"),
+        "schema = 1\n[[secrets]]\nid = 'settings'\ntarget = '~/.private-config'\n",
+    )
+    .unwrap();
+    dort_core::secrets::init(&fixture.host).unwrap();
+    dort_core::secrets::add_recipient(&fixture.host, &fixture.root, None).unwrap();
+    dort_core::secrets::PreparedSecretEdit::prepare_import(
+        &fixture.host,
+        &fixture.root,
+        "settings",
+    )
+    .unwrap()
+    .approve()
+    .execute()
+    .unwrap();
+
+    let mut app = onboarding_app(&fixture, false);
+    crate::tui::tests::destination(&mut app, Tab::Files, 80, 24);
+    let prior = fixture.host.home.join(".prior");
+    fs::write(&prior, "previously adopted settings").unwrap();
+    let prior_request =
+        crate::services::adopt_request(&prior, "prior", std::path::Path::new("files/prior"));
+    app.complete(Ok(fixture.prepare(prior_request)));
+    let task = approve(&mut app);
+    run_task(&mut app, &fixture, task);
+    assert!(prior.is_symlink());
+    assert!(app.result.receipt.is_some());
+    key(&mut app, KeyCode::Esc);
+    let request =
+        crate::services::adopt_request(&candidate, "other", std::path::Path::new("files/other"));
+    app.complete(Ok(fixture.prepare(request)));
+    let _ = render(&app, 80, 24);
+    assert!(app.preview.as_ref().unwrap().pending.adoption());
+    let task = app.activate(Action::Secrets).unwrap();
+    run_task(&mut app, &fixture, task);
+    assert!(app.result.receipt.is_none());
+
+    let _ = render(&app, 80, 24);
+    assert!(key(&mut app, KeyCode::Char('e')).is_none());
+    let (root, id) = app.open_secret_editor.take().unwrap();
+    let mut editor = std::process::Command::new("/bin/sh");
+    editor.args(["-c", "exit 0"]);
+    app.finish_secret_edit(dort_core::secrets::PreparedSecretEdit::prepare(
+        &fixture.host,
+        &root,
+        &id,
+        &mut editor,
+    ));
+    key(&mut app, KeyCode::Esc);
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("Edit encrypted copy"), "{screen}");
+    assert!(!screen.contains("Adopt all"), "{screen}");
+    assert!(!candidate.is_symlink());
+
+    let cipher = fixture.root.join("secrets/settings.age");
+    let task = key(&mut app, KeyCode::Char('d')).unwrap();
+    run_task(&mut app, &fixture, task);
+    let review = render(&app, 80, 24);
+    assert!(review.contains("Leave the local file"), "{review}");
+    assert!(!review.contains("private-fixture"));
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    key(&mut app, KeyCode::Esc);
+    assert!(cipher.exists());
+
+    let task = key(&mut app, KeyCode::Char('d')).unwrap();
+    run_task(&mut app, &fixture, task);
+    let task = approve(&mut app);
+    run_task(&mut app, &fixture, task);
+    assert!(render(&app, 80, 24).contains("Secret deleted. Local file unchanged."));
+    assert!(!cipher.exists());
+    assert_eq!(fs::read_to_string(local).unwrap(), "private-fixture");
+}
+
+#[test]
 fn secrets_add_keeps_the_draft_until_the_review_is_approved() {
     use crate::tui::{app::Tab, shell::Action};
 

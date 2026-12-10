@@ -24,6 +24,7 @@ pub enum Request {
     Add(PathBuf, SecretEntry),
     Import(PathBuf, String),
     Deploy(PathBuf, String),
+    Delete(PathBuf, String),
 }
 
 pub enum Setup {
@@ -276,6 +277,9 @@ impl Page {
                 if !app.dry_run && self.local.is_some() && !self.ready() {
                     button(app, "Add this key", KeyCode::Char('a'));
                 }
+                if !self.entries.is_empty() {
+                    button(app, "Review deletion", KeyCode::Char('d'));
+                }
                 button(app, "Keys", KeyCode::Char('s'));
             }
             Mode::Keys(scroll) => {
@@ -425,6 +429,7 @@ fn button(app: &App, label: &'static str, code: KeyCode) {
         KeyCode::Char('s') => "s",
         KeyCode::Char('p') => "p",
         KeyCode::Char('e') => "e",
+        KeyCode::Char('d') => "d",
         KeyCode::Enter => "Enter",
         _ => unreachable!(),
     };
@@ -556,6 +561,13 @@ impl App {
                     fields: Default::default(),
                     focus: 0,
                 };
+            }
+            KeyCode::Char('d') if page.is_destination() && key.modifiers.is_empty() => {
+                let (entry, _) = page.entries.get(page.selected)?;
+                return Some(Task::Secrets(Request::Delete(
+                    page.root.clone(),
+                    entry.id.clone(),
+                )));
             }
             KeyCode::Char('s') if page.is_destination() => page.mode = Mode::Keys(0),
             KeyCode::Char('k') if !dry_run && page.local.is_none() => {

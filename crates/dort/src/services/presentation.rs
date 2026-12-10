@@ -3,10 +3,20 @@ use dort_core::{
     generated::{InputProvenance, ResolvedInputs},
     tools::{inspection, install},
 };
+pub fn unsafe_display(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00ad}' | '\u{061c}' | '\u{200b}' | '\u{200e}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
 pub fn safe(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
-        if c == '\n' || c.is_ascii_graphic() || c == ' ' {
+        if c == '\n' || !unsafe_display(c) {
             escaped.push(c);
         } else {
             escaped.extend(c.escape_default());
@@ -17,11 +27,24 @@ pub fn safe(text: &str) -> String {
 pub fn inline(text: &str) -> String {
     safe(text).replace('\n', "\\n")
 }
+fn quoted(text: &str) -> String {
+    let mut value = String::from("\"");
+    for c in text.chars() {
+        if matches!(c, '"' | '\\') || unsafe_display(c) {
+            value.extend(c.escape_default());
+        } else {
+            value.push(c);
+        }
+    }
+    value.push('"');
+    value
+}
+
 pub fn local_input_value(value: Option<&str>) -> String {
     match value {
         None => "Unset".into(),
         Some("") => "\"\" (empty)".into(),
-        Some(text) => format!("\"{}\"", text.escape_default()),
+        Some(text) => quoted(text),
     }
 }
 
@@ -44,11 +67,7 @@ pub fn generated_input_lines(inputs: &ResolvedInputs) -> impl Iterator<Item = St
             InputProvenance::Host(_) => "this host",
             InputProvenance::MachineLocal => "local settings on this machine",
         };
-        format!(
-            "{} = \"{}\" ({source})",
-            inline(name),
-            input.value.escape_default()
-        )
+        format!("{} = {} ({source})", inline(name), quoted(&input.value))
     }))
 }
 

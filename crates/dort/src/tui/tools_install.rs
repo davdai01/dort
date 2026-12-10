@@ -75,11 +75,6 @@ impl State {
         self.clear_approvals();
         self.error = Some(error.into());
     }
-    pub fn retry_preview(&mut self) -> Option<Task> {
-        let request = self.close_request.clone()?;
-        self.mode = Mode::LoadingClose;
-        Some(Task::ToolClosePrepare(request))
-    }
     fn prepare_close(&mut self) -> Option<Task> {
         let attempt = self.attempts.get(self.selected)?;
         if !attempt.unresolved {

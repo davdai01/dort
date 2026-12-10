@@ -35,6 +35,8 @@ impl App {
     pub(super) fn navigation_block(&self) -> Option<&'static str> {
         if self.is_busy() {
             Some("Navigation paused while work completes; q/Ctrl-C waits for the owned worker.")
+        } else if self.error.is_some() || self.result.visible && self.preview.is_none() {
+            Some("Choose Done before navigating.")
         } else if self.dialog_title().is_some() {
             Some("Dialog open: close or cancel it with Esc before navigating.")
         } else {
@@ -59,7 +61,11 @@ impl App {
             return Some("Review changes");
         }
         if self.result.visible {
-            return Some("Operation result");
+            return Some(if self.environment_record_open() {
+                "Environment run"
+            } else {
+                "Operation result"
+            });
         }
         if let Some(editor) = self.batch_editor.as_ref().filter(|e| e.open) {
             return Some(if editor.details {
@@ -185,8 +191,7 @@ impl App {
         self.preview = None;
         self.error = None;
         self.failure = None;
-        self.retry = None;
-        self.result.visible = false;
+        self.result = Default::default();
         self.status = "".into();
         self.clear_template_form();
         self.shell.overlay = None;

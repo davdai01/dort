@@ -2,7 +2,7 @@ use super::{
     app::App,
     shell::{Form, Overlay},
 };
-// Escape all non-ASCII/control metadata before terminal rendering, including bidi controls.
+// Escape terminal and bidi controls in metadata.
 pub fn safe(text: &str) -> String {
     crate::services::presentation::safe(text)
 }

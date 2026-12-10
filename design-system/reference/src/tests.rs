@@ -118,13 +118,14 @@ fn ready_review_requires_distinct_confirmation_and_restores_filter_and_focus() {
     assert!(terminal.text().contains("/ Filter   Git"));
     assert!(terminal.text().contains("› Git configuration"));
     assert!(!terminal.text().contains("Restore simulated"));
-    terminal.key(Enter).key(Char('y')).key(Char('y')).key(Enter);
+    terminal.key(Enter).key(Char('y')).key(Char('y'));
     let receipt = terminal.text();
     assert!(receipt.contains("Restore simulated"));
     assert!(receipt.contains("Mock ID   R-041 / attempt 1"));
     assert!(receipt.contains("Writes    None"));
+    assert!(receipt.contains("Enter  Done"));
 
-    terminal.key(Esc).key(Enter).key(Char('y'));
+    terminal.key(Enter).key(Enter).key(Char('y'));
     let finished = terminal.text();
     assert!(finished.contains("Status    Finished"));
     assert!(finished.contains("› Git configuration"));

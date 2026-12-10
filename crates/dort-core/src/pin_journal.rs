@@ -300,8 +300,8 @@ fn validate_record(host: &HostContext, directory: &PrivateDir, r: &Record) -> Re
         return Ok(());
     }
     match &r.previous {
-        None if r.next.pins.len() == 1 && seen.len() == 1 => {}
-        Some(old) if old.pins.is_empty() && r.next.pins.len() == 1 && seen.len() == 1 => {}
+        None if r.next.pins.len() == seen.len() => {}
+        Some(old) if old.pins.is_empty() && r.next.pins.len() == seen.len() => {}
         Some(old)
             if old.active != r.next.active
                 && old.pins.len() == r.next.pins.len()
@@ -314,8 +314,7 @@ fn validate_record(host: &HostContext, directory: &PrivateDir, r: &Record) -> Re
             if old == &r.next && seen.len() == 1 && r.steps[0].before.kind == Kind::Missing => {}
         Some(old)
             if old.active == r.next.active
-                && old.pins.len() + 1 == r.next.pins.len()
-                && seen.len() == 1
+                && old.pins.len() + seen.len() == r.next.pins.len()
                 && seen.iter().all(|id| !old.pins.contains_key(*id))
                 && old
                     .pins

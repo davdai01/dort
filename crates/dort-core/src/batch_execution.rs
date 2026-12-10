@@ -31,7 +31,7 @@ fn inspect_in(path: &Path, role: Role, stages: Option<&PrivateDirectorySnapshot>
     {
         observation::read_manifest_in(path, stages).map(|(_, e)| e)
     } else {
-        observation::inspect_in(path, true, stages)
+        observation::inspect_link_file_in(path, true, stages)
     }
 }
 fn stage_directory(j: &Journal) -> Result<PrivateDirectorySnapshot> {
@@ -566,7 +566,7 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
     check_parents(j, &config)?;
     for w in &h.watches {
         if h.action != Action::Adopt {
-            let source = observation::inspect(&w.source.path, true)?;
+            let source = observation::inspect_link_file(&w.source.path, true)?;
             if !same(&w.source, &source, true) {
                 return Err(Error::Invalid(
                     "repository source edited; batch/recovery refused".into(),
@@ -575,7 +575,7 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
             check_parents(j, &source)?;
         }
         if !wire::changed(h, w) {
-            let current = observation::inspect(&w.destination.path, true)?;
+            let current = observation::inspect_link_file(&w.destination.path, true)?;
             if !same(&w.destination, &current, true) {
                 return Err(Error::Invalid("unchanged mapping drifted".into()));
             }

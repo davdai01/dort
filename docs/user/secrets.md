@@ -57,6 +57,10 @@ Reviews show the affected paths and any encrypted backup. File contents stay hid
 
 Commit `dort.toml`, `secrets/recipients.txt` and the `.age` files. Keep the decrypted files, private keys and local backups out of Git. General file operations do not deploy declared secrets.
 
+## Delete a secret
+
+Select a secret and choose **Review deletion** (`d`). Confirm **Delete secret** to remove its entry and encrypted repository copy. Dort saves an encrypted backup and leaves the local file unchanged. Deletion leaves earlier Git commits unchanged.
+
 ## Save a recovery copy
 
 Find your private key path in **Keys** and back up that file in a private location. Anyone with that key can decrypt versions saved for it. If you lose the key, restore the copy on the intended host with file permissions `0600` and keep the Dort config directory private (`0700`). Do not paste the private key into Dort or pass it on the command line. Without a matching private key, ciphertext cannot be recovered. To use a second host, you can instead add its own public key before saving future versions.

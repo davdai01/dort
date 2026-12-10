@@ -167,6 +167,69 @@ mode = "link"
 }
 
 #[test]
+fn pin_marked_uses_one_commit_and_refuses_an_invalid_member_without_changes() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let preview = || Preview::pin_marked(host, &f.repo, &f.git, vec!["pin".into(), "live".into()]);
+    let expected = f.repo.join("settings");
+    let manifest = fs::read(f.repo.join("dort.toml")).unwrap();
+    fs::remove_file(f.target("live")).unwrap();
+    fs::write(f.target("live"), "independent local settings").unwrap();
+    let error = preview().err().expect("one invalid mark blocks the set");
+    assert!(error.to_string().contains("live"));
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), expected);
+    assert!(!f.pin_record().exists());
+    fs::remove_file(f.target("live")).unwrap();
+    std::os::unix::fs::symlink(&expected, f.target("live")).unwrap();
+
+    let plan = preview().unwrap();
+    assert_eq!(plan.review().candidate.as_str(), f.head(&f.repo));
+    assert_eq!(plan.review().pinned_links.len(), 2);
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), expected);
+    assert!(!f.pin_record().exists());
+    let applied = plan.approve().execute().unwrap();
+    for name in ["live", "pin"] {
+        let link = fs::read_link(f.target(name)).unwrap();
+        assert!(link.starts_with(f.retained(&applied.review.candidate)));
+        assert_eq!(fs::read(f.target(name)).unwrap(), b"first\n");
+    }
+    assert_eq!(fs::read(f.repo.join("dort.toml")).unwrap(), manifest);
+
+    assert!(journal::diagnose(host).unwrap().iter().any(|operation| {
+        operation.transaction_id == applied.transaction_id
+            && operation.phase == Some(Phase::Completed)
+    }));
+}
+
+#[test]
+fn interrupted_pin_marked_recovers_both_live_links() {
+    let Some(f) = Fixture::new() else { return };
+    let host = &f.home.host;
+    let expected = f.repo.join("settings");
+    let plan =
+        Preview::pin_marked(host, &f.repo, &f.git, vec!["pin".into(), "live".into()]).unwrap();
+    let stopped = plan.approve().execute_with_observer(|event| {
+        if event.boundary == Boundary::Mutation {
+            Err(Error::Invalid("interrupted".into()))
+        } else {
+            Ok(())
+        }
+    });
+    assert!(stopped.is_err());
+    let pending = journal::diagnose(host)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.blocks_writes())
+        .unwrap();
+    let undo = recovery::preview(host, &f.repo_id, &pending.transaction_id).unwrap();
+    let lock = WriterLock::acquire(host).unwrap();
+    recovery::execute(host, &lock, recovery::Approval::from_preview(undo).unwrap()).unwrap();
+    for name in ["live", "pin"] {
+        assert_eq!(fs::read_link(f.target(name)).unwrap(), expected);
+    }
+}
+
+#[test]
 fn exact_commit_changes_only_the_pin_and_fetch_never_touches_checkout_or_home() {
     let Some(f) = Fixture::new() else { return };
     let old_live = fs::read_link(f.target("pin")).unwrap();

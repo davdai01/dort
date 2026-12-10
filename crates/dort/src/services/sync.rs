@@ -65,6 +65,7 @@ impl Preview {
             Self::Fetch(_) => "Check incoming",
             Self::Cleanup(_) => CLEANUP_LABEL,
             Self::Change(preview) => match preview.review().action {
+                sync::Action::Pin if preview.review().pinned_links.len() > 1 => "Pin marked files",
                 sync::Action::Pin => "Pin version",
                 sync::Action::Repair => "Repair pin",
                 sync::Action::Activate => "Activate pinned version",

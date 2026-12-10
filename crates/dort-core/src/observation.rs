@@ -312,8 +312,29 @@ pub(crate) fn inspect_in(
     hash: bool,
     snapshot: Option<&PrivateDirectorySnapshot>,
 ) -> Result<Entry> {
+    inspect_inner(path, hash, snapshot, false)
+}
+
+pub(crate) fn inspect_link_file(path: &Path, hash: bool) -> Result<Entry> {
+    inspect_link_file_in(path, hash, None)
+}
+
+pub(crate) fn inspect_link_file_in(
+    path: &Path,
+    hash: bool,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+) -> Result<Entry> {
+    inspect_inner(path, hash, snapshot, true)
+}
+
+fn inspect_inner(
+    path: &Path,
+    hash: bool,
+    snapshot: Option<&PrivateDirectorySnapshot>,
+    fingerprint_warnings: bool,
+) -> Result<Entry> {
     with_entry_parent(path, snapshot, |directory, name, parents| {
-        inspect_at(path, hash, directory, name, parents)
+        inspect_at(path, hash, directory, name, parents, fingerprint_warnings)
     })
 }
 
@@ -323,6 +344,7 @@ fn inspect_at(
     directory: Option<&File>,
     name: &std::ffi::OsStr,
     parents: &[Parent],
+    fingerprint_warnings: bool,
 ) -> Result<Entry> {
     let mut entry = Entry {
         path: path.to_owned(),
@@ -371,8 +393,9 @@ fn inspect_at(
         && !entry.sensitive
     {
         let bytes = read_at_checked(directory, name, path, &fingerprint, MAX_CONTENT)?;
-        entry.sensitive = sensitive_content(&bytes);
-        if !entry.sensitive {
+        let finding = content_sensitivity(&bytes);
+        entry.sensitive = finding != ContentSensitivity::Clear;
+        if !entry.sensitive || (fingerprint_warnings && finding == ContentSensitivity::Ambiguous) {
             entry.sha256 = Some(format!("{:x}", Sha256::digest(&bytes)));
         }
     }
@@ -617,11 +640,39 @@ pub fn sensitive_path(path: &Path) -> bool {
     })
 }
 
+#[derive(PartialEq, Eq)]
+enum ContentSensitivity {
+    Clear,
+    Ambiguous,
+    Secret,
+}
+
 pub(crate) fn sensitive_content(bytes: &[u8]) -> bool {
+    content_sensitivity(bytes) != ContentSensitivity::Clear
+}
+
+fn content_sensitivity(bytes: &[u8]) -> ContentSensitivity {
     let lower = bytes.to_ascii_lowercase();
-    [
+    let contains = |needle: &[u8]| lower.windows(needle.len()).any(|part| part == needle);
+    if [
         b"private key".as_slice(),
-        b"\"password\"",
+        b"private_key",
+        b"age-secret-key-",
+    ]
+    .into_iter()
+    .any(contains)
+        || lower
+            .split(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'-' | b'_'))
+            .any(|word| {
+                [b"ghp_".as_slice(), b"github_pat_", b"sk-proj-", b"xoxb-"]
+                    .into_iter()
+                    .any(|prefix| word.starts_with(prefix) && word.len() >= prefix.len() + 20)
+            })
+    {
+        return ContentSensitivity::Secret;
+    }
+    if [
+        b"\"password\"".as_slice(),
         b"\"token\"",
         b"\"secret\"",
         b"\"credentials\"",
@@ -642,12 +693,15 @@ pub(crate) fn sensitive_content(bytes: &[u8]) -> bool {
         b"api_key",
         b"api-key",
         b"client_secret",
-        b"private_key",
-        b"age-secret-key-",
         b"secret_access_key",
     ]
-    .iter()
-    .any(|needle| lower.windows(needle.len()).any(|part| part == *needle))
+    .into_iter()
+    .any(contains)
+    {
+        ContentSensitivity::Ambiguous
+    } else {
+        ContentSensitivity::Clear
+    }
 }
 
 /// Enumerate names through a retained no-follow directory descriptor, with a hard limit.

@@ -13,7 +13,6 @@ pub(super) fn key(app: &mut App, code: KeyCode) -> Option<Task> {
     app.key(KeyEvent::new(code, KeyModifiers::NONE), 80, 24)
 }
 pub(super) fn run(f: &Fixture, app: &mut App, task: Task) {
-    app.retry = task.retry_intent();
     app.start(super::writes(&task));
     let output = actions::perform_scoped(task, &f.host, app.repository.clone(), &[], |_| Ok(()));
     if let Some(refresh) = app.complete_task(output) {

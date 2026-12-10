@@ -405,6 +405,7 @@ pub enum Pending {
     Sync(sync::Preview),
     Secret(crate::services::secrets::Prepared),
     AddSecret(PathBuf, Box<dort_core::manifest_edit::Preview>),
+    DeleteSecret(Box<dort_core::secrets::removal::Preview>),
     SecretSetup(PathBuf, super::secrets::Setup),
     FullCheck(Box<super::full_check::Preview>),
     Configuration(super::configuration::Preview),
@@ -434,6 +435,7 @@ impl Pending {
             Self::Sync(preview) => preview.human(),
             Self::Secret(prepared) => crate::services::secrets::review(prepared),
             Self::AddSecret(_, preview) => preview.human(),
+            Self::DeleteSecret(preview) => crate::services::presentation::safe(&preview.human()),
             Self::SecretSetup(root, setup) => setup.report(root),
             Self::ToolDeclaration(p) => crate::services::declaration::report(p),
             Self::Ignore(preview) => preview.human(),
@@ -506,6 +508,7 @@ impl Pending {
             Self::Sync(preview) => preview.label(),
             Self::Secret(prepared) => prepared.label(),
             Self::AddSecret(..) => "Save name and path",
+            Self::DeleteSecret(_) => "Delete secret",
             Self::SecretSetup(_, setup) => setup.label(),
             Self::Clone(_) => "Clone and register",
             Self::Environment(_) => "Run environment",
@@ -526,6 +529,7 @@ impl Pending {
             Self::GeneratedDelete(_) => crate::services::generated_delete::CONFIRMATION_LABEL,
             Self::ConversionRecovery(_) => crate::services::generated_convert::RECOVERY_LABEL,
             Self::Configuration(p) => p.label(),
+            _ if self.requires_plain_text_confirmation() => "Adopt plain text",
             _ if self.adoption() => "Adopt all",
             _ => "Confirm changes",
         }
@@ -534,6 +538,13 @@ impl Pending {
         match self {
             Self::Files(p) => matches!(p.inputs.request, Request::Adopt { .. }),
             Self::Batch(p) => p.inputs.action == dort_core::batch::Action::Adopt,
+            _ => false,
+        }
+    }
+    pub fn requires_plain_text_confirmation(&self) -> bool {
+        match self {
+            Self::Files(plan) => plan.requires_plain_text_confirmation(),
+            Self::Batch(plan) => plan.requires_plain_text_confirmation(),
             _ => false,
         }
     }
@@ -580,6 +591,10 @@ impl Pending {
                     .clone();
                 Ok(Approved::AddSecret(root, id, Box::new(preview.approve())))
             }
+            Self::DeleteSecret(preview) => Ok(Approved::DeleteSecret(
+                preview.repository().to_owned(),
+                Box::new(preview.approve()),
+            )),
             Self::SecretSetup(root, setup) => Ok(Approved::SecretSetup(root, setup)),
             Self::ToolDeclaration(p) => dort_core::tools::declaration::Approval::from_preview(*p)
                 .map(|a| Approved::ToolDeclaration(Box::new(a))),
@@ -609,10 +624,21 @@ impl Pending {
                 Ok(Approved::Clone(Box::new(p.approve()), root))
             }
             Self::Batch(plan) => {
-                dort_core::batch::Approval::from_plan(*plan).map(|a| Approved::Batch(Box::new(a)))
+                let approval = if plan.requires_plain_text_confirmation() {
+                    dort_core::batch::Approval::from_plain_text_plan(*plan)
+                } else {
+                    dort_core::batch::Approval::from_plan(*plan)
+                };
+                approval.map(|a| Approved::Batch(Box::new(a)))
             }
-            Self::Files(plan) => FileApproval::from_plan(*plan, removal)
-                .map(|approval| Approved::Files(Box::new(approval))),
+            Self::Files(plan) => {
+                let approval = if plan.requires_plain_text_confirmation() {
+                    FileApproval::from_plain_text_plan(*plan)
+                } else {
+                    FileApproval::from_plan(*plan, removal)
+                };
+                approval.map(|a| Approved::Files(Box::new(a)))
+            }
             Self::Init(preview) => {
                 let root = preview.report.repository.clone();
                 Ok(Approved::Init(Box::new((*preview).approve()?), root))
@@ -635,6 +661,7 @@ pub enum Approved {
     Sync(sync::Approval),
     Secret(crate::services::secrets::Approval),
     AddSecret(PathBuf, String, Box<dort_core::manifest_edit::Approval>),
+    DeleteSecret(PathBuf, Box<dort_core::secrets::removal::Approval>),
     SecretSetup(PathBuf, super::secrets::Setup),
     FullCheck(Box<super::full_check::Approval>),
     Configuration(super::configuration::Approval),
@@ -694,6 +721,11 @@ impl Approved {
                 let mut page = super::secrets::Page::load(host, &root)?;
                 page.select_id(&id);
                 return Ok(Output::Secrets(Box::new(page)));
+            }
+            Self::DeleteSecret(root, approval) => {
+                let backup = approval.execute()?;
+                let page = super::secrets::Page::load(host, &root)?;
+                return Ok(Output::SecretDeleted(Box::new(page), backup));
             }
             Self::SecretSetup(root, setup) => return setup.execute(host, &root),
             Self::Configuration(super::configuration::Approval::Registry(p)) => {
@@ -817,89 +849,6 @@ pub struct Diagnostics {
     pub history: std::result::Result<(usize, usize), String>,
 }
 
-/// Retain intent only, never an approval or an executable preview.
-#[derive(Clone)]
-pub enum Retry {
-    ToolsCheckPrepare(crate::services::inspection_defaults::Inputs),
-    ToolsInstalledPrepare(crate::services::inspection_defaults::Inputs),
-    ToolsInstallMissingPrepare(std::sync::Arc<crate::services::declared_tools::Checked>),
-    ToolDeclaration(crate::services::declaration::Request),
-    Check(Option<PathBuf>, Vec<String>),
-    Profiles(Option<PathBuf>, Vec<String>, bool),
-    Discover,
-    Select(Option<PathBuf>),
-    History,
-    Diagnostics,
-    Refresh,
-    Files(Request),
-    Batch(dort_core::batch::Request),
-    Init(PathBuf, PathBuf),
-    Rollback(String, String),
-    Bootstrap(String, String, bootstrap::RecoveryAction),
-}
-impl Retry {
-    pub fn task(self) -> Task {
-        match self {
-            Self::ToolsCheckPrepare(inputs) => Task::ToolsCheckPrepare(inputs),
-            Self::ToolsInstalledPrepare(inputs) => Task::ToolsInstalledPrepare(inputs),
-            Self::ToolsInstallMissingPrepare(checked) => Task::ToolsInstallMissingPrepare(checked),
-            Self::ToolDeclaration(r) => Task::ToolDeclaration(r),
-            Self::Check(manifest, requested) => Task::Check {
-                manifest,
-                requested,
-            },
-            Self::Profiles(manifest, requested, apply) => Task::Profiles {
-                manifest,
-                requested,
-                apply,
-            },
-            Self::Discover => Task::Discover,
-            Self::Select(root) => Task::Select(root),
-            Self::History => Task::History,
-            Self::Diagnostics => Task::Diagnostics,
-            Self::Refresh => Task::Refresh,
-            Self::Files(request) => Task::Files(request),
-            Self::Batch(request) => Task::Batch(request),
-            Self::Init(root, git) => Task::Init { root, git },
-            Self::Rollback(r, t) => Task::Rollback(r, t),
-            Self::Bootstrap(r, t, action) => Task::Bootstrap(r, t, action),
-        }
-    }
-}
-impl Task {
-    pub fn retry_intent(&self) -> Option<Retry> {
-        match self {
-            Self::ToolsCheckPrepare(inputs) => Some(Retry::ToolsCheckPrepare(inputs.clone())),
-            Self::ToolsInstalledPrepare(inputs) => {
-                Some(Retry::ToolsInstalledPrepare(inputs.clone()))
-            }
-            Self::ToolsInstallMissingPrepare(checked) => {
-                Some(Retry::ToolsInstallMissingPrepare(checked.clone()))
-            }
-            Self::ToolDeclaration(r) => Some(Retry::ToolDeclaration(r.clone())),
-            Self::Check {
-                manifest,
-                requested,
-            } => Some(Retry::Check(manifest.clone(), requested.clone())),
-            Self::Profiles {
-                manifest,
-                requested,
-                apply,
-            } => Some(Retry::Profiles(manifest.clone(), requested.clone(), *apply)),
-            Self::Discover => Some(Retry::Discover),
-            Self::Select(root) => Some(Retry::Select(root.clone())),
-            Self::History => Some(Retry::History),
-            Self::Diagnostics => Some(Retry::Diagnostics),
-            Self::Refresh => Some(Retry::Refresh),
-            Self::Files(request) => Some(Retry::Files(request.clone())),
-            Self::Batch(request) => Some(Retry::Batch(request.clone())),
-            Self::Init { root, git } => Some(Retry::Init(root.clone(), git.clone())),
-            Self::Rollback(r, t) => Some(Retry::Rollback(r.clone(), t.clone())),
-            Self::Bootstrap(r, t, action) => Some(Retry::Bootstrap(r.clone(), t.clone(), *action)),
-            _ => None,
-        }
-    }
-}
 pub enum Task {
     Secrets(super::secrets::Request),
     ReviewSecretSetup(PathBuf, super::secrets::Setup),
@@ -957,6 +906,7 @@ pub enum Task {
         remote: String,
         branch: String,
     },
+    ReviewMarkedPins(Vec<String>),
     ReviewPin {
         id: String,
         action: sync::FileAction,
@@ -1001,6 +951,7 @@ pub enum Task {
 pub enum Output {
     Secrets(Box<super::secrets::Page>),
     SecretSaved(dort_core::secrets::SecretResult),
+    SecretDeleted(Box<super::secrets::Page>, Option<PathBuf>),
     ManifestChecked {
         report: Box<crate::services::CheckReport>,
         standalone: bool,
@@ -1134,6 +1085,10 @@ pub fn perform_scoped_with_install_progress(
             Ok(Output::Preview(Pending::Secret(
                 crate::services::secrets::Prepared::Deploy(Box::new(prepared)),
             )))
+        }
+        Task::Secrets(super::secrets::Request::Delete(root, id)) => {
+            let preview = dort_core::secrets::removal::Preview::prepare(host, &root, &id)?;
+            Ok(Output::Preview(Pending::DeleteSecret(Box::new(preview))))
         }
         Task::ReviewSecretSetup(root, setup) => {
             Ok(Output::Preview(Pending::SecretSetup(root, setup)))
@@ -1406,6 +1361,14 @@ pub fn perform_scoped_with_install_progress(
                 (!branch.is_empty()).then_some(branch.as_str()),
             )?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Fetch(
+                Box::new(preview),
+            ))))
+        }
+        Task::ReviewMarkedPins(ids) => {
+            let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
+            let git = crate::environment::resolve_git()?;
+            let preview = dort_core::sync::Preview::pin_marked(host, &root, &git, ids)?;
+            Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
                 Box::new(preview),
             ))))
         }

@@ -245,6 +245,12 @@ impl Plan {
     pub fn has_blockers(&self) -> bool {
         !self.blockers.is_empty() || self.items.iter().any(planner::Plan::has_blockers)
     }
+    pub fn requires_plain_text_confirmation(&self) -> bool {
+        self.items
+            .iter()
+            .any(planner::Plan::requires_plain_text_confirmation)
+    }
+
     pub fn human(&self) -> String {
         let mut text = format!(
             "Combined {:?} preview · {} selected files\nOne approval / one transaction; partial effects are possible on failure.\nFiltering and folding do not change this exact set.\n",
@@ -310,15 +316,27 @@ pub struct Approval {
 }
 impl Approval {
     pub fn from_plan(plan: Plan) -> Result<Self> {
-        Self::approve(plan, None)
+        Self::approve(plan, None, false)
+    }
+    pub fn from_plain_text_plan(plan: Plan) -> Result<Self> {
+        Self::approve(plan, None, true)
     }
     pub fn from_removal_plan(
         plan: Plan,
         acknowledgements: RemovalAcknowledgements,
     ) -> Result<Self> {
-        Self::approve(plan, Some(acknowledgements))
+        Self::approve(plan, Some(acknowledgements), false)
     }
-    fn approve(plan: Plan, ack: Option<RemovalAcknowledgements>) -> Result<Self> {
+    fn approve(
+        plan: Plan,
+        ack: Option<RemovalAcknowledgements>,
+        confirmed_plain_text: bool,
+    ) -> Result<Self> {
+        if plan.requires_plain_text_confirmation() != confirmed_plain_text {
+            return Err(Error::Invalid(
+                "Review and confirm plain-text adoption separately".into(),
+            ));
+        }
         let mut expected: Vec<_> = plan
             .inputs
             .items

@@ -375,6 +375,10 @@ pub enum FileApproval {
     Lifecycle(lifecycle::Approval),
 }
 impl FileApproval {
+    pub fn from_plain_text_plan(plan: Plan) -> Result<Self> {
+        Ok(Self::Adopt(adoption::Approval::from_plain_text_plan(plan)?))
+    }
+
     pub fn from_plan(plan: Plan, removal_ack: Option<&str>) -> Result<Self> {
         match &plan.inputs.request {
             Request::Adopt { .. } => Ok(Self::Adopt(adoption::Approval::from_plan(plan)?)),

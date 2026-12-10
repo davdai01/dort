@@ -615,7 +615,6 @@ fn launch(
         );
         return Ok(());
     }
-    app.retry = task.retry_intent();
     let writing = writes(&task);
     let completed = matches!(task, Task::Refresh) && app.status.starts_with("Completed.");
     let activity = task_surfaces::Activity::for_task(&task, app);

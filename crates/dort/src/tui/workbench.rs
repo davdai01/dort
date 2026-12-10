@@ -23,6 +23,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::Inspect => "Enter",
         Action::BatchAdopt => "A",
         Action::ApplyMarked => "A",
+        Action::PinMarked => "P",
         Action::KeepMarked => "U",
         Action::RemoveMarked => "D",
         Action::ToggleMark => "Space",
@@ -170,6 +171,12 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
         return actions;
     }
     let mut result = app.hits.actions();
+    if let Some(done) = result
+        .iter()
+        .find(|action| matches!(action.target, Target::Done))
+    {
+        return vec![*done];
+    }
     if let Some(field) = app.focused_reference() {
         for action in &mut result {
             if matches!(
@@ -850,12 +857,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     if !foreground {
         if app.error.is_some() || app.is_busy() || (app.result.visible && app.preview.is_none()) {
-            super::task_surfaces::draw(
-                frame,
-                body,
-                Rect::new(body.x, body.bottom(), body.width, 0),
-                app,
-            );
+            super::task_surfaces::draw(frame, body, app);
         } else if app.preview.is_some() {
             preview(frame, body, app);
         } else if let Some(editor) = app.batch_editor.as_ref().filter(|e| e.open) {
@@ -890,7 +892,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 Tab::Tools if app.tools_view.landing() => {
                     super::declared_tools::draw(frame, body, app)
                 }
-                Tab::Tools => app.tools_view.draw(frame, body, app.dry_run, &app.hits),
+                Tab::Tools => app.tools_view.draw(frame, body, app),
                 Tab::Overview if app.profiles.open => super::profiles::draw(frame, body, app),
                 Tab::Overview => super::observations::overview(frame, body, app),
                 Tab::Checks => super::observations::checks(frame, body, app),

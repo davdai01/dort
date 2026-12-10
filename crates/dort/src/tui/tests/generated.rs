@@ -928,10 +928,7 @@ fn stale_generated_review_cannot_replace_a_new_manifest() {
     w.approve();
     assert!(w.app.error.as_ref().unwrap().contains("Manifest changed"));
     w.press(KeyCode::Enter);
-    assert!(w.screen().contains("Destination: Recovery"));
-    w.press(KeyCode::Esc);
-    assert!(w.screen().contains("Manifest changed"));
-    w.press(KeyCode::Esc);
+    assert!(w.app.error.is_none());
     assert!(w.screen().contains("theme=dark"));
     w.press(KeyCode::Char('q'));
     assert!(w.screen().contains("quit Dort?"));

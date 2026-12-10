@@ -741,11 +741,23 @@ fn unsupported_sensitive_and_unsafe_inputs_never_reach_approval() {
         assert!(plan.files[0].effects.is_empty());
         assert!(plan.files[0].note.is_some());
     }
-    for condition in ["sensitive", "hardlink", "foreign-link"] {
+    for condition in [
+        "private-key-source",
+        "possible-secret-destination",
+        "hardlink",
+        "foreign-link",
+    ] {
         let f = Fixture::new(None);
         match condition {
-            "sensitive" => {
-                fs::write(f.repo.join("files/b"), "password=not-a-real-password\n").unwrap()
+            "private-key-source" => fs::write(
+                f.repo.join("files/b"),
+                "-----BEGIN PRIVATE KEY-----\nfixture\n",
+            )
+            .unwrap(),
+            "possible-secret-destination" => {
+                let path = f.home.host.home.join(".a");
+                fs::remove_file(&path).unwrap();
+                fs::write(path, "password=not-a-real-password\n").unwrap();
             }
             "hardlink" => fs::hard_link(f.repo.join("files/b"), f.repo.join("other-link")).unwrap(),
             "foreign-link" => {

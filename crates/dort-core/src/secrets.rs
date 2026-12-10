@@ -20,6 +20,7 @@ use storage::{CIPHERTEXT_LIMIT, LIMIT, Slot, Snapshot};
 use zeroize::Zeroizing;
 
 pub(crate) mod protection;
+pub mod removal;
 mod storage;
 
 const IDENTITY: &str = "age-identity.txt";

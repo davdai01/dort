@@ -137,6 +137,24 @@ impl Slot {
         Ok(require_private(&file, expected).is_ok())
     }
 
+    pub(super) fn remove(&self, path: &Path) -> Result<()> {
+        if Slot::open(path)?.snapshot != self.snapshot
+            || Self::named_file(&self.handle)? != self.snapshot.file
+        {
+            return Err(stale());
+        }
+        fs::unlinkat(
+            &self.handle.directory,
+            &self.handle.name,
+            fs::AtFlags::empty(),
+        )
+        .map_err(|_| invalid("Could not remove the encrypted file."))?;
+        self.handle
+            .directory
+            .sync_all()
+            .map_err(|_| invalid("Could not sync the secret folder after removal."))
+    }
+
     pub(super) fn publish(
         &self,
         path: &Path,

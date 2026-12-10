@@ -248,7 +248,7 @@ fn compact_forms_and_profile_picker_always_show_focused_control() {
     assert_eq!(app.shell.adoption.target.len(), 4096);
     let screen = render(&app, 48, 14);
     assert!(
-        screen.contains("\\u{e9}") && screen.contains("TARGET"),
+        screen.contains("é") && screen.contains("TARGET"),
         "{screen}"
     );
     app.shell.overlay = Some(Overlay::Form(Form::Check));

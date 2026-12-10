@@ -28,7 +28,9 @@ Review the paths, scope, and effects before approving. For a file summary, choos
 
 ## Sensitive content
 
-Never adopt credentials as ordinary files. Discovery can miss sensitive files. Use [Secrets](secrets.md) to save an encrypted copy. Deployment writes a readable local copy with mode `0600`. Keep it and all private keys out of Git and off the command line.
+Never adopt credentials as ordinary files. Discovery can miss sensitive files. If Dort warns that a file may contain a secret, check it privately. Confirm **Adopt plain text** only if the file is safe to commit. In scripts, preview with `--dry-run`, then use `--yes` and `files add --confirm-plain-text` to confirm.
+
+Use [Secrets](secrets.md) to save an encrypted copy. Deployment writes a readable local copy with mode `0600`. Keep it and all private keys out of Git and off the command line.
 
 Review in private. In a wide Files view, selection can display readable file contents automatically. A supported link can show its target's contents. The Git page can show a patch for the selected file, and `dort git diff --patch` prints patch content. Check screenshots and logs before sharing.
 

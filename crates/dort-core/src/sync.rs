@@ -234,6 +234,7 @@ pub struct Review {
 impl Review {
     pub fn human(&self) -> String {
         let title = match self.action {
+            Action::Pin if self.pinned_links.len() > 1 => "Pin marked files",
             Action::Pin => "Pin version",
             Action::Activate => "Activate pinned version",
             Action::Repair => "Repair pinned link",
@@ -329,7 +330,7 @@ impl Incoming {
 
 #[derive(Clone)]
 enum Request {
-    Pin(String),
+    Pin(Vec<String>),
     Repair(String),
     SwitchToLive(String),
     Activate(CommitOid),
@@ -382,8 +383,22 @@ pub struct Applied {
 
 impl Preview {
     pub fn pin(host: &HostContext, repository: &Path, git: &Path, id: &str) -> Result<Self> {
-        Self::prepare(host, repository, Some(git), Request::Pin(id.into()))?
-            .ok_or_else(|| invalid("The file is already pinned"))
+        Self::pin_marked(host, repository, git, vec![id.into()])
+    }
+
+    pub fn pin_marked(
+        host: &HostContext,
+        repository: &Path,
+        git: &Path,
+        mut ids: Vec<String>,
+    ) -> Result<Self> {
+        ids.sort();
+        ids.dedup();
+        if ids.is_empty() || ids.len() > crate::batch::MAX_FILES {
+            return Err(invalid("Mark between 1 and 32 files to pin"));
+        }
+        Self::prepare(host, repository, Some(git), Request::Pin(ids))?
+            .ok_or_else(|| invalid("No files to pin"))
     }
     pub fn repair(host: &HostContext, repository: &Path, id: &str) -> Result<Self> {
         Self::prepare(host, repository, None, Request::Repair(id.into()))?
@@ -438,44 +453,9 @@ impl Preview {
         let protected = ProtectedPaths::load(host, Some(repository))?;
         let local = LocalConfig::load(host)?;
         match &request {
-            Request::Pin(id) => {
+            Request::Pin(ids) => {
                 action = Action::Pin;
                 let git = backend.as_ref().expect("pin reads Git");
-                if previous
-                    .as_ref()
-                    .is_some_and(|group| group.pins.contains_key(id))
-                {
-                    return Ok(None);
-                }
-                let mapping = scope
-                    .manifest
-                    .files
-                    .iter()
-                    .find(|file| file.id == *id && file.mode == FileMode::Link)
-                    .ok_or_else(|| invalid("Choose an installed live link"))?;
-                let source = mapping
-                    .source_for(host.platform)
-                    .ok_or_else(|| invalid("This file has no source on this host"))?;
-                let target = host.target_path(&mapping.target, Some(repository))?;
-                inventory.guard_target(&target)?;
-                for file in scope.manifest.files.iter().filter(|file| file.id != *id) {
-                    let other = host.target_path(&file.target, Some(repository))?;
-                    if pins::overlap(&target, &other) {
-                        return Err(invalid("Another file mapping overlaps this Home path"));
-                    }
-                }
-                let live = repository.join(source);
-                let entry = target_entry(&target)?;
-                if !pins::owned_link(&entry, &live) {
-                    return Err(invalid(
-                        "Install the live link before pinning. Dort will not replace a different Home file.",
-                    ));
-                }
-                if protected.pin_path(&live) || observation::sensitive_path(&live) {
-                    return Err(invalid("Protected or sensitive files cannot be pinned"));
-                }
-                observation::checked_parent(&live)?;
-                let source_entry = observation::inspect(&live, true)?.stable_parents();
                 let (commit, object_root) =
                     match previous.as_ref().filter(|group| !group.pins.is_empty()) {
                         Some(group) => {
@@ -490,17 +470,6 @@ impl Preview {
                         None => (git.sync_head(repository)?, repository.to_owned()),
                     };
                 let tree = git.sync_tree(&object_root, &commit)?;
-                let (blob, bytes) = read_blob(git, &object_root, &tree, source, id)?;
-                if source_entry.sha256.as_ref() != Some(&blob.sha256)
-                    || source_entry.sensitive
-                    || source_entry.fingerprint.as_ref().is_none_or(|fp| {
-                        (fp.mode & 0o100 != 0) != blob.executable || fp.mode & 0o7000 != 0
-                    })
-                {
-                    return Err(invalid(
-                        "The live source differs from the pinned commit. Reconcile the source before pinning.",
-                    ));
-                }
                 next = PinGroup {
                     schema: 1,
                     active: commit,
@@ -508,17 +477,72 @@ impl Preview {
                         .as_ref()
                         .map_or_else(BTreeMap::new, |group| group.pins.clone()),
                 };
-                next.pins.insert(
-                    id.clone(),
-                    Pin {
-                        source: source.to_owned(),
-                        target,
-                        blob: blob.clone(),
-                    },
-                );
-                blobs.push((blob, bytes));
-                watched.push(source_entry);
-                targets.push((id.clone(), entry));
+                for id in ids {
+                    let check = || {
+                        if next.pins.contains_key(id) {
+                            return Err(invalid("The file is already pinned"));
+                        }
+                        let mapping = scope
+                            .manifest
+                            .files
+                            .iter()
+                            .find(|file| file.id == *id && file.mode == FileMode::Link)
+                            .ok_or_else(|| invalid("Choose an installed live link"))?;
+                        let source = mapping
+                            .source_for(host.platform)
+                            .ok_or_else(|| invalid("This file has no source on this host"))?;
+                        let target = host.target_path(&mapping.target, Some(repository))?;
+                        inventory.guard_target(&target)?;
+                        for file in scope.manifest.files.iter().filter(|file| file.id != *id) {
+                            let other = host.target_path(&file.target, Some(repository))?;
+                            if pins::overlap(&target, &other) {
+                                return Err(invalid(
+                                    "Another file mapping overlaps this Home path",
+                                ));
+                            }
+                        }
+                        let live = repository.join(source);
+                        let entry = target_entry(&target)?;
+                        if !pins::owned_link(&entry, &live) {
+                            return Err(invalid(
+                                "Install the live link before pinning. Dort will not replace a different Home file.",
+                            ));
+                        }
+                        if protected.pin_path(&live) || observation::sensitive_path(&live) {
+                            return Err(invalid("Protected or sensitive files cannot be pinned"));
+                        }
+                        observation::checked_parent(&live)?;
+                        let source_entry = observation::inspect(&live, true)?.stable_parents();
+                        let (blob, bytes) = read_blob(git, &object_root, &tree, source, id)?;
+                        if source_entry.sha256.as_ref() != Some(&blob.sha256)
+                            || source_entry.sensitive
+                            || source_entry.fingerprint.as_ref().is_none_or(|fp| {
+                                (fp.mode & 0o100 != 0) != blob.executable || fp.mode & 0o7000 != 0
+                            })
+                        {
+                            return Err(invalid(
+                                "The live source differs from the pinned commit. Reconcile the source before pinning.",
+                            ));
+                        }
+                        Ok((
+                            Pin {
+                                source: source.to_owned(),
+                                target,
+                                blob: blob.clone(),
+                            },
+                            blob,
+                            bytes,
+                            source_entry,
+                            entry,
+                        ))
+                    };
+                    let (pin, blob, bytes, source, target) =
+                        check().map_err(|error| invalid(format!("{id}: {error}")))?;
+                    next.pins.insert(id.clone(), pin);
+                    blobs.push((blob, bytes));
+                    watched.push(source);
+                    targets.push((id.clone(), target));
+                }
             }
             Request::Repair(id) => {
                 action = Action::Repair;

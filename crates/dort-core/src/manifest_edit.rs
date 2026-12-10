@@ -59,6 +59,9 @@ pub enum Change {
     },
     File(Box<FileChange>),
     AddSecret(SecretEntry),
+    RemoveSecret {
+        id: String,
+    },
     /// Remove one generated file mapping from dort.toml.
     DeleteFile {
         id: String,
@@ -574,6 +577,24 @@ impl Preview {
                     destination: path,
                 });
                 description
+            }
+            Change::RemoveSecret { id } => {
+                let index = manifest
+                    .secrets
+                    .iter()
+                    .position(|entry| &entry.id == id)
+                    .ok_or_else(|| invalid("Secret not found. Refresh and select it again."))?;
+                let entries = doc
+                    .get_mut("secrets")
+                    .ok_or_else(|| invalid("Could not read the secret list in dort.toml."))?;
+                if let Some(tables) = entries.as_array_of_tables_mut() {
+                    tables.remove(index);
+                } else if let Some(array) = entries.as_array_mut() {
+                    array.remove(index);
+                } else {
+                    return Err(invalid("Could not read the secret list in dort.toml."));
+                }
+                format!("Remove secret {id:?} from dort.toml.")
             }
             Change::DeleteFile { id } => {
                 let index = manifest

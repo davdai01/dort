@@ -217,7 +217,6 @@ fn onboarding_app(fixture: &Fixture, dry_run: bool) -> App {
     app
 }
 fn run_task(app: &mut App, fixture: &Fixture, task: Task) -> Option<Task> {
-    app.retry = task.retry_intent();
     app.activity = Some(super::task_surfaces::Activity::for_task(&task, app));
     app.start(super::writes(&task));
     let result = actions::perform_scoped(
@@ -317,6 +316,7 @@ fn attachment_uses_shared_bootstrap_and_session_picker_never_persists() {
     let task = approve(&mut app);
     let refresh = run_task(&mut app, &fixture, task).unwrap();
     run_task(&mut app, &fixture, refresh);
+    assert!(key(&mut app, KeyCode::Enter).is_none());
     assert_eq!(fs::read(fixture.root.join("dort.toml")).unwrap(), bytes);
     let config_before = fs::read(fixture.host.local_config_path()).unwrap();
     let unregistered = fixture.root.parent().unwrap().join("other");
@@ -1812,13 +1812,13 @@ fn unregistered_manifest_repair_opens_a_draft_and_requires_diff_approval() {
         repository: f.root.clone(),
         reason: "Invalid manifest".into(),
     }));
-    assert!(super::tests::render(&app, 80, 24).contains("Repair manifest"));
+    assert!(super::tests::render(&app, 80, 24).contains("Enter Done"));
     let run = |app: &mut App, task| {
         app.complete(Ok(
             actions::perform(task, &f.host, None, |_| Ok(())).unwrap()
         ));
     };
-    let open = super::tests::click_label(&mut app, 80, 24, "m Repair manifest").unwrap();
+    let open = super::tests::click_label(&mut app, 80, 24, "Enter Done").unwrap();
     run(&mut app, open);
     assert!(super::tests::render(&app, 80, 24).contains("Manifest repair draft"));
     key(&mut app, KeyCode::End);

@@ -83,7 +83,7 @@ fn inspect(path: &Path, role: Role) -> Result<Entry> {
     if role == Role::Manifest && observation::inspect(path, false)?.kind == Kind::Regular {
         observation::read_manifest(path).map(|(_, e)| e)
     } else {
-        observation::inspect(path, true)
+        observation::inspect_link_file(path, true)
     }
 }
 fn notify(
@@ -563,7 +563,7 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
     }
     check_parents(j, &config)?;
     for w in &h.watches {
-        let source = observation::inspect(&w.source.path, true)?;
+        let source = observation::inspect_link_file(&w.source.path, true)?;
         if !same(&w.source, &source, true) {
             return Err(Error::Invalid(
                 "repository source edited; lifecycle/recovery refused".into(),
@@ -571,7 +571,7 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
         }
         check_parents(j, &source)?;
         if !wire::changed(h, w) {
-            let current = observation::inspect(&w.destination.path, true)?;
+            let current = observation::inspect_link_file(&w.destination.path, true)?;
             if !same(&w.destination, &current, true) {
                 return Err(Error::Invalid("unchanged mapping drifted".into()));
             }

@@ -68,16 +68,14 @@ pub fn draw(frame: &mut ratatui::Frame, area: ratatui::layout::Rect, state: &Sta
         state.end.set(0);
         return;
     }
-    // Escaped ASCII cell chunks: bound allocations to the visible viewport, not
-    // one styled span per byte of the entire selected file on every frame.
     let escaped = super::views::safe(state.text());
     let rows = || {
         escaped.lines().enumerate().flat_map(|(number, line)| {
-            let chunks = line.as_bytes().chunks(width);
+            let chunks = super::components::cell_chunks(line, width);
             let empty = line.is_empty().then_some("");
             empty
                 .into_iter()
-                .chain(chunks.map(|part| std::str::from_utf8(part).expect("escaped ASCII")))
+                .chain(chunks)
                 .enumerate()
                 .map(move |(part, text)| (number + 1, part, text))
         })

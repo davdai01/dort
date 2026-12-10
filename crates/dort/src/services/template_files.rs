@@ -112,7 +112,7 @@ pub(super) fn contents(text: &mut String, label: &str, body: &str) {
             match ch {
                 '|' => text.push_str("\\|"),
                 '\\' => text.push_str("\\\\"),
-                ' '..='~' => text.push(ch),
+                _ if !super::presentation::unsafe_display(ch) => text.push(ch),
                 _ => text.extend(ch.escape_default()),
             }
         }
@@ -199,7 +199,7 @@ mod tests {
         });
         assert!(report.contains("Edit template file: templates/file.jinja\nPermissions: 0640\n"));
         assert!(report.contains("\n| \\t\\|\\\\\\r\\n|\n|last|\n"));
-        assert!(report.contains("\n|\\u{a0}\\n|\n"));
+        assert!(report.contains("\n|\u{a0}\\n|\n"));
     }
 
     #[test]

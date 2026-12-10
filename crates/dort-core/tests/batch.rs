@@ -164,6 +164,37 @@ fn actions() -> [Action; 4] {
     [Action::Adopt, Action::Apply, Action::Keep, Action::Remove]
 }
 #[test]
+fn marked_adoption_warns_for_one_file_and_keeps_rollback_available() {
+    let f = Fixture::new(Action::Adopt);
+    let path = f.home.host.home.join(".b");
+    let contents = r#"{"apiKey":"dummy-fixture"}"#;
+    fs::write(&path, contents).unwrap();
+    let plan =
+        batch::plan(batch::observe(&f.home.host, &f.repo, &[], request(Action::Adopt)).unwrap());
+    assert!(!plan.has_blockers());
+    assert!(plan.requires_plain_text_confirmation());
+    assert!(plan.human().contains("as plain text"));
+    assert!(!plan.human().contains("dummy-fixture"));
+    assert!(Approval::from_plan(plan.clone()).is_err());
+    batch::execute(
+        &f.home.host,
+        f.lock.as_ref().unwrap(),
+        Approval::from_plain_text_plan(plan).unwrap(),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert!(path.is_symlink());
+    assert!(f.home.host.home.join(".a").is_symlink());
+    f.undo(|_| Ok(())).unwrap();
+    assert!(!path.is_symlink());
+    assert_eq!(fs::read_to_string(path).unwrap(), contents);
+    assert_eq!(
+        fs::read_to_string(f.repo.join("dort.toml")).unwrap(),
+        f.original
+    );
+}
+
+#[test]
 fn combined_batches_are_one_transaction_selected_scope_and_guarded_recovery() {
     for action in actions() {
         let f = Fixture::new(action);

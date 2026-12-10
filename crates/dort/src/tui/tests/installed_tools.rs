@@ -133,6 +133,11 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
     run(&f, &mut app, task);
     assert_eq!(f.calls(), "Q");
     assert_eq!(app.tools_view.installed.rows().len(), 1);
+    assert!(
+        render(&app, 80, 24)
+            .lines()
+            .any(|line| line.contains("unrelated") && !line.contains("Declared"))
+    );
     key(&mut app, KeyCode::Enter);
     assert!(app.tools_view.installed.details);
     assert!(key(&mut app, KeyCode::Enter).is_none());
@@ -163,7 +168,37 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
         app.error
     );
     assert!(!app.tools_view.installed.details && !app.result.visible);
-    assert!(render(&app, 80, 24).contains("PACKAGE / MANAGER"));
+    for (width, height) in [(48, 14), (80, 24), (140, 40)] {
+        let screen = render(&app, width, height);
+        assert!(
+            screen
+                .lines()
+                .any(|line| line.contains("unrelated") && line.contains("(Declared)")),
+            "{screen}"
+        );
+    }
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| super::views::draw(frame, &app))
+        .unwrap();
+    let row = terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(80)
+        .find(|row| {
+            row.iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .contains("(Declared)")
+        })
+        .unwrap();
+    assert!(row.iter().any(|cell| {
+        cell.bg == ratatui::style::Color::Green
+            && cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+    }));
+    key(&mut app, KeyCode::Enter);
+    assert!(render(&app, 80, 24).contains("Declared as"));
     assert!(
         std::fs::read_to_string(f.repo.join("dort.toml"))
             .unwrap()

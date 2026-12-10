@@ -270,7 +270,7 @@ fn help_task_error_completion_and_picker_return_without_scope_changes() {
     app.error = Some("private-cause".into());
     key(&mut app, KeyCode::F(1));
     let screen = render(&app, 80, 24);
-    assert!(screen.contains("Try again") && !screen.contains("private-cause"));
+    assert!(screen.contains("choose Done") && !screen.contains("private-cause"));
     inert(&mut app);
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.error.as_deref(), Some("private-cause"));

@@ -1,4 +1,4 @@
-use super::{Action, App, Form, Overlay, Tab, Task};
+use super::{Action, App, Form, Overlay, Task};
 use crate::tui::navigation::Place;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -7,7 +7,6 @@ pub(in crate::tui) enum DraftExit {
     Back,
     Navigate(Place),
     Open(Action),
-    Recovery,
     Quit,
 }
 
@@ -20,7 +19,6 @@ impl DraftExit {
             Self::Navigate(Place::Files(page)) => page.location(),
             Self::Navigate(Place::Destination(tab)) => Action::Destination(tab).label(),
             Self::Navigate(Place::Action(action)) | Self::Open(action) => action.label(),
-            Self::Recovery => "Recovery",
         };
         format!("Discard your changes?\nDestination: {destination}")
     }
@@ -142,23 +140,11 @@ impl App {
                 self.leave_page_for_navigation();
                 self.activate(action)
             }
-            DraftExit::Recovery => self.recover_from_error(),
             DraftExit::Quit => {
                 self.clear_template_form();
                 self.request_quit();
                 None
             }
         }
-    }
-
-    pub(super) fn recover_from_error(&mut self) -> Option<Task> {
-        self.error = None;
-        self.preview = None;
-        self.retry = None;
-        self.clear_template_form();
-        self.shell.overlay = None;
-        self.tab = Tab::Recovery;
-        self.details_scroll = 0;
-        Some(Task::History)
     }
 }

@@ -19,8 +19,8 @@ pub fn short_field(label: &str, value: &str, width: u16) -> String {
     let available = usize::from(width.saturating_sub(6))
         .saturating_sub(label.len())
         .max(4);
-    let shown = if escaped.len() > available {
-        format!("...{}", &escaped[escaped.len() - available + 3..])
+    let shown = if escaped.width() > available {
+        format!("...{}", cell_tail(&escaped, available - 3))
     } else {
         escaped
     };
@@ -35,6 +35,8 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Paragraph, Wrap},
 };
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 /// Status messages distinguish controlled UI decoration from runtime metadata.
 /// Owned strings are escaped by default; explicit chrome composition must escape
@@ -117,17 +119,42 @@ pub fn inline(value: &str) -> String {
 /// Chrome text: escape control characters, keep printable Unicode such as
 /// spinner frames and box drawing. Titles are app-composed, never provider output.
 pub fn chrome_text(value: &str) -> String {
-    value
-        .chars()
-        .flat_map(|c| {
-            if c.is_control() {
-                c.escape_default().collect::<Vec<_>>()
-            } else {
-                vec![c]
-            }
-        })
-        .collect()
+    super::views::safe(value).replace('\n', "\\n")
 }
+pub fn cell_tail(value: &str, width: usize) -> &str {
+    let mut used = 0;
+    let mut start = value.len();
+    for (index, grapheme) in value.grapheme_indices(true).rev() {
+        used += grapheme.width();
+        if used > width {
+            break;
+        }
+        start = index;
+    }
+    &value[start..]
+}
+
+pub fn cell_chunks(value: &str, width: usize) -> impl Iterator<Item = &str> {
+    let mut remaining = value;
+    std::iter::from_fn(move || {
+        if remaining.is_empty() {
+            return None;
+        }
+        let mut used = 0;
+        let mut end = 0;
+        for grapheme in remaining.graphemes(true) {
+            used += grapheme.width();
+            if end > 0 && used > width {
+                break;
+            }
+            end += grapheme.len();
+        }
+        let (part, tail) = remaining.split_at(end);
+        remaining = tail;
+        Some(part)
+    })
+}
+
 pub fn clip(value: &str, width: u16) -> String {
     chrome_clip(&inline(value), width)
 }
@@ -141,12 +168,13 @@ pub fn chrome_clip(value: &str, width: u16) -> String {
     let budget = max.saturating_sub(if max >= 4 { 3 } else { 0 });
     let mut out = String::new();
     let mut used = 0;
-    for c in value.chars() {
-        let w = Span::raw(c.to_string()).width();
+    for grapheme in Span::raw(value).styled_graphemes(Style::default()) {
+        let symbol = grapheme.symbol;
+        let w = Span::raw(symbol).width();
         if used + w > budget {
             break;
         }
-        out.push(c);
+        out.push_str(symbol);
         used += w;
     }
     if max >= 4 {
@@ -159,6 +187,13 @@ pub struct ActionButton {
     pub label: &'static str,
     pub key: &'static str,
     pub target: super::input::Target,
+}
+pub fn done(hits: &super::input::Hits) {
+    hits.present(ActionButton {
+        label: "Done",
+        key: "Enter",
+        target: super::input::Target::Done,
+    });
 }
 pub struct Feedback<'a> {
     pub text: &'a str,

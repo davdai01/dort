@@ -106,6 +106,47 @@ impl Fixture {
 }
 
 #[test]
+fn ambiguous_content_needs_plain_text_confirmation_and_binds_the_reviewed_bytes() {
+    let f = Fixture::new();
+    let path = f.home.host.home.join(".editorrc");
+    let contents = r#"{"apiKey":"dummy-fixture"}"#;
+    fs::write(&path, contents).unwrap();
+    let observe = || {
+        planner::plan(
+            planner::observe(
+                &f.home.host,
+                &f.repo,
+                &[],
+                Request::Adopt { mapping: mapping() },
+            )
+            .unwrap(),
+        )
+    };
+    let plan = observe();
+    assert!(!plan.has_blockers());
+    assert!(plan.requires_plain_text_confirmation());
+    assert!(plan.human().contains("as plain text"));
+    assert!(!plan.human().contains("dummy-fixture"));
+    assert!(Approval::from_plan(plan.clone()).is_err());
+    let stale = Approval::from_plain_text_plan(plan).unwrap();
+    fs::write(&path, r#"{"apiKey":"different-dummy"}"#).unwrap();
+    assert!(adoption::execute(&f.home.host, &f.lock, stale, |_| Ok(())).is_err());
+    assert!(!f.repo.join("files").exists());
+
+    fs::write(&path, contents).unwrap();
+    let approved = Approval::from_plain_text_plan(observe()).unwrap();
+    adoption::execute(&f.home.host, &f.lock, approved, |_| Ok(())).unwrap();
+    assert_eq!(
+        fs::read_link(&path).unwrap(),
+        f.repo.join("files/common/editorrc")
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+    let apply =
+        planner::plan(planner::observe(&f.home.host, &f.repo, &[], Request::Apply).unwrap());
+    assert!(!apply.has_blockers());
+}
+
+#[test]
 fn unavailable_or_existing_backup_storage_stops_before_live_mutations() {
     for deny_writes in [false, true] {
         if deny_writes && rustix::process::geteuid().is_root() {

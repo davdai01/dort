@@ -1,6 +1,5 @@
 use super::{App, DraftExit, Tab};
 use crate::tui::actions::{Pending, Task};
-use crate::tui::components::approval::Approval;
 use crate::tui::components::reader::ReviewStage;
 use crate::tui::inventory::Page as FilesPage;
 use crate::tui::shell::{Action, Form, Intent, Overlay};
@@ -251,17 +250,24 @@ impl App {
             }
             return None;
         }
+        if self.error.is_some() || (self.result.visible && self.preview.is_none()) {
+            if self.error.is_none()
+                && !self.is_busy()
+                && key.modifiers.is_empty()
+                && let Some(action) = self.result_action(key.code)
+            {
+                return self.activate(action);
+            }
+            if key.modifiers.is_empty() && matches!(key.code, KeyCode::Enter | KeyCode::Esc) {
+                return self.dismiss_feedback();
+            }
+            crate::tui::components::reader::ScrollKeys::DETAILS
+                .apply(&mut self.details_scroll, key.code);
+            return None;
+        }
         if width < 48 || height < 14 {
             if key.code == KeyCode::Esc {
-                if self.error.is_some() {
-                    self.error = None;
-                    self.failure = None;
-                    self.failed_write = false;
-                    self.retry = None;
-                } else if self.result.visible {
-                    self.result.visible = false;
-                    self.details_scroll = 0;
-                } else if self.preview.is_some() {
+                if self.preview.is_some() {
                     self.preview = None;
                 } else if self.template_form().is_some() {
                     if self.form_page().is_some() && self.form_has_focus() {
@@ -370,96 +376,6 @@ impl App {
                 _ => (),
             }
             return None;
-        }
-        if self.error.is_some() {
-            match key.code {
-                KeyCode::Enter => {
-                    return self.feedback(
-                        if self.failed_write {
-                            crate::tui::task_surfaces::Control::Recovery
-                        } else {
-                            crate::tui::task_surfaces::Control::Retry
-                        },
-                        width,
-                        height,
-                    );
-                }
-                KeyCode::Char('h') => {
-                    if self.defer_draft_exit(DraftExit::Recovery) {
-                        return None;
-                    }
-                    return self.recover_from_error();
-                }
-                KeyCode::Char('r') => {
-                    self.error = None;
-                    self.preview = None;
-                    self.details_scroll = 0;
-                    if let Some(intent) = self.retry.take() {
-                        return Some(intent.task());
-                    }
-                    if self.tab == Tab::Git {
-                        return self.git_task();
-                    }
-                    if self.tab == Tab::Tools {
-                        if self.tools_view.install_open {
-                            return self.tools_view.installation.retry_preview();
-                        }
-                        if self.tools_view.declaration_open {
-                            return self.tools_view.declaration.prepare();
-                        }
-                        if self.tools_view.manifest_open {
-                            return Some(self.tools_view.manifest_check());
-                        }
-                        if self.tools_view.settings_open {
-                            return self.tools_view.settings.prepare(self.dry_run);
-                        }
-                        return self.activate(Action::ToolsCheck);
-                    }
-                    return Some(self.refresh_task());
-                }
-                KeyCode::Esc => {
-                    self.error = None;
-                    self.failure = None;
-                    self.failed_write = false;
-                    self.retry = None;
-                    self.status = "".into();
-                    self.details_scroll = 0;
-                    return None;
-                }
-                KeyCode::Home => self.details_scroll = 0,
-                KeyCode::PageDown => self.details_scroll = self.details_scroll.saturating_add(2),
-                KeyCode::PageUp => self.details_scroll = self.details_scroll.saturating_sub(2),
-                _ => (),
-            }
-            return None;
-        }
-        if self.result.visible && self.preview.is_none() {
-            if !key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                && let Some(action) = self.result_action(key.code)
-            {
-                return self.activate(action);
-            }
-            use crate::tui::task_surfaces::Control;
-            let control = match key.code {
-                KeyCode::Char('r') => Some(Control::Retry),
-                KeyCode::Char('h') => Some(Control::Recovery),
-                KeyCode::Enter | KeyCode::Esc => Some(Control::Back),
-                KeyCode::Home | KeyCode::PageDown | KeyCode::PageUp => {
-                    crate::tui::components::reader::ScrollKeys::DETAILS
-                        .apply(&mut self.details_scroll, key.code);
-                    return None;
-                }
-                KeyCode::Tab => return None,
-                code if code == Approval::event().code => return None,
-                _ => None,
-            };
-            if let Some(control) = control {
-                return self.feedback(control, width, height);
-            }
-            self.result.visible = false;
-            self.details_scroll = 0;
         }
         if self.preview_approval().accepts(key) {
             return self.approve_preview();
@@ -988,6 +904,11 @@ impl App {
                 self.details_scroll = 0;
             }
             KeyCode::Delete if self.tab == Tab::Files => return self.activate(Action::ClearFilter),
+            KeyCode::Char('P')
+                if self.tab == Tab::Files && self.files_page == FilesPage::Managed =>
+            {
+                return self.activate(Action::PinMarked);
+            }
             KeyCode::Char('p') => return self.activate(Action::Choose),
             KeyCode::Char('c')
                 if self.tab == Tab::Recovery && self.conversion_recovery_pending() =>

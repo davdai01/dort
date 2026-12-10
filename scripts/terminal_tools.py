@@ -251,7 +251,7 @@ def batch_guards(Session, binary, base, env):
 
 def discovery_declarations(Session, binary, base, env):
     home, repo, bin_dir, scoped = fixture(binary, base, env, 'discovery', declarations=False)
-    program(bin_dir / 'brew', '''printf Q >> "$HOME/calls"; printf '{"formulae":[{"name":"observed","full_name":"observed","tap":"homebrew/core","installed":[{"version":"1.2.3"}]}]}' ''')
+    program(bin_dir / 'brew', '''printf Q >> "$HOME/calls"; printf '{"formulae":[{"name":"observed","full_name":"observed","tap":"homebrew/core","installed":[{"version":"2026.6.1"}]}]}' ''')
     with Session([binary, 'tui'], scoped, (14, 48)) as session:
         session.wait(b'loaded.')
         session.send(b't2')
@@ -276,7 +276,9 @@ def discovery_declarations(Session, binary, base, env):
         session.send(b'y')
         session.wait(b'Installed packages')
         session.wait(b'PACKAGE / MANAGER')
+        session.wait(b'VERSION / STATUS')
         session.wait(b'observed')
+        session.wait(b'2026.6.1 (Declared)')
         manifest = (repo / 'dort.toml').read_text()
         assert 'id = "observed"' in manifest and 'binary = "observed"' in manifest
         assert calls(home) == 'Q', 'Adding a declaration replayed inspection'
@@ -397,9 +399,9 @@ def blocked_operation_error(Session, binary, base, env):
         session.send(b'\x1b[6~' * 10)
         session.settle()
         assert b'An earlier operation needs attention' in session.screen.text()
-        session.send(b'\r')
-        session.wait(b'Recovery')
-        session.wait(b'Damaged')
+        session.wait(b'Enter Done')
+        session.click_action('Done')
+        session.press(b'r', b'Damaged')
         session.send(b'q')
         session.finish()
     assert (repo / 'dort.toml').read_bytes() == original

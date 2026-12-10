@@ -345,8 +345,12 @@ impl App {
                 });
             }
             Action::EnvironmentRecord => return Some(Task::EnvironmentRecord),
-            Action::EnvironmentAbandon => return Some(Task::EnvironmentAbandon),
+            Action::EnvironmentAbandon => {
+                self.result.next = None;
+                return Some(Task::EnvironmentAbandon);
+            }
             Action::EnvironmentPlan | Action::EnvironmentResume => {
+                self.result.next = None;
                 self.preview = None;
                 self.hits.invalidate_review();
                 return Some(Task::Environment {
@@ -385,6 +389,11 @@ impl App {
                         &discovery.home,
                     ));
                 }
+            }
+            Action::PinMarked => {
+                return Some(Task::ReviewMarkedPins(
+                    self.inventory.managed_marks.iter().cloned().collect(),
+                ));
             }
             Action::ApplyMarked | Action::KeepMarked | Action::RemoveMarked => {
                 let ids = self.inventory.managed_marks.iter().cloned().collect();
@@ -684,7 +693,6 @@ impl App {
                     "Approval refused: {}",
                     crate::tui::actions::diagnostic(&error)
                 ));
-                self.retry = None;
                 self.failure = None;
                 self.failed_write = false;
                 self.status = "Approval refused; a fresh review is required.".into();

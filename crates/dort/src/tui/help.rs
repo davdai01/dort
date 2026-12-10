@@ -222,9 +222,10 @@ impl Topic {
             use super::full_check::Destination;
             return match &preview.pending {
                 Pending::LocalInput(_) => Self::LocalInputs,
-                Pending::Secret(_) | Pending::SecretSetup(..) | Pending::AddSecret(..) => {
-                    Self::SecretReview
-                }
+                Pending::Secret(_)
+                | Pending::SecretSetup(..)
+                | Pending::AddSecret(..)
+                | Pending::DeleteSecret(_) => Self::SecretReview,
                 Pending::Environment(_) => Self::Environment,
                 Pending::FullCheck(check) => match check.destination {
                     Destination::Environment { .. } => Self::EnvironmentCheck,
