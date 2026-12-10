@@ -30,7 +30,7 @@ fn inert(app: &mut App) {
 fn every_view_has_its_own_help_and_preserves_navigation_state() {
     for (tab, title, first_move) in [
         (Tab::Overview, "Overview", "Start with a repository"),
-        (Tab::Files, "Managed files", "A mapping tells Dort"),
+        (Tab::Files, "Managed files", "The tree shows where files go"),
         (Tab::Recovery, "Recovery", "Select an operation record"),
         (Tab::Checks, "Manifest checks", "Choose Check repository"),
         (Tab::Git, "Git status", "See which paths changed"),

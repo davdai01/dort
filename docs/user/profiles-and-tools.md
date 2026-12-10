@@ -8,7 +8,7 @@ A profile selects a group of files and tools for Dort to consider. Check **Manag
 2. Choose **Local choice**. Pick **On**, **Off**, or **Use defaults** to follow the repository and platform defaults.
 3. Review the choice and approve **Save profile choice**. The choice applies to this repository on this machine. It leaves `dort.toml` unchanged. Choose **Done**, then return to **Overview** when finished.
 
-Use **Temporary profiles** to add groups for this session only. To share a profile or change its defaults in the repository, use **New profile** or **Edit profile defaults**. Dort saves validated changes after review. See the [manifest reference](manifest.md#profiles) for the rules.
+To share a profile or change its defaults in the repository, use **New profile** or **Edit profile defaults**. Dort saves validated changes after review. See the [manifest reference](manifest.md#profiles) for the rules.
 
 ## Check or install tools
 

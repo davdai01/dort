@@ -26,7 +26,7 @@ impl App {
         }
         match self.shell.overlay {
             Some(Overlay::Repositories { .. }) => Some("Choose repository"),
-            Some(Overlay::Profiles(_)) => Some("Choose temporary profiles"),
+            Some(Overlay::Profiles(_)) => Some("Choose standalone profiles"),
             Some(Overlay::Versions { .. }) => Some("Pinned versions"),
             Some(Overlay::About) => Some("About Dort"),
             _ => None,
@@ -123,13 +123,8 @@ impl App {
         if self.tab == Tab::Git && self.git_view.browsing_details() && !self.git_view.editing_root {
             return Some("Git / Details");
         }
-        if self.tab == Tab::Overview {
-            if self.profiles.open {
-                return Some("Overview / Profiles");
-            }
-            if self.overview_details {
-                return Some("Overview / Details");
-            }
+        if self.tab == Tab::Overview && self.profiles.open {
+            return Some("Overview / Profiles");
         }
         if self.tab == Tab::Tools {
             if let Some(title) = self.tools_view.declared.title() {

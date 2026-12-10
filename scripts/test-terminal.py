@@ -788,7 +788,7 @@ def run():
             session.wait(b"PROFILE")
             session.wait(b"Mandatory")
             session.send(b"\x1bOR")
-            session.wait(b"Never persisted")
+            session.wait(b"Standalone profile additions")
             session.send(b"\x1b[6~")
             session.settle()
             reached = False
@@ -800,7 +800,7 @@ def run():
                 session.settle()
             assert reached, "Compact picker contributors were not keyboard reachable"
             session.send(b"\x1b[H")
-            session.wait(b"Never persisted")
+            session.wait(b"Standalone profile additions")
             session.send(b"\x1b")
             session.wait(b"PROFILE")
             session.send(b"\x1b[B \r")  # Toggle dev, then apply without a footer focus stop.
@@ -1213,7 +1213,7 @@ def run():
         manifest_before = (repo / "dort.toml").read_bytes()
         with Session([binary, "tui"], dict(env, TERM="vt100")) as session:
             session.wait(b"loaded.")
-            session.click_action("Profiles")
+            session.send(b"2")
             session.wait(b"Overview / Profiles")
             session.click_action("New profile")
             session.wait(b"Profile name")

@@ -167,7 +167,7 @@ impl App {
             {
                 Some("Select a link mapping in Files / Managed.")
             }
-            Action::CheckCurrent | Action::Profiles
+            Action::CheckCurrent
                 if self
                     .data
                     .as_ref()

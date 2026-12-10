@@ -26,7 +26,7 @@ Run `dort` or `dort tui`.
 - `Esc`: back.
 - `q` / `Ctrl-C`: quit. Active work finishes first.
 
-Wide lists show details for the selected row on the right. Press `Enter` to read the details, `Tab` to move focus, and `Esc` to go back. `F3` also opens details in Ignored paths, Repositories and Profiles.
+Wide lists show details for the selected row on the right. Press `Enter` to read the details, `Tab` to move focus, and `Esc` to go back. `F3` also opens details in Ignored paths, the repository picker and the standalone profile picker.
 In Files, Recovery, Git and Tools lists, `Ctrl-F` and `Ctrl-B` work like `PgDn` and `PgUp`. They move selection. Use `/` where a filter is offered.
 Named actions start checks, installs or reviews. Numbers switch collection tabs; in fields and filters they are text.
 
@@ -145,7 +145,7 @@ dort profiles list --profile work
 
 From **Overview**, open **Profiles** with `2`, then choose **New profile**. Enter a name, then press **Space** on each default row to turn it on or off. **All hosts** turns the profile on everywhere; **macOS** and **Linux** turn it on for that platform. Leave all three off for an optional profile. **Edit profile defaults**, **Rename profile**, and **Delete profile** let you pick an existing profile first. Only unused profiles can be deleted. Press **F1 Help** for field details.
 
-In **Overview → Profiles**, select a profile and choose **Local choice**. Select **Use defaults**, **On**, or **Off**, then review and save. Use the temporary profile picker in **Checks** to try additions without saving them.
+In **Overview → Profiles**, select a profile and choose **Local choice**. Select **Use defaults**, **On**, or **Off**, then review and save.
 
 ## Clone or init
 

@@ -310,7 +310,7 @@ impl Activity {
                 requested,
             }
             | Task::Profiles {
-                manifest: Some(path),
+                manifest: path,
                 requested,
                 ..
             } => {
@@ -340,18 +340,6 @@ impl Activity {
                     {
                         scope.push(("Prior root", root.display().to_string()));
                     }
-                }
-                let additions = match task {
-                    Task::Check { requested, .. } | Task::Profiles { requested, .. } => {
-                        Some(requested)
-                    }
-                    Task::Refresh | Task::Files(_) | Task::Batch(_) => {
-                        Some(&app.requested_profiles)
-                    }
-                    _ => None,
-                };
-                if let Some(additions) = additions {
-                    scope.push(("Additions", additions.join(", ")));
                 }
             }
         }

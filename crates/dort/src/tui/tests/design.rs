@@ -18,7 +18,7 @@ use ratatui::{
 fn key(app: &mut App, code: KeyCode) {
     app.key(KeyEvent::new(code, KeyModifiers::NONE), 80, 24);
 }
-fn buffer(app: &App, w: u16, h: u16) -> Buffer {
+pub(super) fn buffer(app: &App, w: u16, h: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
     terminal.draw(|f| views::draw(f, app)).unwrap();
     terminal.backend().buffer().clone()
@@ -34,7 +34,7 @@ fn locate(buffer: &Buffer, needle: &str) -> (u16, u16) {
     }
     panic!("missing fixture label: {needle}")
 }
-fn assert_style(buffer: &Buffer, text: &str, color: Color, emphasis: Modifier) {
+pub(super) fn assert_style(buffer: &Buffer, text: &str, color: Color, emphasis: Modifier) {
     let (x, y) = locate(buffer, text);
     for col in x..x + text.len() as u16 {
         let cell = &buffer[(col, y)];
@@ -62,9 +62,6 @@ fn synthetic_host() -> dort_core::context::HostContext {
     .unwrap()
 }
 fn inspect_all(app: &mut App, w: u16, h: u16) -> String {
-    if app.tab == Tab::Overview && !app.overview_details {
-        app.key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE), w, h);
-    }
     let mut text = String::new();
     let mut wrapped_rows = String::new();
     for offset in 0..120 {
@@ -120,7 +117,7 @@ fn workbench_has_semantic_styles_and_selected_identity_at_all_supported_sizes() 
         assert!(b[active].modifier.contains(Modifier::BOLD));
         assert!(!b[active].modifier.contains(Modifier::REVERSED)); // Location is a fact, not selection.
         locate(&b, "STATE");
-        let (_, row_y) = locate(&b, "› [ ] editor");
+        let (_, row_y) = locate(&b, "› [ ] .editor");
         let row: String = (0..w).map(|x| b[(x, row_y)].symbol()).collect();
         let byte = row
             .find("Blocked")
@@ -247,7 +244,7 @@ fn arrows_and_tab_do_not_change_destinations() {
     assert!(app.tab == Tab::Files && app.preview.is_none());
 }
 #[test]
-fn typed_overview_cards_keep_unknown_distinct_from_zero_and_metadata_inspectable() {
+fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
     use super::actions::{FileCounts, Overview};
     let mut app = App::new(false);
     app.complete(Ok(Output::Data(Data {
@@ -287,6 +284,30 @@ fn typed_overview_cards_keep_unknown_distinct_from_zero_and_metadata_inspectable
             assert!(details.contains(value), "inspectable {value} at {w}x{h}");
         }
     }
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    let initial = render(&app, 48, 14);
+    let press = |app: &mut App, code| {
+        app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14);
+        render(app, 48, 14)
+    };
+    assert_eq!(press(&mut app, KeyCode::F(3)), initial);
+    assert_ne!(press(&mut app, KeyCode::PageDown), initial);
+    assert_eq!(press(&mut app, KeyCode::Home), initial);
+    let wheel = |app: &mut App, kind| {
+        app.mouse(
+            MouseEvent {
+                kind,
+                column: 10,
+                row: 6,
+                modifiers: KeyModifiers::NONE,
+            },
+            48,
+            14,
+        );
+        render(app, 48, 14)
+    };
+    assert_ne!(wheel(&mut app, MouseEventKind::ScrollDown), initial);
+    assert_eq!(wheel(&mut app, MouseEventKind::ScrollUp), initial);
     let b = buffer(&app, 100, 40);
     assert_style(
         &b,
@@ -423,7 +444,6 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
             },
         }),
     }));
-    app.requested_profiles = vec!["unrelated-current-session".into()];
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let b = buffer(&app, w, h);
         locate(&b, "Standalone manifest");

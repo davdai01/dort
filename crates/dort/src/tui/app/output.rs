@@ -133,9 +133,8 @@ impl App {
             Ok(Output::Profiles {
                 report,
                 requested,
-                standalone,
                 apply,
-            }) => self.accept_profiles(report, requested, standalone, apply),
+            }) => self.accept_profiles(report, requested, apply),
             Ok(Output::Discovery(discovery)) => self.accept_discovery(discovery),
             Ok(Output::Selected(repository, data)) => self.accept_selected(repository, data),
             Ok(Output::IgnoredPaths(paths)) => self.accept_ignored_paths(paths),
@@ -476,33 +475,13 @@ impl App {
         &mut self,
         report: Box<crate::services::CheckReport>,
         requested: Vec<String>,
-        standalone: bool,
         apply: bool,
     ) -> Option<Task> {
         self.preview = None;
         if apply {
-            if standalone {
-                self.shell.check_profiles = requested;
-                self.check = Some((report, true));
-                self.shell.overlay = Some(Overlay::Form(Form::Check));
-            } else {
-                if self.requested_profiles != requested {
-                    self.tools_view.declared.invalidate();
-                }
-                self.requested_profiles = requested;
-                self.shell.overlay = None;
-                if self
-                    .check
-                    .as_ref()
-                    .is_some_and(|(_, standalone)| !standalone)
-                {
-                    self.check = None;
-                }
-                self.status = "Temporary profile additions changed; refreshing full active scope. Configuration unchanged.".into();
-                if !self.should_quit() {
-                    return Some(Task::Refresh);
-                }
-            }
+            self.shell.check_profiles = requested;
+            self.check = Some((report, true));
+            self.shell.overlay = Some(Overlay::Form(Form::Check));
             self.status = "Standalone profile additions validated; configuration unchanged.".into();
         } else {
             self.shell.scroll = 0;
@@ -510,7 +489,6 @@ impl App {
                 problem: None,
                 report,
                 requested,
-                standalone,
                 selected: 0,
             })));
         }

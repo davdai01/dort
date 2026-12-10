@@ -23,7 +23,6 @@ pub struct ProfilePicker {
     pub problem: Option<String>,
     pub report: Box<crate::services::CheckReport>,
     pub requested: Vec<String>,
-    pub standalone: bool,
     pub selected: usize,
 }
 
@@ -166,7 +165,6 @@ pub enum Action {
     ClearMarks,
     ExpandAll,
     CollapseAll,
-    Profiles,
     ProfilesPage,
     SaveProfileChoice,
     Configure(super::configuration::Kind),
@@ -258,7 +256,6 @@ impl Action {
             Self::ProfilesPage => "Profiles",
             Self::SaveProfileChoice => "Local choice",
             Self::Configure(kind) => kind.label(),
-            Self::Profiles => "Profiles: extra profiles for this session",
             Self::CheckCurrent => "Check current repository manifest",
             Self::CheckStandalone => "Check standalone manifest (no repository needed)",
             Self::StandaloneProfiles => "Profiles for standalone manifest",
@@ -318,7 +315,7 @@ pub enum Intent {
     Known(usize),
     Active,
     ApplyProfiles {
-        manifest: Option<std::path::PathBuf>,
+        manifest: std::path::PathBuf,
         requested: Vec<String>,
     },
 }
@@ -668,13 +665,7 @@ impl Shell {
             Overlay::Profiles(picker) => {
                 let count = picker.report.choices.known.len();
                 match key.code {
-                    KeyCode::Esc => {
-                        self.overlay = if picker.standalone {
-                            Some(Overlay::Form(Form::Check))
-                        } else {
-                            None
-                        }
-                    }
+                    KeyCode::Esc => self.overlay = Some(Overlay::Form(Form::Check)),
                     KeyCode::Down => {
                         picker.selected = (picker.selected + 1).min(count.saturating_sub(1))
                     }
@@ -690,7 +681,7 @@ impl Shell {
                     }
                     KeyCode::Enter => {
                         return Some(Intent::ApplyProfiles {
-                            manifest: picker.standalone.then(|| picker.report.manifest.clone()),
+                            manifest: picker.report.manifest.clone(),
                             requested: picker.requested.clone(),
                         });
                     }

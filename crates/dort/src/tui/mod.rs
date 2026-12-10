@@ -610,8 +610,7 @@ fn launch(
     ) {
         debug_assert!(worker.is_none());
         *worker = Some(
-            Worker::start(task, host.clone(), app.repository.clone(), vec![])
-                .map_err(terminal_error)?,
+            Worker::start(task, host.clone(), app.repository.clone()).map_err(terminal_error)?,
         );
         return Ok(());
     }
@@ -622,15 +621,8 @@ fn launch(
         app.result.visible = false;
     }
     debug_assert!(worker.is_none(), "only one owned worker at a time");
-    *worker = Some(
-        Worker::start(
-            task,
-            host.clone(),
-            app.repository.clone(),
-            app.requested_profiles.clone(),
-        )
-        .map_err(terminal_error)?,
-    );
+    *worker =
+        Some(Worker::start(task, host.clone(), app.repository.clone()).map_err(terminal_error)?);
     app.activity = Some(activity);
     app.start(writing);
     if completed {

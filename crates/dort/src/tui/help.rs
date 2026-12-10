@@ -12,7 +12,6 @@ use std::cell::Cell;
 #[derive(Clone, Copy)]
 pub(super) enum Topic {
     Overview,
-    OverviewDetails,
     Discover,
     DiscoverDetails,
     Content,
@@ -86,7 +85,6 @@ pub(super) enum Topic {
     DeleteProfile,
     Profiles,
     Repositories,
-    TemporaryProfiles,
     StandaloneProfiles,
     Ignored,
     About,
@@ -256,8 +254,7 @@ impl Topic {
                 Overlay::Secrets(page) => Some(page.help_topic()),
                 Overlay::About | Overlay::DraftAbout(_) => Some(Self::About),
                 Overlay::Repositories { .. } => Some(Self::Repositories),
-                Overlay::Profiles(picker) if picker.standalone => Some(Self::StandaloneProfiles),
-                Overlay::Profiles(_) => Some(Self::TemporaryProfiles),
+                Overlay::Profiles(_) => Some(Self::StandaloneProfiles),
                 Overlay::Versions { .. } => Some(Self::Git),
             };
             if let Some(topic) = topic {
@@ -266,7 +263,6 @@ impl Topic {
         }
         match app.tab {
             Tab::Overview if app.profiles.open => Self::Profiles,
-            Tab::Overview if app.overview_details => Self::OverviewDetails,
             Tab::Overview => Self::Overview,
             Tab::Files if app.files_page == super::inventory::Page::Templates => {
                 Self::TemplateFiles

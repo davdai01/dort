@@ -7,7 +7,12 @@ use super::{
     views,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{Frame, layout::Rect, text::Text, widgets::Paragraph};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    text::{Line, Span, Text},
+    widgets::Paragraph,
+};
 
 pub fn shortcut(action: Action) -> &'static str {
     match action {
@@ -40,7 +45,6 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::CheckStandalone => "v",
         Action::Configure(super::configuration::Kind::Repair) => "e",
         Action::Diagnostics => "r",
-        Action::Profiles => "t",
         Action::OpenLazygit => "l",
         Action::GitIncoming => "i",
         Action::GitVersions => "v",
@@ -74,7 +78,6 @@ fn short(action: Action) -> &'static str {
         Action::CheckCurrent => "Check repository",
         Action::CheckStandalone => "Standalone check",
         Action::Diagnostics => "Diagnostics",
-        Action::Profiles => "Profiles",
         _ => action.label(),
     }
 }
@@ -201,6 +204,9 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
     if !app.is_busy()
         && (app.page_title().is_some() || app.dialog_title().is_some())
         && !matches!(&app.shell.overlay, Some(Overlay::Secrets(page)) if page.is_destination())
+        && !(app.tab == Tab::Overview
+            && app.profiles.open
+            && super::navigation::local_available(app))
         && !(app.tab == Tab::Tools
             && app.tools_view.at_root()
             && app.error.is_none()
@@ -535,12 +541,80 @@ fn title(app: &App) -> &'static str {
 fn document(text: String) -> Text<'static> {
     ui::review_text(&text)
 }
+fn environment_document(body: &str) -> Text<'static> {
+    use super::appearance::TextRole;
+    let lines = body
+        .split_terminator('\n')
+        .enumerate()
+        .map(|(index, line)| {
+            let style = if index == 0 || line == "Fresh checks before continuing:" {
+                TextRole::Heading
+            } else if line.trim_start().starts_with("Blocked: ") {
+                TextRole::Blocker
+            } else if line
+                .starts_with("Package managers may change caches and install dependencies.")
+            {
+                TextRole::Warning
+            } else if line.starts_with("Profile ")
+                || line.split_once(": ").is_some_and(|(label, _)| {
+                    matches!(
+                        label.trim_start(),
+                        "Repository"
+                            | "Manifest"
+                            | "Profiles"
+                            | "Requires"
+                            | "Source"
+                            | "Target"
+                            | "Destination"
+                            | "Version"
+                            | "Template"
+                            | "HOME"
+                            | "Command paths"
+                            | "Global prefix"
+                            | "Node"
+                            | "npm CLI"
+                    )
+                })
+            {
+                TextRole::Note
+            } else {
+                if let Some((number, item)) = line.split_once(". ")
+                    && number.parse::<usize>().is_ok()
+                    && let Some((id, status)) = item.split_once(": ")
+                {
+                    let role = match status {
+                        "Already correct" => TextRole::Success,
+                        "Blocked" => TextRole::Blocker,
+                        "Unknown" => TextRole::Warning,
+                        _ => TextRole::Value,
+                    };
+                    return Line::from(vec![
+                        Span::styled(
+                            ui::inline(&format!("{number}. {id}: ")),
+                            TextRole::Label.style(),
+                        ),
+                        Span::styled(ui::inline(status), role.style()),
+                    ]);
+                }
+                return ui::reader::review_line(index, line);
+            };
+            Line::styled(ui::inline(line), style.style())
+        });
+    Text::from(lines.collect::<Vec<_>>())
+}
 fn preview(frame: &mut Frame, area: Rect, app: &App) {
     let Some(preview) = &app.preview else {
         return;
     };
-    use super::actions::Pending;
-    let document = ui::review_text(&preview.text);
+    use super::{actions::Pending, full_check::Destination};
+    let environment = app.environment_review_open();
+    let document = if environment
+        || matches!(&preview.pending, Pending::FullCheck(check) if matches!(check.destination, Destination::Environment { .. }))
+    {
+        environment_document(&preview.text)
+    } else {
+        ui::review_text(&preview.text)
+    };
     ui::reader::Reader::new(&app.hits)
         .with_wheel(Wheel::Preview)
         .review(
@@ -585,7 +659,9 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
             Target::Action(Action::EnvironmentPlan),
         );
     }
-    app.presented("Back", "Esc", Target::Back);
+    if !(app.tab == Tab::Overview && environment && super::navigation::local_available(app)) {
+        app.presented("Back", "Esc", Target::Back);
+    }
 }
 fn overlay(frame: &mut Frame, inner: Rect, app: &App, overlay: &Overlay) {
     app.hits.wheel(inner, Wheel::Overlay);

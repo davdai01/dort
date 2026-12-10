@@ -246,7 +246,6 @@ fn profile_app() -> App {
     let mut app = App::new(false);
     app.shell.overlay = Some(Overlay::Profiles(Box::new(ProfilePicker {
         problem: None,
-        standalone: false,
         selected: 0,
         requested: vec![],
         report: Box::new(CheckReport {
@@ -341,7 +340,7 @@ fn picker_rows_toggle_without_applying_and_metadata_has_no_background_caret() {
         click(&mut app, size.0, size.1, |t| {
             matches!(t, Target::Picker(1, true))
         });
-        assert!(app.requested_profiles.is_empty());
+        assert!(app.shell.check_profiles.is_empty());
         let Some(Overlay::Profiles(p)) = &app.shell.overlay else {
             panic!("profile dialog retained")
         };

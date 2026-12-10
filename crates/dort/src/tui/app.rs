@@ -66,7 +66,6 @@ pub struct App {
     pub(super) open_secret_editor: Option<(PathBuf, String)>,
     pub(super) open_lazygit: Option<PathBuf>,
     pub appearance: super::appearance::Appearance,
-    pub overview_details: bool,
     pub profiles: super::profiles::Page,
     pub more: Option<super::more::More>,
     pub choice: Option<super::choice::Choice>,
@@ -100,7 +99,6 @@ pub struct App {
     pub batch_editor: Option<super::batch_ui::Editor>,
     pub discovery: Option<std::sync::Arc<crate::services::Discovery>>,
     pub candidate_selected: usize,
-    pub requested_profiles: Vec<String>,
     pub check: Option<(Box<crate::services::CheckReport>, bool)>,
     pub diagnostics: Option<super::actions::Diagnostics>,
     pub showing_diagnostics: bool,
@@ -173,7 +171,6 @@ impl App {
     pub fn new(dry_run: bool) -> Self {
         Self {
             appearance: Default::default(),
-            overview_details: false,
             profiles: Default::default(),
             more: None,
             choice: None,
@@ -210,7 +207,6 @@ impl App {
             batch_editor: None,
             discovery: None,
             candidate_selected: 0,
-            requested_profiles: vec![],
             check: None,
             diagnostics: None,
             showing_diagnostics: false,
@@ -730,7 +726,6 @@ impl App {
         if let Some(editor) = &mut self.batch_editor {
             editor.open = false;
         }
-        self.requested_profiles.clear();
         if self
             .check
             .as_ref()
@@ -740,39 +735,18 @@ impl App {
         }
         self.preview = None;
     }
-    fn check_task(&mut self, standalone: bool, profiles: bool) -> Option<Task> {
-        let manifest = if standalone {
-            if self.shell.manifest_draft.is_empty() {
-                self.shell.overlay = Some(Overlay::Form(Form::Check));
-                self.shell.form_feedback =
-                    Some((Form::Check, "Enter the standalone manifest path.".into()));
-                self.status = "Manifest path required; draft retained.".into();
-                return None;
-            }
-            Some(crate::services::resolve_root(
-                std::path::Path::new(&self.shell.manifest_draft),
-                &self.launch_directory,
-            ))
-        } else {
-            None
-        };
-        let requested = if standalone {
-            self.shell.check_profiles.clone()
-        } else {
-            self.requested_profiles.clone()
-        };
-        Some(if profiles {
-            Task::Profiles {
-                manifest,
-                requested,
-                apply: false,
-            }
-        } else {
-            Task::Check {
-                manifest,
-                requested,
-            }
-        })
+    fn standalone_manifest(&mut self) -> Option<std::path::PathBuf> {
+        if self.shell.manifest_draft.is_empty() {
+            self.shell.overlay = Some(Overlay::Form(Form::Check));
+            self.shell.form_feedback =
+                Some((Form::Check, "Enter the standalone manifest path.".into()));
+            self.status = "Manifest path required; draft retained.".into();
+            return None;
+        }
+        Some(crate::services::resolve_root(
+            std::path::Path::new(&self.shell.manifest_draft),
+            &self.launch_directory,
+        ))
     }
     pub(super) fn sync_git_preview(&mut self) {
         self.git_view.sync_preview(
@@ -836,7 +810,7 @@ impl App {
                     requested: if *standalone {
                         self.shell.check_profiles.clone()
                     } else {
-                        self.requested_profiles.clone()
+                        vec![]
                     },
                 }
             } else {

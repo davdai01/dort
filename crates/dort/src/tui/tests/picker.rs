@@ -25,11 +25,10 @@ fn long_path() -> String {
             .collect::<String>()
     )
 }
-fn profiles(standalone: bool) -> App {
+fn profiles() -> App {
     let mut app = App::new(false);
     app.shell.overlay = Some(Overlay::Profiles(Box::new(ProfilePicker {
         problem: None,
-        standalone,
         selected: 0,
         requested: vec![],
         report: Box::new(CheckReport {
@@ -155,7 +154,7 @@ fn paged_cells(app: &mut App, modal: bool) -> String {
 }
 #[test]
 fn profile_table_distinguishes_membership_focus_and_apply_without_changing_scope() {
-    let mut app = profiles(false);
+    let mut app = profiles();
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| views::draw(f, &app)).unwrap();
@@ -183,7 +182,7 @@ fn profile_table_distinguishes_membership_focus_and_apply_without_changing_scope
         panic!("picker")
     };
     assert_eq!(p.requested, ["extra-q?"]);
-    assert!(app.requested_profiles.is_empty());
+    assert!(app.shell.check_profiles.is_empty());
     for _ in 0..3 {
         key(&mut app, KeyCode::Down);
     }
@@ -196,14 +195,14 @@ fn profile_table_distinguishes_membership_focus_and_apply_without_changing_scope
     else {
         panic!("validation task")
     };
-    assert!(apply && manifest.is_none());
+    assert!(apply && manifest == std::path::Path::new(&long_path()));
     assert_eq!(requested, ["extra-q?"]);
-    assert!(app.requested_profiles.is_empty()); // task alone cannot apply
+    assert!(app.shell.check_profiles.is_empty());
 }
 #[test]
 fn mouse_profile_checkboxes_preserve_mandatory_union_and_separate_apply() {
     use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-    let mut app = profiles(false);
+    let mut app = profiles();
     let click = |app: &mut App, label: &str| {
         let screen = render(app, 80, 24);
         let (x, y) = screen
@@ -231,11 +230,11 @@ fn mouse_profile_checkboxes_preserve_mandatory_union_and_separate_apply() {
     };
     assert!(picker.requested.is_empty());
     assert!(click(&mut app, "extra-q?").is_none());
-    assert!(app.requested_profiles.is_empty());
+    assert!(app.shell.check_profiles.is_empty());
     assert!(
-        matches!(click(&mut app, "Enter Apply additions"), Some(Task::Profiles { requested, apply: true, manifest: None }) if requested == ["extra-q?"])
+        matches!(click(&mut app, "Enter Apply additions"), Some(Task::Profiles { requested, apply: true, manifest }) if requested == ["extra-q?"] && manifest == std::path::Path::new(&long_path()))
     );
-    assert!(app.requested_profiles.is_empty()); // read-only validation must finish first
+    assert!(app.shell.check_profiles.is_empty());
 }
 #[test]
 fn repository_picker_preserves_raw_indices_and_retained_create_adopt_drafts() {
@@ -303,10 +302,10 @@ fn repository_picker_preserves_raw_indices_and_retained_create_adopt_drafts() {
 }
 #[test]
 fn picker_details_start_at_first_row_and_all_contributors_are_key_reachable() {
-    for standalone in [false, true] {
-        let mut app = profiles(standalone);
+    {
+        let mut app = profiles();
         key(&mut app, KeyCode::F(3));
-        assert!(render(&app, 48, 14).contains("Temporary profiles | Never persisted"));
+        assert!(render(&app, 48, 14).contains("Standalone profile additions"));
         assert_eq!(app.shell.scroll, 0);
         let text = paged_cells(&mut app, true);
         for expected in [
@@ -326,11 +325,11 @@ fn picker_details_start_at_first_row_and_all_contributors_are_key_reachable() {
         key(&mut app, KeyCode::PageUp);
         assert_eq!(app.shell.scroll, 0); // Home resets inline details; controls stay visible.
         key(&mut app, KeyCode::Esc);
-        assert_eq!(
-            matches!(app.shell.overlay, Some(Overlay::Form(Form::Check))),
-            standalone
-        );
-        assert!(app.requested_profiles.is_empty() && app.shell.check_profiles.is_empty());
+        assert!(matches!(
+            app.shell.overlay,
+            Some(Overlay::Form(Form::Check))
+        ));
+        assert!(app.shell.check_profiles.is_empty());
     }
     let mut app = App::new(false);
     key(&mut app, KeyCode::Char('p'));
@@ -426,7 +425,7 @@ fn picker_splits_keep_one_active_owner_and_compact_back_keeps_the_row() {
         selected: 0,
     });
     for (mut app, queue, reader) in [
-        (profiles(false), "Repository profiles", "Selection details"),
+        (profiles(), "Standalone profiles", "Selection details"),
         (repositories, "Repository choices", "Selection details"),
         (ignored, "Ignored paths", "Ignored path details"),
     ] {

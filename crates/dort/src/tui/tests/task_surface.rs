@@ -59,7 +59,6 @@ fn begin(app: &mut App, task: &Task, writing: bool) {
 fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
     let mut app = App::new(false);
     app.repository = Some("/synthetic/immutable-root/long-segment/scope-end".into());
-    app.requested_profiles = vec!["dev-original".into()];
     begin(&mut app, &Task::Refresh, true);
     app.activity.as_mut().unwrap().progress = Some(Progress {
         installation: false,
@@ -85,7 +84,7 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
         pages.push_str(&render(&app, 48, 14));
         assert!(key(&mut app, KeyCode::PageDown).is_none());
     }
-    assert!(pages.contains("scope-end") && pages.contains("dev-original"));
+    assert!(pages.contains("scope-end"));
     assert!(pages.contains("Durable checkpoint") && pages.contains("17"));
     key(&mut app, KeyCode::Home);
     let cells = task_cells(&mut app);
@@ -129,11 +128,10 @@ fn unresolved_active_root_is_not_presented_as_a_frozen_old_observation() {
         repository: Some("/synthetic/old-observed-root".into()),
         ..Default::default()
     });
-    app.requested_profiles = vec!["prior-session".into()];
     let activity = Activity::for_task(
         &Task::Check {
             manifest: None,
-            requested: vec!["actual-request".into()],
+            requested: vec![],
         },
         &app,
     );
@@ -149,12 +147,6 @@ fn unresolved_active_root_is_not_presented_as_a_frozen_old_observation() {
             .scope
             .iter()
             .any(|(label, _)| *label == "Repository")
-    );
-    assert!(
-        activity
-            .scope
-            .iter()
-            .any(|(label, value)| *label == "Additions" && value == "actual-request")
     );
     let selection = Activity::for_task(&Task::Select(None), &app);
     assert!(

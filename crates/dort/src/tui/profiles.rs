@@ -99,7 +99,6 @@ fn controls(app: &App) -> impl Iterator<Item = ActionButton> {
             Action::Configure(Kind::DeleteProfile),
             editable,
         ),
-        ("Temporary profiles", "t", Action::Profiles, true),
     ]
     .into_iter()
     .filter(|&(_, _, _, visible)| visible)

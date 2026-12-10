@@ -329,30 +329,10 @@ impl App {
                     return self.activate(action);
                 }
             }
-            match key.code {
-                KeyCode::F(3) => {
-                    self.overview_details = !self.overview_details;
-                    self.details_scroll = 0;
-                    return None;
-                }
-                KeyCode::Esc if self.overview_details => {
-                    self.overview_details = false;
-                    self.details_scroll = 0;
-                    return None;
-                }
-                KeyCode::Down | KeyCode::PageDown if self.overview_details => {
-                    self.details_scroll = self.details_scroll.saturating_add(2);
-                    return None;
-                }
-                KeyCode::Up | KeyCode::PageUp if self.overview_details => {
-                    self.details_scroll = self.details_scroll.saturating_sub(2);
-                    return None;
-                }
-                KeyCode::Home if self.overview_details => {
-                    self.details_scroll = 0;
-                    return None;
-                }
-                _ => (),
+            if crate::tui::components::reader::ScrollKeys::DETAILS
+                .apply(&mut self.details_scroll, key.code)
+            {
+                return None;
             }
         }
         if self.is_busy() {
@@ -929,7 +909,6 @@ impl App {
             {
                 return self.activate(Action::CheckStandalone);
             }
-            KeyCode::Char('t') => return self.activate(Action::Profiles),
             KeyCode::Char('?') => return self.activate(Action::Help),
             KeyCode::Char('r') => return self.activate(Action::Refresh),
             KeyCode::Char('f') => return self.activate(Action::Discover),

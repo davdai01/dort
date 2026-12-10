@@ -16,7 +16,6 @@ impl Worker {
         task: Task,
         host: HostContext,
         repository: Option<PathBuf>,
-        requested: Vec<String>,
     ) -> std::io::Result<Self> {
         let (sender, progress) = mpsc::sync_channel(32);
         let handle = thread::Builder::new()
@@ -26,7 +25,7 @@ impl Worker {
                     task,
                     &host,
                     repository,
-                    &requested,
+                    &[],
                     |event| {
                         // Dropped/coalesced display updates never interrupt approved work.
                         let _ = sender.try_send(super::task_surfaces::Progress::from_event(event));
