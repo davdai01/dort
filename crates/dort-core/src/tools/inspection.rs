@@ -311,7 +311,7 @@ impl Approval {
     }
 }
 fn command(d: &Description) -> Command {
-    let mut command = Command::new(&d.executable);
+    let mut command = crate::platform::command(&d.executable);
     command
         .env_clear()
         .env("HOME", &d.home)

@@ -19,11 +19,13 @@ from unittest import mock
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+ELF64_LE, ELF64_BE, MACHO64 = b"\x7fELF\x02\x01", b"\x7fELF\x02\x02", b"\xcf\xfa\xed\xfe"
 TARGETS = {
-    "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "Ubuntu 24.04 or newer (glibc 2.39+)"),
-    "aarch64-unknown-linux-gnu": ("Linux", "aarch64", "Ubuntu 24.04 or newer (glibc 2.39+)"),
-    "x86_64-apple-darwin": ("Darwin", "x86_64", "macOS 15 or newer"),
-    "aarch64-apple-darwin": ("Darwin", "arm64", "macOS 15 or newer"),
+    "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "Ubuntu 24.04 or newer (glibc 2.39+)", (ELF64_LE, "<H", 18, 62)),
+    "aarch64-unknown-linux-gnu": ("Linux", "aarch64", "Ubuntu 24.04 or newer (glibc 2.39+)", (ELF64_LE, "<H", 18, 183)),
+    "s390x-unknown-linux-gnu": ("Linux", "s390x", "Ubuntu 24.04 or newer (glibc 2.39+)", (ELF64_BE, ">H", 18, 22)),
+    "x86_64-apple-darwin": ("Darwin", "x86_64", "macOS 15 or newer", (MACHO64, "<I", 4, 0x1000007)),
+    "aarch64-apple-darwin": ("Darwin", "arm64", "macOS 15 or newer", (MACHO64, "<I", 4, 0x100000C)),
 }
 MEMBERS = {"dort", "LICENSE", "BUILD-INFO.json", "THIRD-PARTY-NOTICES.txt", "RUST-COPYRIGHT.html"}
 LIMIT = 64 * 1024 * 1024
@@ -68,12 +70,9 @@ def archive_name(tag, target):
 
 
 def check_binary(data, target):
-    if "linux" in target:
-        expected = 183 if target.startswith("aarch64") else 62
-        valid = len(data) >= 20 and data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == expected
-    else:
-        expected = 0x100000C if target.startswith("aarch64") else 0x1000007
-        valid = len(data) >= 8 and data[:4] == b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I", data, 4)[0] == expected
+    magic, field, offset, expected = TARGETS[target][3]
+    valid = (data.startswith(magic) and len(data) >= offset + struct.calcsize(field)
+             and struct.unpack_from(field, data, offset)[0] == expected)
     if not valid or len(data) > LIMIT:
         raise ValueError("binary format/architecture/size does not match target")
 
@@ -147,7 +146,7 @@ def verify(output, tag, commit):
     names = {archive_name(tag, target) for target in TARGETS}
     expected = names | {name + ".sha256" for name in names}
     if {p.name for p in output.iterdir()} != expected:
-        raise ValueError("release must contain exactly four archives and their checksums")
+        raise ValueError("release must contain exactly five archives and their checksums")
     sums = []
     for target in TARGETS:
         name = archive_name(tag, target)
@@ -186,7 +185,7 @@ def verify(output, tag, commit):
 
 def package(output, tag, target):
     require_clean()
-    system, machine, _ = TARGETS[target]
+    system, machine, *_ = TARGETS[target]
     if (platform.system(), platform.machine()) != (system, machine):
         raise ValueError("release builds must run natively on their runtime platform")
     rustc = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True)
@@ -271,14 +270,10 @@ Dort is experimental. Start with a disposable HOME. File and Git patch previews 
 def self_test():
     class Guards(unittest.TestCase):
         def fixtures(self, output):
-            for target in TARGETS:
+            for target, (*_, (magic, field, offset, value)) in TARGETS.items():
                 data = bytearray(64)
-                if "linux" in target:
-                    data[:6] = b"\x7fELF\x02\x01"
-                    struct.pack_into("<H", data, 18, 183 if target.startswith("aarch64") else 62)
-                else:
-                    data[:4] = b"\xcf\xfa\xed\xfe"
-                    struct.pack_into("<I", data, 4, 0x100000C if target.startswith("aarch64") else 0x1000007)
+                data[:len(magic)] = magic
+                struct.pack_into(field, data, offset, value)
                 pack(output, "v0.1.0", target, "a" * 40, bytes(data), "rustc 1.99.1 (fixture)", b"Third-party dependency notices\nfixture", b"Rust library fixture notice")
         def test_tag(self):
             validate_tag("v0.1.0", "0.1.0")
@@ -287,7 +282,7 @@ def self_test():
         def test_valid(self):
             with tempfile.TemporaryDirectory() as scope:
                 output = Path(scope); self.fixtures(output)
-                self.assertEqual(len(verify(output, "v0.1.0", "a" * 40).splitlines()), 4)
+                self.assertEqual(len(verify(output, "v0.1.0", "a" * 40).splitlines()), 5)
         def test_missing_platform(self):
             with tempfile.TemporaryDirectory() as scope:
                 output = Path(scope); self.fixtures(output)
@@ -334,6 +329,19 @@ def self_test():
                 self.assertNotIn(copyright_line, actual)
         def test_wrong_architecture(self):
             with self.assertRaises(ValueError): check_binary(b"not a binary", "x86_64-apple-darwin")
+        def test_s390x_requires_big_endian_elf64_for_ibm_z(self):
+            def elf(ident, machine):
+                return b"\x7fELF" + ident + bytes(12) + machine + bytes(44)
+            s390x = elf(b"\x02\x02", b"\x00\x16")
+            check_binary(s390x, "s390x-unknown-linux-gnu")
+            for data, target in [(elf(b"\x02\x01", b"\x16\x00"), "s390x-unknown-linux-gnu"),
+                                 (elf(b"\x01\x02", b"\x00\x16"), "s390x-unknown-linux-gnu"),
+                                 (elf(b"\x02\x02", b"\x00\x3e"), "s390x-unknown-linux-gnu"),
+                                 (s390x[:19], "s390x-unknown-linux-gnu"),
+                                 (s390x, "x86_64-unknown-linux-gnu"),
+                                 (s390x, "aarch64-unknown-linux-gnu")]:
+                with self.subTest(data=data[:20], target=target), self.assertRaises(ValueError):
+                    check_binary(data, target)
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Guards))
     if not result.wasSuccessful(): raise SystemExit(1)
 
@@ -358,7 +366,7 @@ def main():
         sums = verify(args.output, args.tag, head())
         for name, body in [("SHA256SUMS", sums), ("RELEASE.md", notes(args.tag))]:
             with (args.output / name).open("x") as output: output.write(body)
-        print("PASS four archives, checksums, license, target and commit provenance")
+        print("PASS five archives, checksums, license, target and commit provenance")
 
 
 if __name__ == "__main__":

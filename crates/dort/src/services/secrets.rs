@@ -79,7 +79,7 @@ pub fn editor() -> Result<Command> {
         .ok_or_else(|| {
             Error::Invalid("Check the command and quotes in VISUAL or EDITOR.".into())
         })?;
-    let mut command = Command::new(&args[0]);
+    let mut command = dort_core::platform::command(&args[0]);
     command.args(&args[1..]);
     Ok(command)
 }

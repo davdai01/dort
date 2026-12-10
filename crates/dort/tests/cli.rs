@@ -79,6 +79,7 @@ fn doctor_reports_host_without_creating_state_or_running_external_commands() {
     assert_eq!(json["mode"], "read-only foundation");
     assert_eq!(json["registered_repositories"], 0);
     assert_eq!(json["host"]["home"], sandbox.home.to_str().unwrap());
+    assert_eq!(json["host"]["architecture"], std::env::consts::ARCH);
     sandbox.assert_readonly();
 }
 

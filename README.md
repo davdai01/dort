@@ -6,7 +6,7 @@ Dort describes a development environment in Git: dotfiles, profiles and the tool
 
 ## Status
 
-Experimental, pre-1.0. Supported hosts: **macOS, Linux and WSL** on x86_64 or ARM64. Prebuilt Linux archives need glibc 2.39+ (Ubuntu 24.04 or newer).
+Experimental, pre-1.0. Supported hosts: **macOS, Linux and WSL** on x86_64 or ARM64, and Linux on IBM Z (s390x). Prebuilt Linux archives need glibc 2.39+ (Ubuntu 24.04 or newer).
 
 Working today:
 
@@ -28,7 +28,7 @@ Script:
 curl -fsSL https://raw.githubusercontent.com/katesongsy/dort/main/install.sh | bash
 ```
 
-The script picks the archive for your host, checks its SHA-256, offers to install missing Homebrew, Git and Node.js, and installs `dort` into `/usr/local/bin` or `~/.local/bin`.
+The script picks the archive for your host, checks its SHA-256, offers to install missing Homebrew, Git and Node.js, and installs `dort` into `/usr/local/bin` or `~/.local/bin`. On s390x it skips Homebrew and prints the Git install command.
 
 Homebrew:
 

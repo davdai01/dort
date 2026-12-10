@@ -384,7 +384,7 @@ pub(super) fn environment(command: &mut Command) {
     }
 }
 fn command(executable: &Path, home: &Path, search_dirs: &[PathBuf], args: &[String]) -> Command {
-    let mut c = Command::new(executable);
+    let mut c = crate::platform::command(executable);
     c.env_clear()
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))

@@ -151,7 +151,7 @@ use ratatui::{
 };
 use std::{
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -351,7 +351,7 @@ fn open_lazygit(
             .write(true)
             .open("/dev/tty")
             .map_err(terminal_error)?;
-        let mut command = Command::new(program);
+        let mut command = dort_core::platform::command(program);
         command.current_dir(root).env("PATH", path);
         for variable in [
             "GIT_DIR",

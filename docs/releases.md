@@ -23,14 +23,16 @@ Packaging refuses a dirty tree. Do not bypass that with `--allow-dirty`.
 
 ## Artifacts
 
-Native archives cover macOS 15+ and Ubuntu 24.04+ (glibc 2.39+) on x86_64 and ARM64. Each archive carries the executable, MIT license, dependency and Rust notices, build info and a SHA-256 checksum.
+Native archives cover macOS 15+ and Ubuntu 24.04+ (glibc 2.39+) on x86_64 and ARM64, plus Ubuntu 24.04+ on s390x. Each archive carries the executable, MIT license, dependency and Rust notices, build info and a SHA-256 checksum.
+
+CI builds the s390x archive natively in an emulated Ubuntu 24.04 s390x container with `scripts/test-s390x.sh`.
 
 Tag-triggered publication uses only successful exact-commit CI artifacts. It verifies archives, checksums and build origin before publishing a draft.
 
 ## Distribution
 
-1. Push the version tag after CI passes on the exact commit. Verify the published GitHub release and all four archives against `SHA256SUMS`.
-2. Update the [Homebrew tap](https://github.com/katesongsy/homebrew-tap) formula, receipts, and README with the release URLs, checksums, and commit. Run `ruby scripts/test-formula.rb`. Wait for all four tap CI installs to pass before updating its default branch.
+1. Push the version tag after CI passes on the exact commit. Verify the published GitHub release and all five archives against `SHA256SUMS`.
+2. Update the [Homebrew tap](https://github.com/katesongsy/homebrew-tap) formula, receipts, and README with the release URLs, checksums, and commit. The tap covers x86_64 and ARM64 only. Run `ruby scripts/test-formula.rb`. Wait for all four tap CI installs to pass before updating its default branch.
 3. From the clean tagged commit, run `cargo publish --locked -p dort-core --dry-run`, then rerun without `--dry-run`. Wait for that version to appear in the crates.io index. Repeat for `dort`.
 4. Check that the public tap shows the new version. Install the exact version of `dort` from crates.io into a scratch directory and run `dort --version`.
 

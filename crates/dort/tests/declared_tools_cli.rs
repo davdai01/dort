@@ -416,11 +416,18 @@ fn interrupted_environment() -> Fixture {
         }
         f.host.home.join(file).exists()
     };
-    let reached = wait("provider-ready");
+    let ready = f.host.home.join("provider-ready");
+    let mut exit = None;
+    while !ready.exists() && exit.is_none() {
+        std::thread::sleep(Duration::from_millis(10));
+        exit = child.try_wait().unwrap();
+    }
+    let reached = ready.exists();
     let _ = child.kill();
     child.wait().unwrap();
     fs::remove_file(f.host.home.join("hold-b")).unwrap();
-    assert!(reached && wait("provider-done"));
+    assert!(reached, "provider did not start; dort exited {exit:?}");
+    assert!(wait("provider-done"), "provider did not finish");
     f
 }
 

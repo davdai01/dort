@@ -12,7 +12,7 @@ Use the installer to get the latest release:
 curl -fsSL https://raw.githubusercontent.com/katesongsy/dort/main/install.sh | bash
 ```
 
-The script detects your host, offers to install missing prerequisites, verifies the release SHA-256 and installs `dort` into `/usr/local/bin` when that is writable, otherwise `~/.local/bin`. It prints the export line when the install directory is missing from PATH. Answers come from the terminal, so piping the script into `bash` works.
+The script detects your host, offers to install missing prerequisites, verifies the release SHA-256 and installs `dort` into `/usr/local/bin` when that is writable, otherwise `~/.local/bin`. It prints the export line when the install directory is missing from PATH. Answers come from the terminal, so piping the script into `bash` works. On s390x, Homebrew is not available, so the script prints the Git install command instead of offering one.
 
 | Option | Effect |
 | --- | --- |
@@ -39,7 +39,7 @@ The [Dort tap](https://github.com/katesongsy/homebrew-tap) installs a verified r
 brew install katesongsy/tap/dort
 ```
 
-This supports macOS 15+ and Ubuntu 24.04+ (glibc 2.39+).
+This supports macOS 15+ and Ubuntu 24.04+ (glibc 2.39+) on x86_64 and ARM64. On s390x, use the script or a prebuilt archive.
 
 ## Prebuilt archives
 
@@ -51,6 +51,7 @@ Download `SHA256SUMS` and the archive for your host from the same [GitHub releas
 | macOS, Intel | `x86_64-apple-darwin.tar.gz` |
 | Linux, ARM64 | `aarch64-unknown-linux-gnu.tar.gz` |
 | Linux, x86_64 | `x86_64-unknown-linux-gnu.tar.gz` |
+| Linux, IBM Z (s390x) | `s390x-unknown-linux-gnu.tar.gz` |
 
 Verify the checksum before extracting. Set `archive` to the filename you downloaded:
 

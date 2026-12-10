@@ -79,7 +79,7 @@ impl Edit {
         File::from(fd)
             .write_all(text.as_bytes())
             .map_err(storage_error)?;
-        let mut command = Command::new(&args[0]);
+        let mut command = dort_core::platform::command(&args[0]);
         command.args(&args[1..]).arg(temp.path().join(NAME));
         Ok(Self {
             _temp: temp,

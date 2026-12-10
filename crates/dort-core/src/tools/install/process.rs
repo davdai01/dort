@@ -6,7 +6,7 @@ use super::{ProcessOutcome, Scope, arguments};
 use std::{
     io::Read,
     os::unix::process::CommandExt,
-    process::{Command, Stdio},
+    process::Stdio,
     thread,
     time::{Duration, Instant},
 };
@@ -16,7 +16,7 @@ pub(super) fn run(scope: &Scope, timeout: Duration) -> ProcessOutcome {
     if scope.brew.is_none() && scope.npm.is_none() {
         return ProcessOutcome::Unavailable;
     }
-    let mut command = Command::new(&scope.executable);
+    let mut command = crate::platform::command(&scope.executable);
     command
         .env_clear()
         .env("HOME", &scope.home)
