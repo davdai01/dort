@@ -704,6 +704,73 @@ fn content_sensitivity(bytes: &[u8]) -> ContentSensitivity {
     }
 }
 
+pub(crate) struct DiscoveryDirectory {
+    directory: File,
+    parents: Vec<Parent>,
+}
+
+impl DiscoveryDirectory {
+    pub(crate) fn open(path: &Path, expected: Option<&Entry>) -> Result<Option<Self>> {
+        let handle = parent_handle(path)?;
+        if handle.missing {
+            return Ok(None);
+        }
+        let directory = open_discovery_directory(&handle.directory, &handle.name, path)?;
+        let record = parent_record(&directory, path)?;
+        if let Some(entry) = expected
+            && (!same_parent_identity_and_access(&handle.parents, &entry.parents)
+                || !entry
+                    .fingerprint
+                    .as_ref()
+                    .is_some_and(|fp| fp.same_identity_and_access(&record.fingerprint)))
+        {
+            return Err(Self::changed(path));
+        }
+        let mut parents = handle.parents;
+        parents.push(record);
+        Ok(Some(Self { directory, parents }))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.parents.last().expect("opened directory").path
+    }
+
+    pub(crate) fn names(&self, limit: usize) -> Result<Vec<OsString>> {
+        directory_names(&self.directory, self.path(), limit)
+    }
+
+    pub(crate) fn inspect_child(&self, path: &Path) -> Result<Entry> {
+        let name = path
+            .file_name()
+            .filter(|_| path.parent() == Some(self.path()))
+            .ok_or_else(|| Error::Invalid("expected a direct discovery folder entry".into()))?;
+        inspect_at(
+            path,
+            false,
+            Some(&self.directory),
+            name,
+            &self.parents,
+            false,
+        )
+    }
+
+    pub(crate) fn verify_named(&self) -> Result<()> {
+        if Self::open(self.path(), None)?
+            .is_none_or(|current| !same_parent_identity_and_access(&self.parents, &current.parents))
+        {
+            return Err(Self::changed(self.path()));
+        }
+        Ok(())
+    }
+
+    fn changed(path: &Path) -> Error {
+        Error::Invalid(format!(
+            "Discovery folder or parent replaced or permissions changed: {}",
+            path.display()
+        ))
+    }
+}
+
 /// Enumerate names through a retained no-follow directory descriptor, with a hard limit.
 pub(crate) fn names(path: &Path, limit: usize) -> Result<Vec<OsString>> {
     names_in(path, limit, None)
@@ -718,10 +785,18 @@ pub(crate) fn names_in(
         let Some(directory) = directory else {
             return Ok(vec![]);
         };
-        let directory = fs::openat(directory, name, DIRECTORY_FLAGS, Mode::empty())
-            .map_err(|e| io_error("open discovery directory without following links", path, e))?;
-        directory_names(&File::from(directory), path, limit)
+        directory_names(
+            &open_discovery_directory(directory, name, path)?,
+            path,
+            limit,
+        )
     })
+}
+
+fn open_discovery_directory(directory: &File, name: &std::ffi::OsStr, path: &Path) -> Result<File> {
+    fs::openat(directory, name, DIRECTORY_FLAGS, Mode::empty())
+        .map(File::from)
+        .map_err(|e| io_error("open discovery directory without following links", path, e))
 }
 
 fn directory_names(directory: &File, path: &Path, limit: usize) -> Result<Vec<OsString>> {

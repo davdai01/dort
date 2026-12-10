@@ -2,7 +2,7 @@
 use crate::{
     Result,
     context::HostContext,
-    observation::{self, Entry, Kind, LinkState},
+    observation::{self, DiscoveryDirectory, Entry, Kind, LinkState},
     secrets::protection::ProtectedPaths,
 };
 use serde::Serialize;
@@ -195,16 +195,16 @@ pub fn discover(host: &HostContext, repository: Option<&Path>) -> Result<Discove
         warnings: vec![],
         sensitivity_notice: "Metadata-only exclusions are a heuristic, not a guarantee that files contain no secrets. Adoption requires a separate content review.",
     };
-    let mut remaining = MAX_ENTRIES;
-    walk(
-        &host.home,
-        0,
-        host,
-        repository,
-        &ignores,
-        &mut remaining,
-        &mut report,
-    )?;
+    if let Some(directory) = DiscoveryDirectory::open(&host.home, None)? {
+        Walker {
+            host,
+            repository,
+            ignores: &ignores,
+            remaining: MAX_ENTRIES,
+            report: &mut report,
+        }
+        .walk(&directory, 0)?;
+    }
     report
         .candidates
         .retain(|candidate| !protected.entry(&candidate.entry));
@@ -269,76 +269,92 @@ fn excluded(path: &Path, home: &Path) -> bool {
             })
 }
 
-fn walk(
-    root: &Path,
-    depth: usize,
-    host: &HostContext,
-    repository: Option<&Path>,
-    ignores: &crate::discovery_ignore::Rules,
-    remaining: &mut usize,
-    report: &mut Discovery,
-) -> Result<()> {
-    for name in observation::names(root, MAX_ENTRIES)? {
-        if *remaining == 0 {
-            return Err(crate::Error::Invalid(
-                "discovery entry limit exceeded".into(),
-            ));
+struct Walker<'a> {
+    host: &'a HostContext,
+    repository: Option<&'a Path>,
+    ignores: &'a crate::discovery_ignore::Rules,
+    remaining: usize,
+    report: &'a mut Discovery,
+}
+
+impl Walker<'_> {
+    fn walk(&mut self, directory: &DiscoveryDirectory, depth: usize) -> Result<()> {
+        let candidates = self.report.candidates.len();
+        let warnings = self.report.warnings.len();
+        let result = self.walk_children(directory, depth);
+        if let Err(error) = directory.verify_named() {
+            self.report.candidates.truncate(candidates);
+            self.report.warnings.truncate(warnings);
+            return Err(error);
         }
-        *remaining -= 1;
-        if depth == 0 && !name.as_encoded_bytes().starts_with(b".") {
-            continue;
-        }
-        let path: PathBuf = root.join(name);
-        if ignores.excludes(path.strip_prefix(&host.home).expect("discovery under HOME"))
-            || excluded(&path, &host.home)
-            || path.starts_with(&host.config_dir)
-            || path.starts_with(&host.state_dir)
-            || repository.is_some_and(|repo| path.starts_with(repo))
-        {
-            continue;
-        }
-        let protected_container = host.target_path(&path, repository).is_err();
-        observation::validate_output_path(&path)?;
-        let entry = match observation::inspect(&path, false) {
-            Ok(entry) => entry,
-            Err(error) => {
-                report.warnings.push(error.to_string());
+        result
+    }
+
+    fn walk_children(&mut self, directory: &DiscoveryDirectory, depth: usize) -> Result<()> {
+        let host = self.host;
+        let repository = self.repository;
+        for name in directory.names(MAX_ENTRIES)? {
+            if self.remaining == 0 {
+                return Err(crate::Error::Invalid(
+                    "discovery entry limit exceeded".into(),
+                ));
+            }
+            self.remaining -= 1;
+            if depth == 0 && !name.as_encoded_bytes().starts_with(b".") {
                 continue;
             }
-        };
-        let recurse = entry.kind == Kind::Directory && depth + 1 < MAX_DEPTH;
-        let link_state = if entry.kind == Kind::Symlink {
-            Some(observation::link_state(&entry)?)
-        } else {
-            None
-        };
-        let supported_for_adoption = entry.kind == Kind::Regular
-            && entry.fingerprint.as_ref().is_some_and(|f| {
-                f.links == 1 && f.uid == rustix::process::geteuid().as_raw() && f.mode & 0o7000 == 0
-            });
-        if !protected_container {
-            report.candidates.push(Candidate {
-                entry,
-                link_state,
-                supported_for_adoption,
-            });
-        }
-        if recurse {
-            // A substituted parent is refused by the next descriptor walk, never traversed.
-            if let Err(error) = walk(
-                &path,
-                depth + 1,
-                host,
-                repository,
-                ignores,
-                remaining,
-                report,
-            ) {
-                report.warnings.push(error.to_string());
+            let path = directory.path().join(name);
+            if self
+                .ignores
+                .excludes(path.strip_prefix(&host.home).expect("discovery under HOME"))
+                || excluded(&path, &host.home)
+                || path.starts_with(&host.config_dir)
+                || path.starts_with(&host.state_dir)
+                || repository.is_some_and(|repo| path.starts_with(repo))
+            {
+                continue;
+            }
+            let protected_container = host.target_path(&path, repository).is_err();
+            observation::validate_output_path(&path)?;
+            let entry = match directory.inspect_child(&path) {
+                Ok(entry) => entry,
+                Err(error) => {
+                    self.report.warnings.push(error.to_string());
+                    continue;
+                }
+            };
+            let link_state = if entry.kind == Kind::Symlink {
+                Some(observation::link_state(&entry)?)
+            } else {
+                None
+            };
+            let supported_for_adoption = entry.kind == Kind::Regular
+                && entry.fingerprint.as_ref().is_some_and(|f| {
+                    f.links == 1
+                        && f.uid == rustix::process::geteuid().as_raw()
+                        && f.mode & 0o7000 == 0
+                });
+            if entry.kind == Kind::Directory && depth + 1 < MAX_DEPTH {
+                let result = DiscoveryDirectory::open(&path, Some(&entry)).and_then(|child| {
+                    if let Some(child) = child {
+                        self.walk(&child, depth + 1)?;
+                    }
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    self.report.warnings.push(error.to_string());
+                }
+            }
+            if !protected_container {
+                self.report.candidates.push(Candidate {
+                    entry,
+                    link_state,
+                    supported_for_adoption,
+                });
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -360,18 +376,17 @@ mod tests {
         assert_eq!(report.candidates.len(), 4);
         report.candidates.clear();
         // Exercise exhaustion with a small shared budget, not 100,001 fixture files.
-        let mut remaining = 3;
-        walk(
-            &host.home,
-            0,
-            &host,
-            None,
-            &crate::discovery_ignore::Rules::default(),
-            &mut remaining,
-            &mut report,
-        )
-        .unwrap();
-        assert_eq!(remaining, 0);
+        let directory = DiscoveryDirectory::open(&host.home, None).unwrap().unwrap();
+        let ignores = crate::discovery_ignore::Rules::default();
+        let mut walker = Walker {
+            host: &host,
+            repository: None,
+            ignores: &ignores,
+            remaining: 3,
+            report: &mut report,
+        };
+        walker.walk(&directory, 0).unwrap();
+        assert_eq!(walker.remaining, 0);
         assert_eq!(report.candidates.len(), 3);
         assert!(
             report
@@ -379,8 +394,43 @@ mod tests {
                 .iter()
                 .any(|warning| warning.contains("limit"))
         );
-        // The descriptor-relative directory reader independently enforces its cap.
-        assert!(observation::names(&host.home, 1).is_err());
-        assert_eq!(observation::names(&host.home, 2).unwrap().len(), 2);
+        assert!(directory.names(1).is_err());
+        assert_eq!(directory.names(2).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn replaced_directory_does_not_publish_entries_from_its_old_location() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let home = sandbox.path().canonicalize().unwrap().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let keep = home.join(".keep");
+        std::fs::write(&keep, "settings").unwrap();
+        let host =
+            HostContext::new(home, None, None, Platform::Linux, Architecture::X86_64).unwrap();
+        let mut report = discover(&host, None).unwrap();
+
+        let path = host.home.join(".plugins");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("old"), "settings").unwrap();
+        let entry = observation::inspect(&path, false).unwrap();
+        let directory = DiscoveryDirectory::open(&path, Some(&entry))
+            .unwrap()
+            .unwrap();
+        std::fs::rename(&path, host.home.join(".moved")).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("new"), "settings").unwrap();
+        assert!(DiscoveryDirectory::open(&path, Some(&entry)).is_err());
+
+        let result = Walker {
+            host: &host,
+            repository: None,
+            ignores: &crate::discovery_ignore::Rules::default(),
+            remaining: MAX_ENTRIES,
+            report: &mut report,
+        }
+        .walk(&directory, 1);
+        assert!(matches!(result, Err(crate::Error::Invalid(_))));
+        assert_eq!(report.candidates.len(), 1);
+        assert_eq!(report.candidates[0].entry.path, keep);
     }
 }
