@@ -54,6 +54,8 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label discover \
   "wait:loaded." "send:'f'" "wait:Managed" "send:'2'" "wait:Discover" "snap:discover"
 ```
 
+To compare startup and batch discovery, pass two release binaries to `.pi/skills/verify-dort/bench_tui.py` and set `--output` to an evidence directory. It alternates the binaries on the same disposable HOME and records the startup, discovery and marked-file screens for each run.
+
 For a nested destination, adopt a file such as `$HOME/.config/example/theme.conf` with a mapping ID such as `theme-mapping`. In **Managed**, check that `.config`, `example`, and `theme.conf` appear in the **File** column and the leaf is **Linked**. Fold and reopen `example`. Select `theme.conf` and check the details for its mapping ID and destination.
 
 ## TUI adoption versus mapping
