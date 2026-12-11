@@ -9,6 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
     path::{Component, Path, PathBuf},
 };
 
@@ -97,7 +98,7 @@ impl Manifest {
                 );
             }
         }
-        let mut targets: Vec<(&str, &Path)> = vec![];
+        let mut targets = DestinationIndex::new();
         for file in &self.files {
             if !identifier(&file.id) {
                 issues.push(format!("invalid file ID: {}", file.id));
@@ -118,12 +119,9 @@ impl Manifest {
                     file.id
                 ));
             }
-            for (other, target) in &targets {
-                if paths_overlap(target, &file.target) {
-                    issues.push(format!("conflicting destinations: {other} and {}", file.id));
-                }
+            for other in targets.insert(&file.target, &file.id) {
+                issues.push(format!("conflicting destinations: {other} and {}", file.id));
             }
-            targets.push((&file.id, &file.target));
             issues.extend(crate::generated::input_issues(file));
             if let Some(permissions) = &file.permissions {
                 let valid = permissions.len() == 4
@@ -159,15 +157,12 @@ impl Manifest {
                     secret.id
                 ));
             }
-            for (other, target) in &targets {
-                if paths_overlap(target, &secret.target) {
-                    issues.push(format!(
-                        "Conflicting destinations: {other} and {}",
-                        secret.id
-                    ));
-                }
+            for other in targets.insert(&secret.target, &secret.id) {
+                issues.push(format!(
+                    "Conflicting destinations: {other} and {}",
+                    secret.id
+                ));
             }
-            targets.push((&secret.id, &secret.target));
         }
         // Runtime dependencies may differ by platform; do not combine mutually exclusive edges.
         for platform in [Platform::Macos, Platform::Linux] {
@@ -228,7 +223,7 @@ impl Manifest {
         selected_tools: Option<&BTreeSet<String>>,
     ) -> Result<()> {
         self.validate_secret_targets(host, repository)?;
-        let mut targets: Vec<(&str, std::path::PathBuf)> = vec![];
+        let mut targets = DestinationIndex::new();
         for file in self.files.iter().filter(|f| selected(&f.profiles, active)) {
             for dependency in &file.requires {
                 if selected_tools.is_some_and(|tools| !tools.contains(dependency)) {
@@ -239,13 +234,12 @@ impl Manifest {
                 }
             }
             let path = host.target_path(&file.target, repository)?;
-            if let Some((other, _)) = targets.iter().find(|(_, p)| paths_overlap(p, &path)) {
+            if let Some(other) = targets.insert(&path, &file.id).next() {
                 return Err(Error::Invalid(format!(
                     "conflicting expanded destinations: {other} and {}",
                     file.id
                 )));
             }
-            targets.push((&file.id, path));
         }
         Ok(())
     }
@@ -484,6 +478,55 @@ pub(crate) fn valid_target(path: &Path) -> bool {
 
 pub(crate) fn paths_overlap(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
+}
+
+struct DestinationIndex<'a> {
+    nodes: Vec<DestinationNode<'a>>,
+    declarations: usize,
+}
+
+#[derive(Default)]
+struct DestinationNode<'a> {
+    children: BTreeMap<OsString, usize>,
+    declarations: Vec<(usize, &'a str)>,
+}
+
+impl<'a> DestinationIndex<'a> {
+    fn new() -> Self {
+        Self {
+            nodes: vec![DestinationNode::default()],
+            declarations: 0,
+        }
+    }
+
+    fn insert(&mut self, path: &Path, id: &'a str) -> impl Iterator<Item = &'a str> {
+        let mut matches = Vec::new();
+        let mut node = 0;
+        for part in path.components() {
+            matches.extend_from_slice(&self.nodes[node].declarations);
+            let part = part.as_os_str();
+            node = if let Some(&child) = self.nodes[node].children.get(part) {
+                child
+            } else {
+                let child = self.nodes.len();
+                self.nodes[node].children.insert(part.to_owned(), child);
+                self.nodes.push(DestinationNode::default());
+                child
+            };
+        }
+
+        matches.extend_from_slice(&self.nodes[node].declarations);
+        let mut descendants: Vec<_> = self.nodes[node].children.values().copied().collect();
+        while let Some(child) = descendants.pop() {
+            matches.extend_from_slice(&self.nodes[child].declarations);
+            descendants.extend(self.nodes[child].children.values().copied());
+        }
+        self.nodes[node].declarations.push((self.declarations, id));
+        self.declarations += 1;
+
+        matches.sort_unstable_by_key(|(order, _)| *order);
+        matches.into_iter().map(|(_, id)| id)
+    }
 }
 
 fn validate_install(spec: &InstallSpec) -> std::result::Result<(), String> {

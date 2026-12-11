@@ -1,6 +1,6 @@
 mod support;
 use dort_core::{
-    Manifest,
+    Error, Manifest,
     context::HostContext,
     platform::{Architecture, Platform},
 };
@@ -264,6 +264,93 @@ fn source_and_target_paths_and_permissions_are_validated() {
         &format!("schema=1\n{FILE}")
             .replace("mode = \"link\"", "mode = \"link\"\npermissions=\"0600\""),
         "not supported for link",
+    );
+}
+
+#[test]
+fn destination_diagnostics_preserve_order_for_ancestors_and_aliases() {
+    let body = r#"schema=1
+[[files]]
+id = "z-child"
+source = "files/z"
+target = "~/.config/demo//z/"
+mode = "link"
+[[files]]
+id = "different-component"
+source = "files/demo-json"
+target = "~/.config/demo.json"
+mode = "link"
+[[files]]
+id = "a-child"
+source = "files/a"
+target = "~/.config/demo/a"
+mode = "link"
+[[files]]
+id = "container"
+source = "files/demo"
+target = "~/.config/./demo"
+mode = "link"
+[[secrets]]
+id = "credential"
+target = "~/.config//demo/"
+"#;
+    let Error::Validation(issues) = Manifest::parse(body).unwrap_err() else {
+        panic!("expected manifest validation errors");
+    };
+    assert_eq!(
+        issues,
+        [
+            "container: target must be an absolute or ~/ path without traversal",
+            "conflicting destinations: z-child and container",
+            "conflicting destinations: a-child and container",
+            "Conflicting destinations: z-child and credential",
+            "Conflicting destinations: a-child and credential",
+            "Conflicting destinations: container and credential",
+        ]
+    );
+}
+
+#[test]
+fn expanded_destination_reports_first_conflict_with_an_active_declaration() {
+    let fixture = support::TestHome::new();
+    let body = format!(
+        r#"schema=1
+[profiles]
+available=["dev"]
+[[files]]
+id = "inactive"
+source = "files/inactive"
+target = "~/.config/demo/0"
+mode = "link"
+profiles = ["dev"]
+[[files]]
+id = "z-child"
+source = "files/z"
+target = "~/.config/demo//z/"
+mode = "link"
+[[files]]
+id = "a-child"
+source = "files/a"
+target = "~/.config/demo/a"
+mode = "link"
+[[files]]
+id = "container"
+source = "files/demo"
+target = "{}/.config/demo"
+mode = "link"
+"#,
+        fixture.host.home.display()
+    );
+    let manifest = Manifest::parse(&body).unwrap();
+    let Error::Invalid(issue) = manifest
+        .validate_for_host(&fixture.host, &[], None)
+        .unwrap_err()
+    else {
+        panic!("expected an expanded destination conflict");
+    };
+    assert_eq!(
+        issue,
+        "conflicting expanded destinations: z-child and container"
     );
 }
 
