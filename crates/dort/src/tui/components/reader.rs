@@ -7,6 +7,7 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::Paragraph,
 };
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     design::{PaneFocus, Tone, pane},
@@ -22,7 +23,29 @@ pub fn section(title: &str) -> Line<'static> {
 }
 
 pub fn field(label: &str, value: &str, tone: Tone) -> Line<'static> {
-    field_line(format!("{}: ", inline(label)), value, tone)
+    padded_field(inline(label), value, tone, 0)
+}
+
+pub fn fields(rows: Vec<(&str, String, Tone)>, align: bool) -> impl Iterator<Item = Line<'static>> {
+    let rows: Vec<_> = rows
+        .into_iter()
+        .map(|(label, value, tone)| (inline(label), value, tone))
+        .collect();
+    let width = if align {
+        rows.iter()
+            .map(|(label, ..)| label.width())
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    rows.into_iter()
+        .map(move |(label, value, tone)| padded_field(label, &value, tone, width))
+}
+
+fn padded_field(label: String, value: &str, tone: Tone, width: usize) -> Line<'static> {
+    let padding = 1 + width.saturating_sub(label.width());
+    field_line(format!("{label}:{:padding$}", ""), value, tone)
 }
 
 pub fn metadata(label: &str, value: &str) -> Line<'static> {

@@ -8,7 +8,7 @@ use super::{
     tests::render,
     views,
 };
-use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, SUCCESS, WARNING};
+use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, QUIET, SUCCESS, WARNING};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -245,6 +245,104 @@ fn arrows_and_tab_do_not_change_destinations() {
     assert!(app.tab == Tab::Files && app.preview.is_none());
 }
 #[test]
+fn overview_aligns_each_wide_section_without_padding_compact_values() {
+    use super::actions::{FileCounts, Overview};
+    let mut app = App::new(false);
+    app.complete(Ok(Output::Data(Data {
+        repository: Some("/synthetic/dotfiles".into()),
+        overview: Some(Overview {
+            host: synthetic_host(),
+            registered: Some(true),
+            registry_count: Some(1),
+            configuration_error: None,
+            files: Some(FileCounts {
+                linked: 29,
+                changes: 1,
+                blocked: 3,
+                plan_blocked: false,
+            }),
+        }),
+        profiles: vec!["base".into()],
+        ..Default::default()
+    })));
+    for (w, wide) in [(48, false), (80, false), (140, true)] {
+        let b = buffer(&app, w, 28);
+        for (longest, fields) in [
+            (
+                "Registration:",
+                &[("Repository:", "/", INK), ("Registration:", "R", INK)][..],
+            ),
+            (
+                "Blocked mappings:",
+                &[
+                    ("Linked:", "2", INK),
+                    ("Needs apply:", "1", WARNING),
+                    ("Blocked mappings:", "3", BLOCKER),
+                ][..],
+            ),
+            (
+                "Registered repositories:",
+                &[
+                    ("Effective profiles:", "b", INK),
+                    ("Registered repositories:", "1", INK),
+                    ("Operations:", "0", INK),
+                ][..],
+            ),
+        ] {
+            for &(label, value, color) in fields {
+                let (x, y) = locate(&b, label);
+                let label_end = x + label.len() as u16;
+                let start = x + if wide { longest.len() } else { label.len() } as u16 + 1;
+                assert!(
+                    (label_end..start).all(|col| b[(col, y)].symbol() == " "),
+                    "{w}: {label}"
+                );
+                let cell = &b[(start, y)];
+                assert_eq!((cell.symbol(), cell.fg), (value, color), "{w}: {label}");
+                assert_eq!(
+                    cell.modifier,
+                    if color == INK {
+                        Modifier::empty()
+                    } else {
+                        Modifier::BOLD
+                    }
+                );
+            }
+        }
+        assert_style(
+            &b,
+            "Apply covers every active file.",
+            QUIET,
+            Modifier::empty(),
+        );
+        assert_style(&b, "Review each write.", QUIET, Modifier::empty());
+        if wide {
+            assert_style(
+                &b,
+                "A failed write may leave partial changes.",
+                QUIET,
+                Modifier::empty(),
+            );
+        }
+    }
+
+    let path = format!("/synthetic/{}/path-end", "segment/".repeat(18));
+    app.data.as_mut().unwrap().repository = Some(path.clone().into());
+    for (w, value_offset) in [(48, 12), (140, 14)] {
+        let b = buffer(&app, w, 28);
+        let (x, first) = locate(&b, "Repository:");
+        let (_, end) = locate(&b, "Registration:");
+        assert!(end > first + 1);
+        let mut wrapped = String::new();
+        for y in first..end {
+            let start = if y == first { x + value_offset } else { x };
+            wrapped.extend((start..w).map(|col| b[(col, y)].symbol()));
+        }
+        assert_eq!(wrapped.trim_end(), path);
+    }
+}
+
+#[test]
 fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
     use super::actions::{FileCounts, Overview};
     let mut app = App::new(false);
@@ -272,7 +370,10 @@ fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
         let status = locate(&b, "Unregistered");
         assert_eq!(b[status].fg, WARNING);
         assert!(b[status].modifier.contains(Modifier::BOLD));
-        let details = inspect_all(&mut app, w, h);
+        let details = inspect_all(&mut app, w, h)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         for value in [
             "full-root-end",
             "Linked: 2",
@@ -332,7 +433,10 @@ fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let initial = render(&app, w, h);
         assert!(initial.contains("Unknown"));
-        let details = inspect_all(&mut app, w, h);
+        let details = inspect_all(&mut app, w, h)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(details.contains("File counts unavailable."));
         assert!(details.contains("Registration: Unknown"));
         assert!(details.contains("session-root-end"));

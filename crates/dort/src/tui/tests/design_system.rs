@@ -684,6 +684,35 @@ fn structured_reader_keeps_roles_in_color_and_monochrome() {
 }
 
 #[test]
+fn aligned_reader_fields_count_display_cells_after_the_colon() {
+    let mut terminal = Terminal::new(TestBackend::new(48, 8)).unwrap();
+    terminal
+        .draw(|frame| {
+            let fields = ui::reader::fields(
+                vec![
+                    ("名", "One".into(), Tone::Neutral),
+                    ("abc", "Two".into(), Tone::Neutral),
+                ],
+                true,
+            );
+            ui::report(
+                frame,
+                frame.area(),
+                "Fields",
+                fields.collect::<Vec<_>>().into(),
+                0,
+                PaneFocus::Active,
+            );
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(2, 1)].symbol(), ":");
+    assert_eq!(buffer[(3, 2)].symbol(), ":");
+    assert_eq!(buffer[(5, 1)].symbol(), "O");
+    assert_eq!(buffer[(5, 2)].symbol(), "T");
+}
+
+#[test]
 fn active_reader_is_named_independently_of_row_selection() {
     let mut terminal = Terminal::new(TestBackend::new(60, 8)).unwrap();
     terminal
