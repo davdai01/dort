@@ -50,9 +50,6 @@ pub(super) fn brand() -> Style {
 pub(super) fn muted_chrome() -> Style {
     chrome().fg(QUIET)
 }
-pub(super) fn active_rail() -> Style {
-    inverse_pair(INK, SLATE)
-}
 pub(super) fn active_tab() -> Style {
     selection().add_modifier(Modifier::BOLD)
 }

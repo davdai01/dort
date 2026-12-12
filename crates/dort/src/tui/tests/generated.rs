@@ -310,7 +310,7 @@ fn dirty_generated_inputs_guard_review_navigation_without_approving_or_leaking_k
     assert_eq!(w.manifest(), original);
     w.click("Enter Keep editing");
     assert_eq!(w.review(), review);
-    w.click("Tools t");
+    w.click("  Tools");
     assert!(w.screen().contains("Destination: Tools"));
     w.press(KeyCode::Esc);
     assert_eq!(w.review(), review);

@@ -72,10 +72,7 @@ fn check_cells(t: &Terminal<TestBackend>, ascii: bool, mono: bool) {
             for color in [cell.fg, cell.bg] {
                 assert!(!matches!(
                     color,
-                    Color::Reset
-                        | Color::White
-                        | Color::Rgb(255, 255, 255)
-                        | Color::Indexed(15 | 231)
+                    Color::Reset | Color::Rgb(255, 255, 255) | Color::Indexed(15 | 231)
                 ));
             }
         }
@@ -198,7 +195,7 @@ fn signal_tools_chrome_and_focus_keep_their_geometry_without_color() {
         let leaf = &cells[(15, 0)];
         let footer = &cells[(w - 1, h - 1)];
         assert_eq!(locate(&color, "Dort / Tools / Declared tools"), (0, 0));
-        assert_eq!(brand.bg, Color::Rgb(0x16, 0x24, 0x2e));
+        assert_eq!(brand.bg, Color::Rgb(0x17, 0x25, 0x34));
         assert_eq!(brand.bg, footer.bg);
         assert_eq!(brand.bg, leaf.bg);
         assert_ne!(brand.fg, leaf.fg);
@@ -214,16 +211,32 @@ fn signal_tools_chrome_and_focus_keep_their_geometry_without_color() {
         let row = locate(&color, "Not checked");
         let body = locate(&color, "Check declared tools;");
         let mut focused = vec![primary, tab, row];
-        if w >= 100 {
-            let rail = locate(&color, "Tools t");
-            assert_eq!(rail, (2, 3));
-            assert_eq!(cells[rail].fg, brand.bg);
+        if w >= 107 {
+            let rail = (2, 3);
+            assert_eq!(cells[rail].symbol(), "T");
+            assert_eq!(cells[rail].style(), cells[tab].style());
+            assert_eq!(cells[(0, 3)].symbol(), "▸");
+            assert_eq!(cells[(0, 3)].bg, Color::Rgb(112, 228, 206));
+            assert!(cells[(0, 3)].modifier.contains(Modifier::REVERSED));
+            for (y, shortcut) in (1..=6).zip(["o", "f", "t", "r", "c", "g"]) {
+                assert_eq!(cells[(14, y)].symbol(), shortcut);
+                if y != rail.1 {
+                    assert_eq!(cells[(14, y)].fg, Color::Rgb(145, 153, 163));
+                    assert_eq!(cells[(14, y)].modifier, Modifier::empty());
+                    assert_eq!(cells[(2, y)].fg, Color::Rgb(243, 247, 252));
+                }
+            }
             assert!(matches!(
-                app.hits.target(rail.0, rail.1),
+                app.hits.target(14, rail.1),
                 Some(Target::Destination(Tab::Tools))
             ));
             focused.push(rail);
+        } else {
+            assert_ne!(cells[(0, 3)].symbol(), "▸");
         }
+        let inactive_tab = locate(&color, "2 Installed");
+        assert_eq!(cells[inactive_tab].fg, Color::Rgb(145, 153, 163));
+        assert_eq!(cells[inactive_tab].modifier, Modifier::empty());
         assert_eq!(primary, (1, h - 1));
         assert_eq!(cells[primary].fg, brand.fg);
         assert_eq!(cells[marker].bg, brand.fg);
@@ -252,6 +265,22 @@ fn signal_tools_chrome_and_focus_keep_their_geometry_without_color() {
             app.appearance = appearance(false, false).with_color_depth(Some(term), None);
             let fallback = draw(&app, w, h);
             let fallback_cells = fallback.backend().buffer();
+            let (ink, quiet, selected_fill) = if term == "xterm" {
+                (Color::White, Color::Gray, Color::DarkGray)
+            } else {
+                (
+                    Color::Indexed(255),
+                    Color::Indexed(247),
+                    Color::Indexed(237),
+                )
+            };
+            assert_eq!(fallback_cells[body].fg, ink);
+            assert_eq!(fallback_cells[inactive_tab].fg, quiet);
+            assert_eq!(
+                (fallback_cells[tab].fg, fallback_cells[tab].bg),
+                (selected_fill, ink)
+            );
+            assert_ne!(fallback_cells[tab].fg, fallback_cells[inactive_tab].bg);
             for &pos in &focused {
                 let cell = &fallback_cells[pos];
                 assert_eq!(cell.symbol(), cells[pos].symbol());
@@ -272,6 +301,13 @@ fn signal_tools_chrome_and_focus_keep_their_geometry_without_color() {
         let mono = draw(&app, w, h);
         check_cells(&mono, false, true);
         let mono_cells = mono.backend().buffer();
+        assert_eq!(mono_cells[(0, 0)].modifier, Modifier::BOLD);
+        let heading = locate(&mono, "Declared tools [Active]");
+        assert!(
+            mono_cells[heading]
+                .modifier
+                .contains(Modifier::BOLD | Modifier::UNDERLINED)
+        );
         assert!(
             cells
                 .content

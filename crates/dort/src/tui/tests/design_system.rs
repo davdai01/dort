@@ -16,6 +16,7 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Modifier},
+    text::Line,
     widgets::Paragraph,
 };
 
@@ -289,6 +290,36 @@ fn compact_shell_keeps_dry_run_and_tools_help_visible() {
     );
 }
 
+#[test]
+fn same_line_scope_keeps_a_gap_after_clipped_titles_and_dry_run() {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    for (dry_run, repository) in [(false, "Installs: this host"), (true, "No repository")] {
+        terminal
+            .draw(|frame| {
+                ui::chrome::shell(
+                    frame,
+                    "Tools / Close installation record",
+                    super::app::Tab::Tools,
+                    dry_run,
+                    false,
+                    &Hits::default(),
+                    Some(ui::chrome::Scope {
+                        repository,
+                        profiles: None,
+                        switch: false,
+                        switch_profiles: false,
+                    }),
+                );
+            })
+            .unwrap();
+        let rendered = text(terminal.backend().buffer());
+        let header = rendered.lines().next().unwrap();
+        assert_eq!(&header[39..], format!(" {repository}"));
+        let end = if dry_run { "... [DRY RUN]" } else { "..." };
+        assert!(header[..39].ends_with(end), "{header}");
+    }
+}
+
 fn dialog_gallery(width: u16, height: u16, ascii: bool, mono: bool) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let hits = Hits::default();
@@ -497,6 +528,7 @@ fn structured_reader_keeps_roles_in_color_and_monochrome() {
                     field("Stop if", "Backup exists", Tone::Attention),
                     field("Blocker", "Writer busy", Tone::Error),
                     field("Path\u{1b}", "backup\u{202e}\nnext", Tone::Neutral),
+                    Line::styled("Optional hint", ui::note()),
                 ]
                 .into(),
                 0,
@@ -508,6 +540,85 @@ fn structured_reader_keeps_roles_in_color_and_monochrome() {
     let mut mono = color.clone();
     Appearance::classify(None, None, None, Some("C.UTF-8"), Some("1")).apply(&mut mono);
     assert_eq!(text(color), text(&mono));
+    let roles = [
+        (
+            (0, 1),
+            "P",
+            Modifier::BOLD,
+            Color::Rgb(145, 202, 255),
+            117,
+            Color::LightCyan,
+        ),
+        (
+            (0, 2),
+            "S",
+            Modifier::BOLD,
+            Color::Rgb(132, 168, 197),
+            110,
+            Color::Gray,
+        ),
+        (
+            (10, 2),
+            "F",
+            Modifier::empty(),
+            Color::Rgb(243, 247, 252),
+            255,
+            Color::White,
+        ),
+        (
+            (8, 3),
+            "F",
+            Modifier::empty(),
+            Color::Rgb(169, 223, 153),
+            150,
+            Color::LightGreen,
+        ),
+        (
+            (9, 4),
+            "B",
+            Modifier::BOLD,
+            Color::Rgb(246, 197, 117),
+            222,
+            Color::LightYellow,
+        ),
+        (
+            (9, 5),
+            "W",
+            Modifier::BOLD,
+            Color::Rgb(255, 150, 149),
+            210,
+            Color::LightRed,
+        ),
+        (
+            (0, 7),
+            "O",
+            Modifier::empty(),
+            Color::Rgb(145, 153, 163),
+            247,
+            Color::Gray,
+        ),
+    ];
+    for term in ["xterm-direct", "xterm-256color", "xterm"] {
+        let mut rendered = color.clone();
+        Appearance::default()
+            .with_color_depth(Some(term), None)
+            .apply(&mut rendered);
+        assert_eq!(text(&rendered), text(color));
+        for (pos, symbol, emphasis, direct, indexed, basic) in roles {
+            let fg = match term {
+                "xterm-direct" => direct,
+                "xterm-256color" => Color::Indexed(indexed),
+                _ => basic,
+            };
+            let cell = &rendered[pos];
+            assert_eq!(cell.symbol(), symbol, "{term}");
+            assert_eq!(
+                (cell.fg, cell.modifier),
+                (fg, emphasis),
+                "{term} at {pos:?}"
+            );
+        }
+    }
     for (y, fragment, ink, color_mod, mono_mod) in [
         (
             0,

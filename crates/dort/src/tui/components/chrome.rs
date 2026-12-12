@@ -53,9 +53,10 @@ pub fn shell(
     } else {
         area.width.saturating_sub(scope_width)
     };
+    let scope_gap = u16::from(scope.is_some() && !narrow_scope);
     let title = ui::chrome_clip(
         &format!("Dort / {title}"),
-        title_width.saturating_sub(suffix.len() as u16),
+        title_width.saturating_sub(suffix.len() as u16 + scope_gap),
     );
     let (brand, location) = title.split_at("Dort".len().min(title.len()));
     let (location, title) = location.split_at((title_start - brand.len()).min(location.len()));
@@ -91,22 +92,27 @@ pub fn shell(
             .into_iter()
             .filter_map(crate::tui::navigation::section_tab);
         for (index, destination) in choices.enumerate() {
-            let label = crate::tui::navigation::section_hint(destination);
+            let (label, key) = crate::tui::navigation::section_hint(destination);
             if index as u16 >= rail.height {
                 break;
             }
             let row = Rect::new(rail.x, rail.y + index as u16, rail.width, 1);
             let active = destination == tab;
             let (marker, style) = if active {
-                let style = design::active_rail();
+                let style = design::active_tab();
                 (
-                    Span::styled(format!("{} ", glyphs::EXPAND), design::focus_marker(style)),
+                    Span::styled(glyphs::EXPAND, design::focus_marker(style)),
                     style,
                 )
             } else {
-                (Span::raw("  "), ui::muted())
+                (Span::raw(" "), ui::muted())
             };
-            let line = Line::from(vec![marker, Span::raw(label)]);
+            let label_width = usize::from(row.width - 4);
+            let line = Line::from(vec![
+                marker,
+                Span::raw(format!(" {label:label_width$}")),
+                Span::styled(key.to_string(), if active { style } else { ui::note() }),
+            ]);
             frame.render_widget(Paragraph::new(line).style(style), row);
             hits.click(
                 row,
