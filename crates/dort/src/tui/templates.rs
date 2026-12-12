@@ -379,6 +379,7 @@ const NEW_PATH: &str = "templates/";
 pub(super) struct Draft {
     change: Change,
     buffer: TemplateBuffer,
+    path_cursor: super::line_edit::Cursor,
     content: bool,
 }
 
@@ -395,6 +396,7 @@ impl Draft {
         Self {
             change,
             buffer: TemplateBuffer::new(text),
+            path_cursor: Default::default(),
             content,
         }
     }
@@ -426,7 +428,7 @@ impl Draft {
             if value.len() + suffix.len() > 4096 {
                 return Err(Error::Invalid("Template path is too long.".into()));
             }
-            value.push_str(suffix);
+            self.path_cursor.insert(&mut value, suffix);
             *path = value.into();
         }
         Ok(())
@@ -441,11 +443,7 @@ impl Draft {
             self.buffer.key(key)?;
         } else if let Change::Create(path) = &mut self.change {
             let mut value = path.to_string_lossy().into_owned();
-            let old_len = value.len();
-            super::shell::edit_text(&mut value, key);
-            if value.len() > old_len {
-                return self.append_path(&value[old_len..]);
-            }
+            self.path_cursor.key(&mut value, key, 4096);
             *path = value.into();
         }
         Ok(())
@@ -465,6 +463,7 @@ impl Draft {
             });
         }
         let controls = ui::FormActions {
+            cursor: None,
             choices: &[],
             toggles: &[],
             buttons: &buttons,
@@ -483,12 +482,13 @@ impl Draft {
         let focused = app.form_has_focus();
         match &self.change {
             Change::Create(path) => {
-                ui::design::filter(
+                let value = path.to_string_lossy();
+                ui::design::filter_cursor(
                     frame,
                     path_area,
                     "Path",
-                    &ui::inline(&path.display().to_string()),
-                    focused && !self.content,
+                    &value,
+                    (focused && !self.content).then(|| self.path_cursor.at(&value)),
                 );
                 app.hits.click(path_area, Target::FormControl(0, false));
             }

@@ -83,7 +83,7 @@ fn bad_package_manager_path_stays_in_settings_without_write_warning() {
     let config = f.host.local_config_path();
     let before = fs::read(&config).unwrap();
     settings(&f, &mut app);
-    app.tools_view.settings.fields[0] = f.bin.join("not-installed").display().to_string();
+    app.tools_view.settings.fields[0] = f.bin.join("not-installed").display().to_string().into();
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run(&f, &mut app, task);
     let screen = render(&app, 48, 14);
@@ -115,7 +115,7 @@ fn saved_paths_survive_restart_and_are_scoped_to_one_manifest_and_tool() {
     run(&f, &mut first, task);
     assert!(first.tools_view.settings.error.is_some() && first.error.is_none());
     assert_eq!(fs::read(&config).unwrap(), before);
-    first.tools_view.settings.fields[0] = custom.display().to_string();
+    first.tools_view.settings.fields[0] = custom.display().to_string().into();
     let task = key(&mut first, KeyCode::Enter).unwrap();
     run(&f, &mut first, task);
     assert!(!first.tools_view.settings_open && first.tools_view.declared_details);
@@ -126,7 +126,7 @@ fn saved_paths_survive_restart_and_are_scoped_to_one_manifest_and_tool() {
     let mut reopened = app(&f, false);
     settings(&f, &mut reopened);
     assert_eq!(
-        reopened.tools_view.settings.fields[0],
+        reopened.tools_view.settings.fields[0].as_str(),
         custom.display().to_string()
     );
     reopened.tools_view.back();
@@ -233,7 +233,7 @@ fn saved_paths_are_rebound_before_execution_and_never_fall_back_when_invalid() {
     let mut ui = app(&f, false);
     settings(&f, &mut ui);
     let custom = f.bin.join("custom-brew");
-    ui.tools_view.settings.fields[0] = custom.display().to_string();
+    ui.tools_view.settings.fields[0] = custom.display().to_string().into();
     let task = key(&mut ui, KeyCode::Enter).unwrap();
     run(&f, &mut ui, task);
     let mut input = f.input();

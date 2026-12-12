@@ -28,7 +28,7 @@ fn configure_npm(f: &Fixture, app: &mut App) {
     }
     app.tools_view.declared_selected = index;
     super::tools_tests::settings(f, app);
-    app.tools_view.settings.fields[3] = f.host.home.join("globals").display().to_string();
+    app.tools_view.settings.fields[3] = f.host.home.join("globals").display().to_string().into();
     let task = key(app, KeyCode::Enter).unwrap();
     run(f, app, task);
     assert!(
@@ -230,8 +230,9 @@ fn damaged_history_asks_only_necessary_scope_values_retains_drafts_and_respects_
             .canonicalize()
             .unwrap()
             .display()
-            .to_string();
-        state.fields[1] = f.bin.display().to_string();
+            .to_string()
+            .into();
+        state.fields[1] = f.bin.display().to_string().into();
         if provider == Provider::Npm {
             state.fields[2] = f
                 .bin
@@ -239,11 +240,12 @@ fn damaged_history_asks_only_necessary_scope_values_retains_drafts_and_respects_
                 .unwrap()
                 .join("lib/node_modules/npm/bin/npm-cli.js")
                 .display()
-                .to_string();
-            state.fields[3] = f.bin.parent().unwrap().display().to_string();
+                .to_string()
+                .into();
+            state.fields[3] = f.bin.parent().unwrap().display().to_string().into();
         }
         if provider == Provider::Brew {
-            state.fields[2] = f.host.home.join("prefix").display().to_string();
+            state.fields[2] = f.host.home.join("prefix").display().to_string().into();
         }
         let draft = state.fields.clone();
         for (w, h) in [(48, 14), (80, 24), (140, 40)] {

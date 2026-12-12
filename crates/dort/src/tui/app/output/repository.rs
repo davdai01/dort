@@ -138,7 +138,7 @@ impl App {
 
     pub(super) fn accept_manifest_repaired(&mut self, backup: PathBuf) -> Option<Task> {
         if let Some(draft) = self.shell.repair.take() {
-            self.shell.init_draft = draft.repository().display().to_string();
+            self.shell.init_draft = draft.repository().to_string_lossy().as_ref().into();
         }
         self.shell.back();
         self.result.receipt = None;

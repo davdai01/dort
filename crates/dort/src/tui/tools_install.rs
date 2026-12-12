@@ -1,6 +1,6 @@
 //! Install records and record close. Closing does not replay an install.
 use super::input::Hits;
-use super::{actions::Task, components as ui, input::Target, shell::edit_text};
+use super::{actions::Task, components as ui, input::Target, line_edit::LineEdit};
 use dort_core::tools::{inspection::NpmBinding, install};
 use ratatui::{
     Frame,
@@ -27,10 +27,10 @@ pub struct State {
     pub error: Option<String>,
     pub selected: usize,
     viewport: super::navigation::ListViewport,
-    pub fields: [String; 4],
+    pub fields: [LineEdit; 4],
     pub close_npm: bool,
     pub close_brew: bool,
-    drafts: [[String; 4]; 2],
+    drafts: [[LineEdit; 4]; 2],
     pub focus: usize,
     pub details: bool,
     pub scroll: u16,
@@ -146,24 +146,29 @@ impl State {
     }
     fn submit_fields(&mut self) -> Option<Task> {
         let count = self.close_field_count();
-        if let Some(i) = self.fields[..count].iter().position(String::is_empty) {
+        if let Some(i) = self.fields[..count]
+            .iter()
+            .position(|field| field.is_empty())
+        {
             self.focus = i;
             self.error = Some("Complete the package manager settings first.".into());
             return None;
         }
         let request = self.close_request.as_mut()?;
-        request.executable = Some(PathBuf::from(&self.fields[0]));
+        request.executable = Some(PathBuf::from(self.fields[0].as_str()));
         request.search_dirs = self.fields[1]
             .split(':')
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .collect();
-        request.brew_prefix = self.close_brew.then(|| PathBuf::from(&self.fields[2]));
+        request.brew_prefix = self
+            .close_brew
+            .then(|| PathBuf::from(self.fields[2].as_str()));
         request.npm_binding = self.close_npm.then(|| NpmBinding {
             runtime_tool: "historical-runtime".into(),
-            node: PathBuf::from(&self.fields[0]),
-            npm_cli: PathBuf::from(&self.fields[2]),
-            prefix: PathBuf::from(&self.fields[3]),
+            node: PathBuf::from(self.fields[0].as_str()),
+            npm_cli: PathBuf::from(self.fields[2].as_str()),
+            prefix: PathBuf::from(self.fields[3].as_str()),
         });
         self.mode = Mode::LoadingClose;
         Some(Task::ToolClosePrepare(request.clone()))
@@ -195,7 +200,7 @@ impl State {
                 }
                 KeyCode::Enter => self.submit_fields(),
                 _ => {
-                    edit_text(&mut self.fields[self.focus.min(n - 1)], key);
+                    self.fields[self.focus.min(n - 1)].key(key);
                     None
                 }
             };
@@ -350,7 +355,7 @@ impl State {
                 .take(self.close_field_count())
                 .map(|(a, b)| (*a, b.as_str()))
                 .collect::<Vec<_>>();
-            ui::field_page(frame,area,&fields,self.focus,hits,|i|Target::ToolInstallControl(i,false),ui::FormActions {choices:&[],toggles:&[],buttons:&[ui::ActionButton {label:"Review close",key:"Enter",target:Target::ToolInstallControl(4,true)},ui::ActionButton {label:"Change package manager",key:"F4",target:Target::ToolInstallProvider},ui::ActionButton {label:"Back",key:"Esc",target:Target::Back}],feedback:Some(ui::Feedback {text:self.error.as_deref().unwrap_or("The original record is damaged. Choose the package manager and its paths for a fresh check. Nothing is retried."),tone:ui::design::Tone::Attention})});
+            ui::field_page(frame,area,&fields,self.focus,hits,|i|Target::ToolInstallControl(i,false),ui::FormActions { cursor: Some(self.fields[self.focus.min(self.close_field_count() - 1)].cursor()),choices:&[],toggles:&[],buttons:&[ui::ActionButton {label:"Review close",key:"Enter",target:Target::ToolInstallControl(4,true)},ui::ActionButton {label:"Change package manager",key:"F4",target:Target::ToolInstallProvider},ui::ActionButton {label:"Back",key:"Esc",target:Target::Back}],feedback:Some(ui::Feedback {text:self.error.as_deref().unwrap_or("The original record is damaged. Choose the package manager and its paths for a fresh check. Nothing is retried."),tone:ui::design::Tone::Attention})});
             return;
         }
         if let Some(preview) = &self.close_preview {

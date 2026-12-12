@@ -3,6 +3,7 @@ use super::{
     components as ui,
     forms::Command,
     input::{Target, Wheel},
+    line_edit::LineEdit,
     navigation::ListViewport,
 };
 use crate::services::presentation::local_input_value;
@@ -26,7 +27,7 @@ pub(super) struct Panel {
     selected: usize,
     viewport: ListViewport,
     scroll: u16,
-    edit: Option<String>,
+    edit: Option<LineEdit>,
 }
 
 pub(super) struct Change {
@@ -68,7 +69,7 @@ impl Panel {
 
     pub fn begin_set(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
-            self.edit = Some(row.value.clone().unwrap_or_default());
+            self.edit = Some(row.value.clone().unwrap_or_default().into());
         }
     }
 
@@ -84,7 +85,7 @@ impl Panel {
             }
             None
         } else {
-            Some(self.edit.clone()?)
+            Some(self.edit.as_ref()?.to_string())
         };
         Some(Change {
             id: self.id.clone(),
@@ -96,10 +97,6 @@ impl Panel {
     pub fn key(&mut self, key: KeyEvent) -> Result<()> {
         if let Some(edit) = &mut self.edit {
             match key.code {
-                KeyCode::Backspace => {
-                    edit.pop();
-                }
-                KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => edit.clear(),
                 KeyCode::Char(c)
                     if !c.is_control()
                         && !key
@@ -108,7 +105,9 @@ impl Panel {
                 {
                     self.paste(c.encode_utf8(&mut [0; 4]))?;
                 }
-                _ => (),
+                _ => {
+                    edit.key_limited(key, VALUE_LIMIT);
+                }
             }
         } else {
             match key.code {
@@ -137,7 +136,7 @@ impl Panel {
         if text.len() > VALUE_LIMIT.saturating_sub(edit.len()) {
             return Err(Error::Invalid("Input exceeds 16 KiB.".into()));
         }
-        edit.push_str(text);
+        edit.insert(text);
         Ok(())
     }
 
@@ -184,6 +183,7 @@ impl Panel {
                 &app.hits,
                 |i| Target::FormControl(i, false),
                 ui::FormActions {
+                    cursor: Some(edit.cursor()),
                     choices: &[],
                     toggles: &[],
                     buttons: &[ui::ActionButton {

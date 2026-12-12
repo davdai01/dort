@@ -53,9 +53,9 @@ impl ReferenceField {
                 .collect()
         }
     }
-    fn draft(self, app: &App) -> Option<&String> {
+    fn draft(self, app: &App) -> Option<&str> {
         match self {
-            Self::AdoptionProfiles => Some(&app.shell.adoption.profiles),
+            Self::AdoptionProfiles => Some(app.shell.adoption.profiles.as_str()),
             Self::MappingProfiles | Self::MappingTools => {
                 app.shell.configuration.as_ref()?.reference_value(self)
             }
@@ -67,8 +67,8 @@ impl ReferenceField {
             Self::AdoptionProfiles
                 if matches!(app.shell.overlay, Some(Overlay::Form(Form::Adopt))) =>
             {
-                if app.shell.adoption.profiles != value {
-                    app.shell.adoption.profiles = value;
+                if app.shell.adoption.profiles != value.as_str() {
+                    app.shell.adoption.profiles = value.into();
                     app.shell.form_feedback = None;
                 }
             }
@@ -112,7 +112,7 @@ impl ReferenceField {
     }
     fn is_self(self, app: &App, id: &str) -> bool {
         matches!(self, Self::DeclarationTools | Self::DeclarationRuntime)
-            && id == app.tools_view.declaration.fields[0]
+            && id == app.tools_view.declaration.fields[0].as_str()
     }
 }
 struct References {
@@ -521,7 +521,7 @@ impl App {
             let options = [("Homebrew", "brew"), ("npm", "npm")];
             let selected = options
                 .iter()
-                .position(|(_, value)| *value == tools.declaration.fields[field])
+                .position(|(_, value)| *value == tools.declaration.fields[field].as_str())
                 .unwrap_or(0);
             Some(Choice::new(
                 "Package manager",

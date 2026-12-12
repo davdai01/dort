@@ -1,6 +1,6 @@
 //! Retained declaration form. The saved manifest is the source of truth.
 use super::{
-    actions::Task, choice::ReferenceField, components as ui, input::Target, shell::edit_text,
+    actions::Task, choice::ReferenceField, components as ui, input::Target, line_edit::LineEdit,
 };
 use crate::services::declaration::Request;
 use ratatui::{
@@ -24,12 +24,12 @@ const LABELS: [&str; 8] = [
 ];
 #[derive(Default)]
 pub struct State {
-    pub fields: [String; 8],
+    pub fields: [LineEdit; 8],
     pub focus: usize,
     pub failure: Option<String>,
     pub(super) change: Option<dort_core::tools::declaration::Change>,
     advanced: bool,
-    provider_drafts: BTreeMap<(usize, String), [String; 4]>,
+    provider_drafts: BTreeMap<(usize, String), [LineEdit; 4]>,
 }
 fn list(s: &str) -> Vec<String> {
     s.split(',')
@@ -41,19 +41,19 @@ fn list(s: &str) -> Vec<String> {
 impl State {
     pub(super) fn seed_installed(&mut self, seed: crate::services::installed_tools::Seed) {
         use dort_core::tools::inspection::Query;
-        self.fields[0] = seed.package.clone();
-        self.fields[1] = seed.package.clone();
+        self.fields[0] = seed.package.clone().into();
+        self.fields[1] = seed.package.clone().into();
         let i = PROVIDER_FIELD;
         self.fields[i] = match seed.query {
             Query::BrewFormulae => "brew",
             Query::NpmGlobals => "npm",
         }
         .into();
-        self.fields[i + 1] = seed.package;
+        self.fields[i + 1] = seed.package.into();
         if seed.query == Query::NpmGlobals {
-            self.fields[i + 2] = seed.version;
+            self.fields[i + 2] = seed.version.into();
         }
-        self.fields[i + 3] = seed.runtime.unwrap_or_default();
+        self.fields[i + 3] = seed.runtime.unwrap_or_default().into();
     }
     pub(super) fn seed_tool(
         &mut self,
@@ -62,10 +62,10 @@ impl State {
     ) {
         self.change = Some(change);
         self.focus = 1;
-        self.fields[0] = tool.id.clone();
-        self.fields[1] = tool.binary.clone();
-        self.fields[2] = tool.profiles.join(", ");
-        self.fields[3] = tool.requires.join(", ");
+        self.fields[0] = tool.id.clone().into();
+        self.fields[1] = tool.binary.clone().into();
+        self.fields[2] = tool.profiles.join(", ").into();
+        self.fields[3] = tool.requires.join(", ").into();
         {
             let install = &tool.install;
             let i = PROVIDER_FIELD;
@@ -74,9 +74,9 @@ impl State {
                 dort_core::model::Provider::Npm => "npm",
             }
             .into();
-            self.fields[i + 1] = install.package.clone();
-            self.fields[i + 2] = install.version.clone().unwrap_or_default();
-            self.fields[i + 3] = install.runtime_tool.clone().unwrap_or_default();
+            self.fields[i + 1] = install.package.clone().into();
+            self.fields[i + 2] = install.version.clone().unwrap_or_default().into();
+            self.fields[i + 3] = install.runtime_tool.clone().unwrap_or_default().into();
         }
     }
     pub fn controls(&self) -> Vec<usize> {
@@ -112,14 +112,16 @@ impl State {
             .iter()
             .find_map(|&(row, candidate)| (candidate == field).then_some(row))
     }
-    pub(super) fn reference_value(&self, field: ReferenceField) -> Option<&String> {
-        self.fields.get(Self::reference_index(field)?)
+    pub(super) fn reference_value(&self, field: ReferenceField) -> Option<&str> {
+        self.fields
+            .get(Self::reference_index(field)?)
+            .map(LineEdit::as_str)
     }
     pub(super) fn set_reference(&mut self, field: ReferenceField, value: String) {
         if let Some(row) = Self::reference_index(field)
-            && self.fields[row] != value
+            && self.fields[row] != value.as_str()
         {
-            self.fields[row] = value;
+            self.fields[row] = value.into();
             self.failure = None;
         }
     }
@@ -129,12 +131,19 @@ impl State {
         }
         let current = std::array::from_fn(|i| self.fields[field + i].clone());
         self.provider_drafts
-            .insert((field, self.fields[field].clone()), current);
+            .insert((field, self.fields[field].to_string()), current);
         let next = self
             .provider_drafts
             .get(&(field, value.into()))
             .cloned()
-            .unwrap_or_else(|| [value.into(), String::new(), String::new(), String::new()]);
+            .unwrap_or_else(|| {
+                [
+                    value.into(),
+                    LineEdit::default(),
+                    LineEdit::default(),
+                    LineEdit::default(),
+                ]
+            });
         for (i, value) in next.into_iter().enumerate() {
             self.fields[field + i] = value;
         }
@@ -147,7 +156,7 @@ impl State {
                 "Enter a tool ID and bare binary name before reviewing.".into(),
             ));
         }
-        let f = &self.fields;
+        let f = self.fields.each_ref().map(LineEdit::as_str);
         let install = serde_json::json!({
             "provider": f[4],
             "package": f[5],
@@ -159,7 +168,7 @@ impl State {
         } else {
             list(&self.fields[2])
         };
-        let mut request = Request::parse(&serde_json::json!({"id":self.fields[0], "binary":self.fields[1], "profiles":profiles, "requires":list(&self.fields[3]), "install":install}).to_string())?;
+        let mut request = Request::parse(&serde_json::json!({"id":f[0], "binary":f[1], "profiles":profiles, "requires":list(&self.fields[3]), "install":install}).to_string())?;
         request.change = self.change;
         Ok(request)
     }
@@ -209,7 +218,7 @@ impl State {
                 && Self::reference_field(self.focus).is_none()
                 && !(self.focus == 0 && self.change.is_some()) =>
             {
-                edit_text(&mut self.fields[self.focus], key);
+                self.fields[self.focus].key(key);
                 self.failure = None;
             }
             _ => (),
@@ -301,6 +310,7 @@ impl State {
             hits,
             |i| Target::ToolDeclarationField(controls[i]),
             ui::FormActions {
+                cursor: Some(self.fields[self.focus].cursor()),
                 choices: &choices,
                 toggles: &[],
                 buttons: &[

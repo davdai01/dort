@@ -242,7 +242,7 @@ fn compact_forms_and_profile_picker_always_show_focused_control() {
             "focused control {i} not visible: {screen}"
         );
     }
-    app.shell.adoption.target = "é".repeat(2048);
+    app.shell.adoption.target = "é".repeat(2048).into();
     app.shell.adoption.focused = 0;
     app.key(key(KeyCode::Char('é')), 80, 24);
     assert_eq!(app.shell.adoption.target.len(), 4096);
@@ -356,7 +356,7 @@ fn long_lists_keep_selection_visible_through_resize_and_form_back() {
     app.key(key(KeyCode::Esc), 48, 14);
     assert_eq!(app.selected, 120);
     app.key(key(KeyCode::Char('m')), 48, 14);
-    app.shell.adoption.target = "q?/".repeat(100);
+    app.shell.adoption.target = "q?/".repeat(100).into();
     app.key(key(KeyCode::PageDown), 48, 14);
     app.key(key(KeyCode::Tab), 48, 14);
     assert_eq!(app.shell.scroll, 0);
@@ -367,7 +367,7 @@ fn long_lists_keep_selection_visible_through_resize_and_form_back() {
     assert!(render(&app, 48, 14).contains("ID"));
     app.resize(40, 10);
     app.resize(48, 14);
-    assert_eq!(app.shell.adoption.target, "q?/".repeat(100));
+    assert_eq!(app.shell.adoption.target.as_str(), "q?/".repeat(100));
     assert!(matches!(app.shell.overlay, Some(Overlay::Form(_))));
     app.key(key(KeyCode::Esc), 48, 14); // stop editing
     app.key(key(KeyCode::Esc), 48, 14); // return to list

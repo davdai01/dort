@@ -126,6 +126,7 @@ pub(super) struct Draft {
     before: Option<ManagedFile>,
     id: String,
     target: String,
+    cursor: super::line_edit::Cursor,
     pub template: TemplateBuffer,
     content: Content,
     /// Text read from the chosen template file. Finds the inputs it may use.
@@ -197,6 +198,7 @@ impl Draft {
             target: before
                 .as_ref()
                 .map_or_else(String::new, |f| f.target.display().to_string()),
+            cursor: Default::default(),
             template: TemplateBuffer::new(
                 before
                     .as_ref()
@@ -392,7 +394,7 @@ impl Draft {
             .map(|field| match field {
                 InputField::Value(name) => (
                     format!("Input: {name}"),
-                    self.values.get(name).map_or("(not set)", String::as_str),
+                    self.values.get(name).map_or("", String::as_str),
                 ),
                 InputField::Local { name, referenced } => (
                     format!(
@@ -462,6 +464,9 @@ impl Draft {
     }
 
     pub fn focus_at(&mut self, index: usize) {
+        if index != self.focus() {
+            self.cursor = Default::default();
+        }
         let last = self.template_field();
         match &mut self.step {
             Step::Template => self.template_focus = index.min(last),
@@ -558,6 +563,7 @@ impl Draft {
             }
             let fields = self.discover()?;
             if !fields.is_empty() {
+                self.cursor = Default::default();
                 self.step = Step::Inputs { fields, focus: 0 };
                 return Ok(None);
             }
@@ -644,7 +650,13 @@ impl Draft {
                 );
                 ui::design::choice(frame, value_rect, value, active);
             } else {
-                ui::design::filter(frame, rect, label, value, active);
+                ui::design::filter_cursor(
+                    frame,
+                    rect,
+                    label,
+                    value,
+                    active.then(|| self.cursor_at(value)),
+                );
             }
             hits.click(rect, Target::FormControl(index, false));
             y += 1;
@@ -761,20 +773,8 @@ impl Draft {
             KeyCode::Char(' ') if key.modifiers.is_empty() && self.toggle_declaration() => (),
             KeyCode::Down => self.focus_at(self.focus() + 1),
             KeyCode::Up => self.focus_at(self.focus().saturating_sub(1)),
-            KeyCode::Home => self.focus_at(0),
-            KeyCode::End => self.focus_at(usize::MAX),
             KeyCode::PageDown => self.focus_at(self.focus() + 5),
             KeyCode::PageUp => self.focus_at(self.focus().saturating_sub(5)),
-            KeyCode::Backspace => {
-                if let Some(value) = self.field(false) {
-                    value.pop();
-                }
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(value) = self.field(false) {
-                    value.clear();
-                }
-            }
             KeyCode::Char(c)
                 if !c.is_control()
                     && !key
@@ -783,9 +783,19 @@ impl Draft {
             {
                 self.paste(c.encode_utf8(&mut [0; 4]))?;
             }
-            _ => (),
+            _ => {
+                let mut cursor = self.cursor;
+                if let Some(value) = self.field(false) {
+                    cursor.key(value, key, 4096);
+                }
+                self.cursor = cursor;
+            }
         }
         Ok(())
+    }
+
+    pub fn cursor_at(&self, value: &str) -> usize {
+        self.cursor.at(value)
     }
 
     pub fn paste(&mut self, text: &str) -> Result<()> {
@@ -811,11 +821,13 @@ impl Draft {
                 .into(),
             ));
         }
+        let mut cursor = self.cursor;
         if !text.is_empty()
             && let Some(field) = self.field(true)
         {
-            field.push_str(text);
+            cursor.insert(field, text);
         }
+        self.cursor = cursor;
         Ok(())
     }
 }

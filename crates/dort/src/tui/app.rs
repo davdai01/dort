@@ -901,7 +901,7 @@ impl App {
             return None;
         }
         Some(crate::services::resolve_root(
-            std::path::Path::new(&self.shell.manifest_draft),
+            std::path::Path::new(self.shell.manifest_draft.as_str()),
             &self.launch_directory,
         ))
     }

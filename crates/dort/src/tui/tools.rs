@@ -3,7 +3,7 @@ use super::{
     actions::{Data, Task},
     components as ui,
     input::Target,
-    shell::edit_text,
+    line_edit::LineEdit,
 };
 use crate::services::inspection_defaults::{self, SettingsEditor};
 use dort_core::{
@@ -30,7 +30,7 @@ pub(super) enum Page {
 #[derive(Default)]
 pub struct Settings {
     pub tool: String,
-    pub fields: [String; 4],
+    pub fields: [LineEdit; 4],
     pub focus: usize,
     pub editor: Option<SettingsEditor>,
     pub error: Option<String>,
@@ -50,15 +50,15 @@ impl Settings {
     pub fn prepare(&self, preview_only: bool) -> Option<Task> {
         let mut editor = self.editor.clone()?;
         let request = &mut editor.request;
-        request.executable = PathBuf::from(&self.fields[0]);
+        request.executable = PathBuf::from(self.fields[0].as_str());
         request.search_dirs = self.fields[1]
             .split(':')
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .collect();
         if request.query == Query::NpmGlobals {
-            request.npm_cli = Some(PathBuf::from(&self.fields[2]));
-            request.prefix = Some(PathBuf::from(&self.fields[3]));
+            request.npm_cli = Some(PathBuf::from(self.fields[2].as_str()));
+            request.prefix = Some(PathBuf::from(self.fields[3].as_str()));
         }
         Some(Task::ToolsSettingsSave {
             editor,
@@ -78,7 +78,7 @@ pub struct State {
     saved_declarations: BTreeMap<String, super::tool_declaration::State>,
     pub settings_open: bool,
     pub manifest_open: bool,
-    manifest_path: String,
+    manifest_path: LineEdit,
     pub(super) manifest_error: Option<String>,
     pub settings: Settings,
     settings_key: Option<(PathBuf, String)>,
@@ -197,7 +197,7 @@ impl State {
         self.manifest_error = None;
         self.declared.check_waiting = true;
         Task::ToolsStandaloneCheckPrepare(crate::services::declared_tools::Input {
-            manifest: PathBuf::from(&self.manifest_path),
+            manifest: PathBuf::from(self.manifest_path.as_str()),
             profiles: Vec::new(),
             detection: self.inspection_inputs(),
         })
@@ -307,7 +307,8 @@ impl State {
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_default(),
-            ];
+            ]
+            .map(LineEdit::from);
         }
         self.settings.editor = Some(editor);
         self.settings.error = None;
@@ -345,7 +346,7 @@ impl State {
                     seed.query, seed.package, seed.version, seed.runtime
                 );
                 self.switch_declaration(Some(key));
-                if self.declaration.fields.iter().all(String::is_empty) {
+                if self.declaration.fields.iter().all(|field| field.is_empty()) {
                     self.declaration.seed_installed(seed);
                 }
             }
@@ -404,7 +405,7 @@ impl State {
                 KeyCode::Enter => Some(self.manifest_check()),
                 _ => {
                     self.manifest_error = None;
-                    edit_text(&mut self.manifest_path, key);
+                    self.manifest_path.key(key);
                     None
                 }
             });
@@ -424,10 +425,7 @@ impl State {
                 KeyCode::Enter => self.settings.prepare(dry_run),
                 _ => {
                     self.settings.error = None;
-                    edit_text(
-                        &mut self.settings.fields[self.settings.focus.min(n - 1)],
-                        key,
-                    );
+                    self.settings.fields[self.settings.focus.min(n - 1)].key(key);
                     None
                 }
             });
@@ -461,6 +459,7 @@ impl State {
                 hits,
                 |_| Target::ToolsControl(0, false),
                 ui::FormActions {
+                    cursor: Some(self.manifest_path.cursor()),
                     choices: &[],
                     toggles: &[],
                     buttons: &[
@@ -532,6 +531,10 @@ impl State {
                 hits,
                 |i| Target::ToolsControl(i, false),
                 ui::FormActions {
+                    cursor: Some(
+                        self.settings.fields[self.settings.focus.min(self.settings.count() - 1)]
+                            .cursor(),
+                    ),
                     choices: &[],
                     toggles: &[],
                     buttons: &[

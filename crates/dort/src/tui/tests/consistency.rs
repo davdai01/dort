@@ -36,7 +36,7 @@ fn form_pages_keep_controls_draft_focus_and_explicit_metadata_at_all_sizes() {
         let mut app = App::new(false);
         app.shell.overlay = Some(Overlay::Form(Form::Adopt));
         super::tests::focus_form(&mut app);
-        app.shell.adoption.target = format!("~/{}", "long-segment/".repeat(35));
+        app.shell.adoption.target = format!("~/{}", "long-segment/".repeat(35)).into();
         let before = app.shell.adoption.target.clone();
         let screen = render(&app, w, h);
         assert!(screen.contains("TARGET") && screen.starts_with("Dort /"));

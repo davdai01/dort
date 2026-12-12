@@ -341,7 +341,7 @@ fn compact_git_root_draft_is_visible_at_the_terminal_floor() {
     let mut app = App::new(true);
     app.tab = Tab::Git;
     app.git_view.editing_root = true;
-    app.git_view.draft = "q?".repeat(2000);
+    app.git_view.draft = "q?".repeat(2000).into();
     assert!(render(&app, 48, 14).contains("Exact Git root"));
     assert!(
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 47, 13)

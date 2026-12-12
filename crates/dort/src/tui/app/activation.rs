@@ -40,7 +40,7 @@ impl App {
                     return None;
                 }
                 Some(Task::Files(Request::Unmanage {
-                    id: self.shell.unmanage_id.clone(),
+                    id: self.shell.unmanage_id.to_string(),
                     mode: if form == Form::KeepId {
                         UnmanageMode::Keep
                     } else {
@@ -183,7 +183,7 @@ impl App {
                     Form::Choose => Some(Task::Select(Some(root))),
                     Form::Clone => match &self.git {
                         Ok(git) if !self.shell.clone_fields[0].is_empty() => Some(Task::Clone {
-                            source: self.shell.clone_fields[0].clone(),
+                            source: self.shell.clone_fields[0].to_string(),
                             root,
                             git: git.clone(),
                         }),
@@ -343,7 +343,7 @@ impl App {
                 }
                 let git = self.git.as_ref().ok()?.clone();
                 return Some(Task::Init {
-                    root: PathBuf::from(&self.shell.init_draft),
+                    root: PathBuf::from(self.shell.init_draft.as_str()),
                     git,
                 });
             }

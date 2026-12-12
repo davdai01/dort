@@ -12,6 +12,8 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy)]
 pub enum Tone {
@@ -202,13 +204,14 @@ pub fn choice_dialog(frame: &mut Frame, title: &'static str, hits: &Hits) -> Dia
 }
 
 /// One-row filter. Raw metadata is escaped; only the caller registers its typed hit.
-pub fn filter(
+pub fn filter_cursor(
     frame: &mut Frame,
     area: Rect,
     label: &'static str,
     value: &str,
-    focused: bool,
+    cursor: Option<usize>,
 ) -> Rect {
+    let focused = cursor.is_some();
     let label_width = (label.len() as u16 + 1).min(area.width);
     frame.render_widget(
         Paragraph::new(label).style(TextRole::Label.style()),
@@ -225,9 +228,28 @@ pub fn filter(
     }
     let width = usize::from(input.width - 2);
     let escaped = ui::inline(value);
-    let value_width = width.saturating_sub(usize::from(focused));
-    let visible = ui::cell_tail(&escaped, value_width);
-    let visible_width = Span::raw(visible).width();
+    let (visible, column) = if let Some(at) = cursor {
+        let before = ui::inline(&value[..at]);
+        let remainder = ui::inline(&value[at..]);
+        let reserve = remainder
+            .graphemes(true)
+            .next()
+            .map_or(1, UnicodeWidthStr::width)
+            .clamp(1, width);
+        let left = ui::cell_tail(&before, width - reserve);
+        let column = Span::raw(left).width();
+        let right = remainder
+            .graphemes(true)
+            .scan(width - column, |budget, grapheme| {
+                *budget = budget.checked_sub(grapheme.width())?;
+                Some(grapheme)
+            })
+            .collect::<String>();
+        (format!("{left}{right}"), column)
+    } else {
+        (ui::cell_tail(&escaped, width).to_owned(), 0)
+    };
+    let visible_width = Span::raw(&visible).width();
     let boundary = if focused { ui::accent() } else { ui::muted() };
     let line = Line::from(vec![
         Span::styled("[", boundary),
@@ -237,7 +259,7 @@ pub fn filter(
     ]);
     frame.render_widget(Paragraph::new(line), input);
     if focused {
-        frame.set_cursor_position((input.x + 1 + visible_width as u16, input.y));
+        frame.set_cursor_position((input.x + 1 + column as u16, input.y));
     }
     input
 }

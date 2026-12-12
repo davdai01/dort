@@ -81,6 +81,7 @@ mod installed_tools_tests;
 #[path = "tests/interaction.rs"]
 mod interaction_tests;
 mod inventory;
+mod line_edit;
 mod local_inputs;
 mod more;
 mod navigation;
