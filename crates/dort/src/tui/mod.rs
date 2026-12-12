@@ -83,12 +83,15 @@ mod interaction_tests;
 mod inventory;
 mod line_edit;
 mod local_inputs;
+mod local_paths;
 mod more;
 mod navigation;
 #[cfg(test)]
 #[path = "tests/navigation.rs"]
 mod navigation_tests;
 mod observations;
+mod path_fields;
+mod path_picker;
 #[cfg(test)]
 #[path = "tests/picker.rs"]
 mod picker_tests;
@@ -190,8 +193,10 @@ pub fn run(
     if repository.is_some() {
         app.origin = "--repo override";
     }
-    app.repository = repository.map(|root| crate::services::resolve_root(&root, &launch_directory));
+    app.repository =
+        repository.map(|root| crate::services::resolve_root(&root, &launch_directory, &host.home));
     app.launch_directory = launch_directory;
+    app.home = host.home.clone();
     app.git = git;
     std::thread::scope(|scope| {
         terminal_session(|terminal, worker| run_loop(terminal, &host, app, worker, scope))

@@ -152,6 +152,29 @@ fn saved_paths_survive_restart_and_are_scoped_to_one_manifest_and_tool() {
 }
 
 #[test]
+fn tab_completes_only_the_search_folder_at_the_cursor() {
+    let f = Fixture::new();
+    let mut app = app(&f, true);
+    app.home = f.host.home.clone();
+    fs::create_dir(app.home.join("my tools")).unwrap();
+    settings(&f, &mut app);
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Down);
+    app.tools_view.settings.fields[1] = "/first:~/my:/last".into();
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Left);
+    }
+    key(&mut app, KeyCode::Tab);
+    let Some(Task::ToolsSettingsSave { editor, .. }) = key(&mut app, KeyCode::Enter) else {
+        panic!("expected tool settings review");
+    };
+    assert_eq!(
+        editor.request.search_dirs,
+        ["/first".into(), app.home.join("my tools"), "/last".into()]
+    );
+}
+
+#[test]
 fn dry_run_validates_settings_without_writing_configuration_or_running_a_manager() {
     let f = Fixture::new();
     let config = f.host.local_config_path();

@@ -385,16 +385,26 @@ impl Draft {
         matches!(self.step, Step::Inputs { .. })
     }
 
-    pub fn input_fields(&self) -> Vec<(String, &str)> {
-        let Step::Inputs { fields, .. } = &self.step else {
+    pub fn input_fields(&self, focused: bool) -> Vec<(String, &str)> {
+        let Step::Inputs { fields, focus } = &self.step else {
             return Vec::new();
         };
         fields
             .iter()
-            .map(|field| match field {
+            .enumerate()
+            .map(|(index, field)| match field {
                 InputField::Value(name) => (
                     format!("Input: {name}"),
-                    self.values.get(name).map_or("", String::as_str),
+                    self.values.get(name).map_or_else(
+                        || {
+                            if focused && index == *focus {
+                                ""
+                            } else {
+                                "(not set)"
+                            }
+                        },
+                        String::as_str,
+                    ),
                 ),
                 InputField::Local { name, referenced } => (
                     format!(
@@ -731,6 +741,38 @@ impl Draft {
             Step::Inputs { fields, .. } => fields.len(),
         };
         self.focus_at((self.focus() + if backwards { count - 1 } else { 1 }) % count);
+    }
+
+    pub(super) fn path_base(&self) -> Option<super::path_picker::Base> {
+        use super::path_picker::Base;
+        if self.entering_inputs() {
+            return None;
+        }
+        if self.name_row() == Some(self.template_focus) {
+            Some(Base::Templates)
+        } else if self.template_focus + 1 == self.field_rows() {
+            Some(Base::Home)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn path_input(&self) -> Option<(&str, usize)> {
+        let value = match self.path_base()? {
+            super::path_picker::Base::Templates => self.new_name()?,
+            _ => &self.target,
+        };
+        Some((value, self.cursor.at(value)))
+    }
+
+    pub(super) fn apply_path(&mut self, patch: super::path_picker::Patch) {
+        if self.path_base().is_some() {
+            let mut cursor = self.cursor;
+            if let Some(text) = self.field(false) {
+                cursor.replace(text, patch.range, &patch.text);
+            }
+            self.cursor = cursor;
+        }
     }
 
     fn field(&mut self, create: bool) -> Option<&mut String> {

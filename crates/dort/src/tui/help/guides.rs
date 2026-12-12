@@ -355,6 +355,12 @@ impl Topic {
                     "No files" => "Create one in Files / Templates, then choose again. Cancel with Esc keeps the draft unchanged.",
                 )
             }
+            Self::PathPicker => {
+                guide!("Browse paths", "Use Up or Down to select an entry. Enter opens a folder or puts a file or completion into the field.";
+                    "Browse folders" => "Left opens the parent folder. Space uses the current folder. For file fields, add the file name after the folder path.",
+                    "Cancel" => "Esc keeps your draft unchanged. Choosing a path does not submit the form.",
+                )
+            }
             Self::DraftReferences => {
                 guide!("Choose profiles or tools", "Use the arrows to move. For a list with multiple selections, press Space or click a row to toggle it.";
                     "Apply to the draft" => "Enter applies the selection to the draft. Esc keeps the draft unchanged. Review the form separately before saving.",

@@ -223,6 +223,29 @@ impl Draft {
         draft
     }
 
+    pub(super) fn focused_line_mut(&mut self) -> Option<&mut LineEdit> {
+        self.fields.get_mut(self.focus)
+    }
+
+    pub(super) fn path_policy(
+        &self,
+    ) -> Option<(super::path_picker::Base, super::path_picker::Kind)> {
+        use super::path_picker::{Base, Kind as PathKind};
+        match self.kind {
+            Kind::Startup | Kind::Forget | Kind::Reconnect | Kind::Repair => {
+                Some((Base::Absolute, PathKind::Folder))
+            }
+            Kind::File | Kind::EditFile => {
+                match self.focus + usize::from(self.kind == Kind::EditFile) {
+                    1 | 5 | 6 => Some((Base::Repository, PathKind::File)),
+                    2 => Some((Base::Home, PathKind::File)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub fn cursor(&self) -> Option<usize> {
         Some(self.fields.get(self.focus)?.cursor())
     }
@@ -340,7 +363,11 @@ impl Draft {
         }
     }
 
-    pub fn change(&self, git: Option<&PathBuf>) -> Result<Request> {
+    pub fn change(
+        &self,
+        git: Option<&PathBuf>,
+        paths: super::local_paths::LocalPaths<'_>,
+    ) -> Result<Request> {
         let value = |i: usize| self.fields[i].trim();
         let required = |index: usize| -> Result<&str> {
             let text = value(index);
@@ -361,16 +388,20 @@ impl Draft {
                 )
             })?;
             return Ok(Request::OpenRepair(
-                self.fields[0].as_str().into(),
+                paths.expand_home(&self.fields[0]),
                 git.clone(),
             ));
         }
         let registry = match self.kind {
-            Kind::Startup => Some(registry_edit::Change::Startup(required(0)?.into())),
-            Kind::Forget => Some(registry_edit::Change::Forget(required(0)?.into())),
+            Kind::Startup => Some(registry_edit::Change::Startup(
+                paths.expand_home(required(0)?),
+            )),
+            Kind::Forget => Some(registry_edit::Change::Forget(
+                paths.expand_home(required(0)?),
+            )),
             Kind::Reconnect => Some(registry_edit::Change::Reconnect {
-                previous: required(0)?.into(),
-                destination: required(1)?.into(),
+                previous: paths.expand_home(required(0)?),
+                destination: paths.expand_home(required(1)?),
             }),
             _ => None,
         };

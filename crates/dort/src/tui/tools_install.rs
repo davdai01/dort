@@ -8,7 +8,6 @@ use ratatui::{
     layout::Rect,
     text::Line,
 };
-use std::path::PathBuf;
 use ui::reader::{ReviewScroll, ReviewStage};
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -144,7 +143,7 @@ impl State {
             Err(e) => self.error = Some(e),
         }
     }
-    fn submit_fields(&mut self) -> Option<Task> {
+    fn submit_fields(&mut self, paths: super::local_paths::LocalPaths<'_>) -> Option<Task> {
         let count = self.close_field_count();
         if let Some(i) = self.fields[..count]
             .iter()
@@ -155,20 +154,14 @@ impl State {
             return None;
         }
         let request = self.close_request.as_mut()?;
-        request.executable = Some(PathBuf::from(self.fields[0].as_str()));
-        request.search_dirs = self.fields[1]
-            .split(':')
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .collect();
-        request.brew_prefix = self
-            .close_brew
-            .then(|| PathBuf::from(self.fields[2].as_str()));
+        request.executable = Some(paths.expand_home(&self.fields[0]));
+        request.search_dirs = paths.search_dirs(&self.fields[1]);
+        request.brew_prefix = self.close_brew.then(|| paths.expand_home(&self.fields[2]));
         request.npm_binding = self.close_npm.then(|| NpmBinding {
             runtime_tool: "historical-runtime".into(),
-            node: PathBuf::from(self.fields[0].as_str()),
-            npm_cli: PathBuf::from(self.fields[2].as_str()),
-            prefix: PathBuf::from(self.fields[3].as_str()),
+            node: paths.expand_home(&self.fields[0]),
+            npm_cli: paths.expand_home(&self.fields[2]),
+            prefix: paths.expand_home(&self.fields[3]),
         });
         self.mode = Mode::LoadingClose;
         Some(Task::ToolClosePrepare(request.clone()))
@@ -182,7 +175,13 @@ impl State {
         )
     }
 
-    pub fn key(&mut self, key: KeyEvent, dry_run: bool, hits: &Hits) -> Option<Outcome> {
+    pub fn key(
+        &mut self,
+        key: KeyEvent,
+        dry_run: bool,
+        hits: &Hits,
+        paths: super::local_paths::LocalPaths<'_>,
+    ) -> Option<Outcome> {
         if self.mode == Mode::CloseInputs {
             let n = self.close_field_count();
             let task = match key.code {
@@ -198,7 +197,7 @@ impl State {
                     self.focus = (self.focus + n - 1) % n;
                     None
                 }
-                KeyCode::Enter => self.submit_fields(),
+                KeyCode::Enter => self.submit_fields(paths),
                 _ => {
                     self.fields[self.focus.min(n - 1)].key(key);
                     None

@@ -28,13 +28,13 @@ pub(super) fn prepare_check(
     }
     let launch = crate::environment::launch_directory()?;
     let manifest = match &args.manifest {
-        Some(path) => crate::services::resolve_root(path, &launch),
+        Some(path) => crate::services::resolve_root(path, &launch, &host.home),
         None => {
             let local = LocalConfig::load(host)?;
             let explicit = cli
                 .repo
                 .as_ref()
-                .map(|p| crate::services::resolve_root(p, &launch));
+                .map(|p| crate::services::resolve_root(p, &launch, &host.home));
             crate::services::declared_tools::manifest(
                 &local.select_repository(explicit.as_deref())?,
             )
@@ -214,11 +214,11 @@ fn installed_tools(
     let explicit = cli
         .repo
         .as_ref()
-        .map(|p| crate::services::resolve_root(p, &launch));
+        .map(|p| crate::services::resolve_root(p, &launch, &host.home));
     let manifest = args
         .manifest
         .as_ref()
-        .map(|p| crate::services::resolve_root(p, &launch))
+        .map(|p| crate::services::resolve_root(p, &launch, &host.home))
         .or_else(|| {
             LocalConfig::load(host)
                 .ok()?

@@ -256,12 +256,13 @@ fn manifest_report(
     })
 }
 
-pub fn resolve_root(path: &Path, launch_directory: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_owned()
-    } else {
-        launch_directory.join(path)
-    }
+pub fn expand_home(path: &Path, home: &Path) -> PathBuf {
+    path.strip_prefix("~")
+        .map_or_else(|_| path.to_owned(), |relative| home.join(relative))
+}
+
+pub fn resolve_root(path: &Path, launch_directory: &Path, home: &Path) -> PathBuf {
+    launch_directory.join(expand_home(path, home))
 }
 
 pub fn batch_plan(

@@ -461,7 +461,25 @@ impl App {
             && !self.result.visible
             && self.help.is_none()
             && self.more.is_none()
+            && self.choice.is_none()
             && matches!(&self.shell.overlay, Some(Overlay::Secrets(page)) if page.entering_input())
+    }
+
+    pub(super) fn secret_path(&self) -> Option<&LineEdit> {
+        let Some(Overlay::Secrets(page)) = &self.shell.overlay else {
+            return None;
+        };
+        match &page.mode {
+            Mode::Add { fields, focus: 1 } => Some(&fields[1]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn secret_path_mut(&mut self) -> Option<&mut LineEdit> {
+        match &mut self.secrets_page()?.mode {
+            Mode::Add { fields, focus: 1 } => Some(&mut fields[1]),
+            _ => None,
+        }
     }
 
     pub fn focus_secret_input(&mut self, index: usize) {

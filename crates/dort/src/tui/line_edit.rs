@@ -8,6 +8,9 @@ pub(super) struct Cursor(Option<usize>);
 impl Cursor {
     pub fn at(self, text: &str) -> usize {
         let at = self.0.unwrap_or(text.len());
+        if at >= text.len() {
+            return text.len();
+        }
         text.grapheme_indices(true)
             .map(|(index, _)| index)
             .chain([text.len()])
@@ -15,10 +18,15 @@ impl Cursor {
             .unwrap_or(text.len())
     }
 
+    pub fn replace(&mut self, text: &mut String, range: std::ops::Range<usize>, value: &str) {
+        let end = range.start + value.len();
+        text.replace_range(range, value);
+        self.0 = Some(end);
+    }
+
     pub fn insert(&mut self, text: &mut String, value: &str) {
         let at = self.at(text);
-        text.insert_str(at, value);
-        self.0 = Some(at + value.len());
+        self.replace(text, at..at, value);
     }
 
     pub fn key(&mut self, text: &mut String, key: KeyEvent, limit: usize) -> bool {
@@ -92,6 +100,10 @@ impl LineEdit {
 
     pub fn key_limited(&mut self, key: KeyEvent, limit: usize) -> bool {
         self.cursor.key(&mut self.text, key, limit)
+    }
+
+    pub fn replace(&mut self, range: std::ops::Range<usize>, value: &str) {
+        self.cursor.replace(&mut self.text, range, value);
     }
 
     pub fn insert(&mut self, value: &str) {

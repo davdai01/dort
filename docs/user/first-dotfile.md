@@ -9,7 +9,7 @@ Read the file privately before adopting it. Don't adopt files that contain crede
 [Install and open Dort](getting-started.md#installation). If you already have a Dort repository open, use that repository and skip this section.
 
 1. In **Overview**, choose **Create or attach** (`n`).
-2. Press `Tab` to edit **Path**. Enter the full path to an unused folder under your home folder. For example, if your home is `/home/sam`, enter `/home/sam/dotfiles`.
+2. Press `Tab` to edit **Path**. Enter a path to an unused folder, such as `~/dotfiles`.
 3. Choose **Review read-only preview**. Check the repository path. If the footer says **End Read**, press `End` to reach the last effect. Approve **Confirm changes**, then choose **Done** when Dort reports the repository is ready.
 
 ## Adopt your file

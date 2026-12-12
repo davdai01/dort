@@ -187,7 +187,7 @@ impl State {
     pub fn key(
         &mut self,
         key: KeyEvent,
-        launch: &std::path::Path,
+        paths: super::local_paths::LocalPaths<'_>,
         executable: &Result<PathBuf, String>,
     ) -> Option<Option<Task>> {
         if self.editing_root && self.root_details {
@@ -209,10 +209,7 @@ impl State {
             match key.code {
                 KeyCode::Esc => self.editing_root = false,
                 KeyCode::Enter if !self.draft.is_empty() => {
-                    let root = crate::services::resolve_root(
-                        std::path::Path::new(self.draft.as_str()),
-                        launch,
-                    );
+                    let root = paths.resolve(&self.draft);
                     self.scope_changed();
                     self.root = Some(root.clone());
                     self.follows_files = false;

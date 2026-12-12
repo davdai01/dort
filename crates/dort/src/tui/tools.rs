@@ -4,6 +4,7 @@ use super::{
     components as ui,
     input::Target,
     line_edit::LineEdit,
+    local_paths::LocalPaths,
 };
 use crate::services::inspection_defaults::{self, SettingsEditor};
 use dort_core::{
@@ -47,18 +48,14 @@ impl Settings {
             2
         }
     }
-    pub fn prepare(&self, preview_only: bool) -> Option<Task> {
+    pub fn prepare(&self, preview_only: bool, paths: LocalPaths<'_>) -> Option<Task> {
         let mut editor = self.editor.clone()?;
         let request = &mut editor.request;
-        request.executable = PathBuf::from(self.fields[0].as_str());
-        request.search_dirs = self.fields[1]
-            .split(':')
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .collect();
+        request.executable = paths.expand_home(&self.fields[0]);
+        request.search_dirs = paths.search_dirs(&self.fields[1]);
         if request.query == Query::NpmGlobals {
-            request.npm_cli = Some(PathBuf::from(self.fields[2].as_str()));
-            request.prefix = Some(PathBuf::from(self.fields[3].as_str()));
+            request.npm_cli = Some(paths.expand_home(&self.fields[2]));
+            request.prefix = Some(paths.expand_home(&self.fields[3]));
         }
         Some(Task::ToolsSettingsSave {
             editor,
@@ -78,7 +75,7 @@ pub struct State {
     saved_declarations: BTreeMap<String, super::tool_declaration::State>,
     pub settings_open: bool,
     pub manifest_open: bool,
-    manifest_path: LineEdit,
+    pub(super) manifest_path: LineEdit,
     pub(super) manifest_error: Option<String>,
     pub settings: Settings,
     settings_key: Option<(PathBuf, String)>,
@@ -193,11 +190,11 @@ impl State {
         self.leave();
         self.manifest_open = true;
     }
-    pub fn manifest_check(&mut self) -> Task {
+    pub fn manifest_check(&mut self, paths: LocalPaths<'_>) -> Task {
         self.manifest_error = None;
         self.declared.check_waiting = true;
         Task::ToolsStandaloneCheckPrepare(crate::services::declared_tools::Input {
-            manifest: PathBuf::from(self.manifest_path.as_str()),
+            manifest: paths.expand_home(&self.manifest_path),
             profiles: Vec::new(),
             detection: self.inspection_inputs(),
         })
@@ -367,6 +364,7 @@ impl State {
         key: KeyEvent,
         dry_run: bool,
         hits: &super::input::Hits,
+        paths: LocalPaths<'_>,
         declarations: &[Tool],
     ) -> Option<Option<Task>> {
         if self.installed_open {
@@ -387,7 +385,7 @@ impl State {
             return Some(self.installed.key(key, dry_run, hits));
         }
         if self.install_open {
-            return match self.installation.key(key, dry_run, hits) {
+            return match self.installation.key(key, dry_run, hits, paths) {
                 Some(super::tools_install::Outcome::Back) => Some(self.back()),
                 Some(super::tools_install::Outcome::Task(task)) => Some(Some(*task)),
                 None => Some(None),
@@ -402,7 +400,7 @@ impl State {
         if self.manifest_open {
             return Some(match key.code {
                 KeyCode::Esc => self.back(),
-                KeyCode::Enter => Some(self.manifest_check()),
+                KeyCode::Enter => Some(self.manifest_check(paths)),
                 _ => {
                     self.manifest_error = None;
                     self.manifest_path.key(key);
@@ -422,7 +420,7 @@ impl State {
                     self.settings.focus = (self.settings.focus + n - 1) % n;
                     None
                 }
-                KeyCode::Enter => self.settings.prepare(dry_run),
+                KeyCode::Enter => self.settings.prepare(dry_run, paths),
                 _ => {
                     self.settings.error = None;
                     self.settings.fields[self.settings.focus.min(n - 1)].key(key);

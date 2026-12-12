@@ -47,7 +47,7 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
             app.shell.manifest_draft, app.shell.check_profiles, app.launch_directory
         ),
         Overlay::Form(Form::Repair) => format!(
-            "Repository: {:?}\n\nUp/Down select a line. Left/Right move the cursor. Ctrl-U clears the line. F4 inserts a line after it. Enter validates the draft and opens the diff.\n\nOnly dort.toml is saved after approval. If a legacy tool has more than one rule or an unsupported manager, choose a supported rule or manage that tool separately and fix its references. Edit larger repairs externally.",
+            "Repository: {:?}\n\nUp/Down select a line. Left/Right move the cursor. Ctrl-U clears the line. Del removes it. F4 inserts a line after it. Enter validates the draft and opens the diff.\n\nOnly dort.toml is saved after approval. If a legacy tool has more than one rule or an unsupported manager, choose a supported rule or manage that tool separately and fix its references. Edit larger repairs externally.",
             app.shell.repair.as_ref().map(|draft| draft.repository())
         ),
         Overlay::Form(Form::TemplateFile) => "Source files live in the repository. Create or edit .jinja files under templates/.".into(),
@@ -62,13 +62,13 @@ pub(super) fn overlay_text(app: &App, overlay: &Overlay, _height: u16, _width: u
             app.git_view.root, app.shell.incoming_fields[0], app.shell.incoming_fields[1]
         ),
         Overlay::Form(Form::Clone) => format!(
-            "Git source: {:?}\nNew folder: {:?}\n\nUse an HTTPS URL or an absolute local path.\nThe clone is registered only if dort.toml passes. Home files and tools stay in place.",
+            "Git source: {:?}\nNew folder: {:?}\n\nUse an HTTPS URL or a local path.\nThe clone is registered only if dort.toml passes. Home files and tools stay in place.",
             app.shell.clone_fields[0], app.shell.clone_fields[1]
         ),
         Overlay::Form(form) => {
             let draft = app.shell.draft(*form);
             let root = (!draft.is_empty()).then(|| {
-                crate::services::resolve_root(std::path::Path::new(draft), &app.launch_directory)
+                app.local_paths().resolve(draft)
             });
             format!(
                 "Full path draft: {draft:?}\nResolved path: {root:?}\nLaunch directory: {:?}\n\n{}",

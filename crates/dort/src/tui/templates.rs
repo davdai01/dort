@@ -422,6 +422,26 @@ impl Draft {
         self.content = true;
     }
 
+    pub(super) fn path_input(&self) -> Option<(&str, usize)> {
+        if self.content {
+            return None;
+        }
+        let Change::Create(path) = &self.change else {
+            return None;
+        };
+        let text = path.to_str()?;
+        Some((text, self.path_cursor.at(text)))
+    }
+
+    pub(super) fn apply_path(&mut self, patch: super::path_picker::Patch) {
+        if let Change::Create(path) = &mut self.change {
+            let mut value = path.to_string_lossy().into_owned();
+            self.path_cursor
+                .replace(&mut value, patch.range, &patch.text);
+            *path = value.into();
+        }
+    }
+
     fn append_path(&mut self, suffix: &str) -> Result<()> {
         if let Change::Create(path) = &mut self.change {
             let mut value = path.to_string_lossy().into_owned();

@@ -68,7 +68,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
                 area.width,
                 area.height.saturating_sub(1 + height),
             );
-            generated_fields = draft.input_fields();
+            generated_fields = draft.input_fields(app.form_has_focus());
             let primary = if draft.entering_inputs() {
                 "Review generated file"
             } else {
