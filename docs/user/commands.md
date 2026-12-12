@@ -30,6 +30,10 @@ Wide lists show details for the selected row on the right. Press `Enter` to read
 In Files, Recovery, Git and Tools lists, `Ctrl-F` and `Ctrl-B` work like `PgDn` and `PgUp`. They move selection. Use `/` where a filter is offered.
 Named actions start checks, installs or reviews. Numbers switch collection tabs; in fields and filters they are text.
 
+Press `Tab` to enter a form. In a text field, use Left and Right to move the cursor, and Home and End to jump to either end. In a path field, `~` means your home folder when the field accepts a home path. Repository source paths stay relative to the repository.
+
+Press `Tab` on a partial path to complete it. If several names match, choose one with the arrow keys and Enter. Use Down or `Shift-Tab` to leave a focused path field without completing it. Press `F7` to browse. Enter opens a folder or picks a file, Space uses the current folder, and Left goes up one folder. Esc cancels without changing the field. A chosen path fills the field for you to review.
+
 Reviews show exact effects. Confirm once. Help keeps drafts; choosing another destination drops approval. A window below 48×14 clears approval.
 
 After a failure, `R` retries a read or asks for a fresh preview. It never replays an approval. After a failed write, `R` only refreshes; use `h` for Recovery. A blocked earlier operation names its repository and action; open Recovery.

@@ -1,3 +1,4 @@
+use super::line_edit::LineEdit;
 use dort_core::{
     Error, Result,
     generated::compose,
@@ -158,7 +159,7 @@ pub struct Draft {
     pub feedback: Option<(String, bool)>,
     pub kind: Kind,
     pub focus: usize,
-    fields: Vec<String>,
+    fields: Vec<LineEdit>,
     /// `repository`, `macos`, `linux` in that order.
     defaults: [bool; 3],
     profile: Option<String>,
@@ -203,7 +204,7 @@ impl Draft {
         Self {
             kind,
             focus: 0,
-            fields,
+            fields: fields.into_iter().map(LineEdit::from).collect(),
             feedback: None,
             defaults: [false; 3],
             profile: None,
@@ -220,6 +221,33 @@ impl Draft {
         }
         draft.profile = Some(profile.name);
         draft
+    }
+
+    pub(super) fn focused_line_mut(&mut self) -> Option<&mut LineEdit> {
+        self.fields.get_mut(self.focus)
+    }
+
+    pub(super) fn path_policy(
+        &self,
+    ) -> Option<(super::path_picker::Base, super::path_picker::Kind)> {
+        use super::path_picker::{Base, Kind as PathKind};
+        match self.kind {
+            Kind::Startup | Kind::Forget | Kind::Reconnect | Kind::Repair => {
+                Some((Base::Absolute, PathKind::Folder))
+            }
+            Kind::File | Kind::EditFile => {
+                match self.focus + usize::from(self.kind == Kind::EditFile) {
+                    1 | 5 | 6 => Some((Base::Repository, PathKind::File)),
+                    2 => Some((Base::Home, PathKind::File)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn cursor(&self) -> Option<usize> {
+        Some(self.fields.get(self.focus)?.cursor())
     }
 
     pub fn fields(&self) -> Vec<(&str, &str)> {
@@ -267,14 +295,16 @@ impl Draft {
             .iter()
             .find_map(|&(row, candidate)| (candidate == field).then_some(row))
     }
-    pub(super) fn reference_value(&self, field: super::choice::ReferenceField) -> Option<&String> {
-        self.fields.get(self.reference_index(field)?)
+    pub(super) fn reference_value(&self, field: super::choice::ReferenceField) -> Option<&str> {
+        self.fields
+            .get(self.reference_index(field)?)
+            .map(LineEdit::as_str)
     }
     pub(super) fn set_reference(&mut self, field: super::choice::ReferenceField, value: String) {
         if let Some(row) = self.reference_index(field)
-            && self.fields[row] != value
+            && self.fields[row] != value.as_str()
         {
-            self.fields[row] = value;
+            self.fields[row] = value.into();
             self.feedback = None;
         }
     }
@@ -319,7 +349,7 @@ impl Draft {
             }
             _ if !self.is_default_row(self.focus) && self.reference_field(self.focus).is_none() => {
                 self.feedback = None;
-                super::shell::edit_text(&mut self.fields[self.focus], key)
+                self.fields[self.focus].key(key)
             }
             _ => (),
         }
@@ -333,7 +363,11 @@ impl Draft {
         }
     }
 
-    pub fn change(&self, git: Option<&PathBuf>) -> Result<Request> {
+    pub fn change(
+        &self,
+        git: Option<&PathBuf>,
+        paths: super::local_paths::LocalPaths<'_>,
+    ) -> Result<Request> {
         let value = |i: usize| self.fields[i].trim();
         let required = |index: usize| -> Result<&str> {
             let text = value(index);
@@ -354,16 +388,20 @@ impl Draft {
                 )
             })?;
             return Ok(Request::OpenRepair(
-                self.fields[0].clone().into(),
+                paths.expand_home(&self.fields[0]),
                 git.clone(),
             ));
         }
         let registry = match self.kind {
-            Kind::Startup => Some(registry_edit::Change::Startup(required(0)?.into())),
-            Kind::Forget => Some(registry_edit::Change::Forget(required(0)?.into())),
+            Kind::Startup => Some(registry_edit::Change::Startup(
+                paths.expand_home(required(0)?),
+            )),
+            Kind::Forget => Some(registry_edit::Change::Forget(
+                paths.expand_home(required(0)?),
+            )),
             Kind::Reconnect => Some(registry_edit::Change::Reconnect {
-                previous: required(0)?.into(),
-                destination: required(1)?.into(),
+                previous: paths.expand_home(required(0)?),
+                destination: paths.expand_home(required(1)?),
             }),
             _ => None,
         };
@@ -436,13 +474,13 @@ impl Draft {
 
 pub struct RepairEditor {
     draft: Arc<manifest_edit::RepairDraft>,
-    lines: Vec<String>,
+    lines: Vec<LineEdit>,
     pub focus: usize,
 }
 
 impl RepairEditor {
     pub fn new(draft: manifest_edit::RepairDraft) -> Self {
-        let lines = draft.suggested().split('\n').map(str::to_owned).collect();
+        let lines = draft.suggested().split('\n').map(LineEdit::from).collect();
         Self {
             draft: Arc::new(draft),
             lines,
@@ -454,7 +492,11 @@ impl RepairEditor {
         self.draft.repository()
     }
 
-    pub fn lines(&self) -> &[String] {
+    pub fn cursor(&self) -> usize {
+        self.lines[self.focus].cursor()
+    }
+
+    pub fn lines(&self) -> &[LineEdit] {
         &self.lines
     }
 
@@ -469,7 +511,7 @@ impl RepairEditor {
     pub fn insert(&mut self) {
         if self.lines.len() < 256 {
             self.focus += 1;
-            self.lines.insert(self.focus, String::new());
+            self.lines.insert(self.focus, LineEdit::default());
         }
     }
 
@@ -478,8 +520,6 @@ impl RepairEditor {
         match key.code {
             KeyCode::Up | KeyCode::BackTab => self.focus = self.focus.saturating_sub(1),
             KeyCode::Down | KeyCode::Tab => self.focus_at(self.focus + 1),
-            KeyCode::Home => self.focus = 0,
-            KeyCode::End => self.focus_at(self.lines.len() - 1),
             KeyCode::PageUp => self.focus = self.focus.saturating_sub(5),
             KeyCode::PageDown => self.focus_at(self.focus + 5),
             KeyCode::Delete if self.lines.len() > 1 => {
@@ -487,7 +527,7 @@ impl RepairEditor {
                 self.focus_at(self.focus);
             }
             KeyCode::F(4) => self.insert(),
-            _ => super::shell::edit_text(&mut self.lines[self.focus], key),
+            _ => self.lines[self.focus].key(key),
         }
     }
 }

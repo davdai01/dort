@@ -87,6 +87,7 @@ pub struct App {
     pub repository: Option<PathBuf>,
     pub origin: &'static str,
     pub launch_directory: PathBuf,
+    pub home: PathBuf,
     pub git: Result<PathBuf, String>,
     pub git_view: super::git::State,
     pub tools_view: super::tools::State,
@@ -197,6 +198,7 @@ impl App {
             repository: None,
             origin: "registered active",
             launch_directory: PathBuf::from("/"),
+            home: PathBuf::from("/"),
             git: Err("Git unavailable; install Git separately and restart Dort".into()),
             git_view: super::git::State::new(),
             tools_view: Default::default(),
@@ -892,6 +894,12 @@ impl App {
         }
         self.preview = None;
     }
+    pub(super) fn local_paths(&self) -> super::local_paths::LocalPaths<'_> {
+        super::local_paths::LocalPaths {
+            home: &self.home,
+            launch: &self.launch_directory,
+        }
+    }
     fn standalone_manifest(&mut self) -> Option<std::path::PathBuf> {
         if self.shell.manifest_draft.is_empty() {
             self.shell.overlay = Some(Overlay::Form(Form::Check));
@@ -900,10 +908,7 @@ impl App {
             self.status = "Manifest path required; draft retained.".into();
             return None;
         }
-        Some(crate::services::resolve_root(
-            std::path::Path::new(&self.shell.manifest_draft),
-            &self.launch_directory,
-        ))
+        Some(self.local_paths().resolve(&self.shell.manifest_draft))
     }
     pub(super) fn sync_git_preview(&mut self) {
         self.git_view.sync_preview(

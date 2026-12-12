@@ -68,7 +68,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
                 area.width,
                 area.height.saturating_sub(1 + height),
             );
-            generated_fields = draft.input_fields();
+            generated_fields = draft.input_fields(app.form_has_focus());
             let primary = if draft.entering_inputs() {
                 "Review generated file"
             } else {
@@ -105,7 +105,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
             let fields = line_labels
                 .iter()
                 .map(String::as_str)
-                .zip(editor.lines().iter().map(String::as_str))
+                .zip(editor.lines().iter().map(|line| line.as_str()))
                 .collect();
             (fields, editor.focus, "Review manifest diff")
         }
@@ -306,6 +306,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
                 })
         });
     let controls = ui::FormActions {
+        cursor: if form == Form::Generated {
+            let value = fields.get(focus).map_or("", |field| field.1);
+            s.generated.as_ref().map(|draft| draft.cursor_at(value))
+        } else {
+            s.field_cursor(form)
+        },
         choices: &choices,
         toggles: &toggles,
         buttons: &actions,

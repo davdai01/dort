@@ -53,9 +53,9 @@ impl ReferenceField {
                 .collect()
         }
     }
-    fn draft(self, app: &App) -> Option<&String> {
+    fn draft(self, app: &App) -> Option<&str> {
         match self {
-            Self::AdoptionProfiles => Some(&app.shell.adoption.profiles),
+            Self::AdoptionProfiles => Some(app.shell.adoption.profiles.as_str()),
             Self::MappingProfiles | Self::MappingTools => {
                 app.shell.configuration.as_ref()?.reference_value(self)
             }
@@ -67,8 +67,8 @@ impl ReferenceField {
             Self::AdoptionProfiles
                 if matches!(app.shell.overlay, Some(Overlay::Form(Form::Adopt))) =>
             {
-                if app.shell.adoption.profiles != value {
-                    app.shell.adoption.profiles = value;
+                if app.shell.adoption.profiles != value.as_str() {
+                    app.shell.adoption.profiles = value.into();
                     app.shell.form_feedback = None;
                 }
             }
@@ -112,7 +112,7 @@ impl ReferenceField {
     }
     fn is_self(self, app: &App, id: &str) -> bool {
         matches!(self, Self::DeclarationTools | Self::DeclarationRuntime)
-            && id == app.tools_view.declaration.fields[0]
+            && id == app.tools_view.declaration.fields[0].as_str()
     }
 }
 struct References {
@@ -263,6 +263,7 @@ enum Choices {
     Content(Vec<Item>),
     References(References),
     Sources(Sources),
+    Paths(super::path_fields::Field, super::path_picker::Picker),
 }
 pub(super) struct Choice {
     pub title: &'static str,
@@ -285,12 +286,36 @@ impl Choice {
             choices,
         }
     }
+    pub(super) fn paths(
+        field: super::path_fields::Field,
+        picker: super::path_picker::Picker,
+    ) -> Self {
+        Self::new(
+            if picker.browser() {
+                "Browse paths"
+            } else {
+                "Complete path"
+            },
+            Topic::PathPicker,
+            Choices::Paths(field, picker),
+            0,
+        )
+    }
+
+    pub(super) fn path_picker(&self) -> Option<(&super::path_picker::Picker, usize)> {
+        let Choices::Paths(_, picker) = &self.choices else {
+            return None;
+        };
+        Some((picker, self.selected))
+    }
+
     fn count(&self) -> usize {
         match &self.choices {
             Choices::Commands(items) => items.len(),
             Choices::Content(items) => items.len(),
             Choices::References(references) => references.options.len(),
             Choices::Sources(sources) => sources.rows.len(),
+            Choices::Paths(_, picker) => picker.count(),
         }
     }
     pub(super) fn edits_draft(&self) -> bool {
@@ -322,6 +347,28 @@ impl Choice {
         hits: &super::input::Hits,
         feedback: Option<&'static str>,
     ) {
+        let mut area = area;
+        if let Some((picker, _)) = self.path_picker() {
+            let path = ui::inline(&picker.location().display().to_string());
+            let width = usize::from(area.width);
+            let location = if ui::cell_tail(&path, width).len() < path.len() {
+                format!("...{}", ui::cell_tail(&path, width.saturating_sub(3)))
+            } else {
+                path
+            };
+            ui::chrome_prose(
+                frame,
+                ratatui::layout::Rect {
+                    height: area.height.min(1),
+                    ..area
+                },
+                &location,
+                ui::heading(),
+            );
+            let heading = area.height.min(1);
+            area.y += heading;
+            area.height -= heading;
+        }
         let source_rows = match &self.choices {
             Choices::Sources(sources) => sources.rows(),
             _ => Vec::new(),
@@ -345,6 +392,7 @@ impl Choice {
                     None,
                 ),
                 Choices::References(references) => (references.rows(), "STATUS", references.note),
+                Choices::Paths(_, picker) => (picker.rows(), "TYPE", picker.note()),
                 Choices::Sources(sources) => (
                     source_rows
                         .iter()
@@ -521,7 +569,7 @@ impl App {
             let options = [("Homebrew", "brew"), ("npm", "npm")];
             let selected = options
                 .iter()
-                .position(|(_, value)| *value == tools.declaration.fields[field])
+                .position(|(_, value)| *value == tools.declaration.fields[field].as_str())
                 .unwrap_or(0);
             Some(Choice::new(
                 "Package manager",
@@ -553,6 +601,27 @@ impl App {
         let Some(choice) = &mut self.choice else {
             return None;
         };
+        if let Choices::Paths(field, picker) = &mut choice.choices {
+            if matches!(
+                code,
+                KeyCode::Enter
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Backspace
+                    | KeyCode::Char(' ')
+            ) {
+                let field = *field;
+                if let Some(patch) = picker.key(code, &mut choice.selected) {
+                    self.choice = None;
+                    self.hits.clear();
+                    field.apply(self, patch);
+                }
+                return None;
+            }
+            if code == KeyCode::F(3) {
+                return None;
+            }
+        }
         if code == KeyCode::F(3) {
             choice.details = !choice.details;
             choice.scroll = 0;
@@ -600,6 +669,7 @@ impl App {
                 self.hits.clear();
                 let value = match choice.choices {
                     Choices::Commands(items) => items.get(choice.selected)?.value.clone(),
+                    Choices::Paths(..) => unreachable!("path picker handles Enter"),
                     Choices::Content(items) => {
                         let Some(Item {
                             value: Value::ContentSource(kind),

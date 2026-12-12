@@ -13,7 +13,7 @@ fn draft_git_metadata_is_complete_escaped_and_enter_cannot_read_hidden_fields() 
     let mut app = App::new(false);
     app.tab = Tab::Git;
     app.git_view.editing_root = true;
-    app.git_view.draft = format!("/PREFIX/{}/\u{202e}\u{1b}[31m/TAIL", "path/".repeat(30));
+    app.git_view.draft = format!("/PREFIX/{}/\u{202e}\u{1b}[31m/TAIL", "path/".repeat(30)).into();
     let draft = app.git_view.draft.clone();
     assert!(key(&mut app, KeyCode::F(3)).is_none());
     assert!(app.git_view.root_metadata());

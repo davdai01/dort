@@ -53,7 +53,7 @@ pub(super) fn managed(app: &App) -> Rc<ManagedProjection> {
     let search = &app.inventory.managed;
     let folded = &app.inventory.managed_folded;
     if let Some(view) = cache.as_ref()
-        && view.query == search.query
+        && view.query == search.query.as_str()
         && Arc::ptr_eq(&view.folded, folded)
     {
         return view.clone();
@@ -88,7 +88,7 @@ pub(super) fn managed(app: &App) -> Rc<ManagedProjection> {
         .map(|(i, n)| (n.key, i))
         .collect();
     let view = Rc::new(ManagedProjection {
-        query: search.query.clone(),
+        query: search.query.to_string(),
         folded: folded.clone(),
         matching: matching.into(),
         total,

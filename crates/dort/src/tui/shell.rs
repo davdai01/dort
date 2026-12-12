@@ -1,5 +1,5 @@
 //! Session shell and saved path drafts.
-use super::{app::Tab, components::reader::ScrollKeys};
+use super::{app::Tab, components::reader::ScrollKeys, line_edit::LineEdit};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,10 +27,10 @@ pub struct ProfilePicker {
 }
 
 pub struct AdoptionDraft {
-    pub target: String,
-    pub id: String,
-    pub source: String,
-    pub profiles: String,
+    pub target: LineEdit,
+    pub id: LineEdit,
+    pub source: LineEdit,
+    pub profiles: LineEdit,
     pub focused: usize,
 }
 impl AdoptionDraft {
@@ -39,9 +39,9 @@ impl AdoptionDraft {
 
     pub fn mapping(&self) -> dort_core::model::ManagedFile {
         let dort_core::planner::Request::Adopt { mut mapping } = crate::services::adopt_request(
-            std::path::Path::new(&self.target),
+            std::path::Path::new(self.target.as_str()),
             &self.id,
-            std::path::Path::new(&self.source),
+            std::path::Path::new(self.source.as_str()),
         ) else {
             unreachable!()
         };
@@ -52,7 +52,11 @@ impl AdoptionDraft {
         mapping
     }
 
-    pub fn field(&mut self, index: usize) -> &mut String {
+    pub fn field_ref(&self, index: usize) -> &LineEdit {
+        [&self.target, &self.id, &self.source, &self.profiles][index]
+    }
+
+    pub fn field(&mut self, index: usize) -> &mut LineEdit {
         match index {
             0 => &mut self.target,
             1 => &mut self.id,
@@ -63,10 +67,10 @@ impl AdoptionDraft {
 
     pub fn new() -> Self {
         Self {
-            target: String::new(),
-            id: String::new(),
-            source: String::new(),
-            profiles: String::new(),
+            target: LineEdit::default(),
+            id: LineEdit::default(),
+            source: LineEdit::default(),
+            profiles: LineEdit::default(),
             focused: 0,
         }
     }
@@ -76,7 +80,7 @@ impl AdoptionDraft {
         let relative = path
             .strip_prefix(home)
             .expect("discovery path beneath HOME");
-        self.target = path.to_str().expect("validated candidate path").to_owned();
+        self.target = path.to_str().expect("validated candidate path").into();
         let name = relative
             .to_str()
             .expect("validated relative candidate path");
@@ -92,12 +96,16 @@ impl AdoptionDraft {
             })
             .take(128)
             .collect();
-        self.id = if id.is_empty() { "file".into() } else { id };
+        self.id = if id.is_empty() {
+            "file".into()
+        } else {
+            id.into()
+        };
         self.source = std::path::Path::new("files")
             .join(relative)
             .to_str()
             .expect("validated source suggestion")
-            .to_owned();
+            .into();
         self.focused = 0;
     }
 }
@@ -281,9 +289,9 @@ pub struct Shell {
     pub overlay: Option<Overlay>,
     pub scroll: u16,
     pub page_rows: std::cell::Cell<u16>,
-    pub init_draft: String,
-    pub clone_fields: [String; 2],
-    pub incoming_fields: [String; 2],
+    pub init_draft: LineEdit,
+    pub clone_fields: [LineEdit; 2],
+    pub incoming_fields: [LineEdit; 2],
     pub generated: Option<super::generated::Draft>,
     pub template_file: Option<super::templates::Screen>,
     pub local_inputs: Option<super::local_inputs::Panel>,
@@ -295,13 +303,13 @@ pub struct Shell {
     pub form_feedback: Option<(Form, String)>,
     pub picker_details: bool,
     pub ignored_viewport: super::navigation::ListViewport,
-    pub choose_draft: String,
+    pub choose_draft: LineEdit,
     pub adoption: AdoptionDraft,
     pub return_to_adopt: bool,
-    pub manifest_draft: String,
+    pub manifest_draft: LineEdit,
     pub manifest_focused: usize,
     pub check_profiles: Vec<String>,
-    pub unmanage_id: String,
+    pub unmanage_id: LineEdit,
     pub unmanage_focused: usize,
 }
 pub enum Intent {
@@ -325,7 +333,7 @@ impl Shell {
             overlay: None,
             scroll: 0,
             page_rows: std::cell::Cell::new(1),
-            init_draft: String::new(),
+            init_draft: LineEdit::default(),
             clone_fields: Default::default(),
             incoming_fields: Default::default(),
             generated: None,
@@ -339,13 +347,13 @@ impl Shell {
             form_feedback: None,
             picker_details: false,
             ignored_viewport: Default::default(),
-            choose_draft: String::new(),
+            choose_draft: LineEdit::default(),
             adoption: AdoptionDraft::new(),
             return_to_adopt: false,
-            manifest_draft: String::new(),
+            manifest_draft: LineEdit::default(),
             manifest_focused: 0,
             check_profiles: vec![],
-            unmanage_id: String::new(),
+            unmanage_id: LineEdit::default(),
             unmanage_focused: 0,
         }
     }
@@ -429,6 +437,20 @@ impl Shell {
                 };
             }
         }
+    }
+    pub fn field_cursor(&self, form: Form) -> Option<usize> {
+        Some(match form {
+            Form::Choose => self.choose_draft.cursor(),
+            Form::Init => self.init_draft.cursor(),
+            Form::Check => self.manifest_draft.cursor(),
+            Form::Clone => self.clone_fields[self.path_focused].cursor(),
+            Form::Incoming => self.incoming_fields[self.path_focused].cursor(),
+            Form::KeepId | Form::RemoveId => self.unmanage_id.cursor(),
+            Form::Adopt => self.adoption.field_ref(self.adoption.focused).cursor(),
+            Form::Configure => self.configuration.as_ref()?.cursor()?,
+            Form::Repair => self.repair.as_ref()?.cursor(),
+            _ => return None,
+        })
     }
     pub fn draft(&self, form: Form) -> &str {
         match form {
@@ -711,7 +733,7 @@ impl Shell {
                         self.scroll = 0;
                     }
                     KeyCode::Enter => return Some(Intent::Submit(form)),
-                    _ if self.unmanage_focused == 0 => edit_text(&mut self.unmanage_id, key),
+                    _ if self.unmanage_focused == 0 => self.unmanage_id.key(key),
                     _ => (),
                 }
             }
@@ -722,7 +744,7 @@ impl Shell {
                     self.scroll = 0;
                 }
                 KeyCode::Enter => return Some(Intent::Submit(Form::Check)),
-                _ => edit_text(&mut self.manifest_draft, key),
+                _ => self.manifest_draft.key(key),
             },
             Overlay::Form(Form::Adopt) => {
                 let draft = &mut self.adoption;
@@ -742,7 +764,7 @@ impl Shell {
                     }
                     KeyCode::Enter => return Some(Intent::Submit(Form::Adopt)),
                     _ if draft.focused != AdoptionDraft::PROFILES_FIELD => {
-                        edit_text(draft.field(draft.focused), key);
+                        draft.field(draft.focused).key(key);
                     }
                     _ => (),
                 }
@@ -814,13 +836,13 @@ impl Shell {
                 KeyCode::Esc => self.back(),
                 KeyCode::Tab | KeyCode::BackTab => self.path_focused ^= 1,
                 KeyCode::Enter => return Some(Intent::Submit(Form::Incoming)),
-                _ => edit_text(&mut self.incoming_fields[self.path_focused], key),
+                _ => self.incoming_fields[self.path_focused].key(key),
             },
             Overlay::Form(Form::Clone) => match key.code {
                 KeyCode::Esc => self.back(),
                 KeyCode::Tab | KeyCode::BackTab => self.path_focused ^= 1,
                 KeyCode::Enter => return Some(Intent::Submit(Form::Clone)),
-                _ => edit_text(&mut self.clone_fields[self.path_focused], key),
+                _ => self.clone_fields[self.path_focused].key(key),
             },
             Overlay::Form(form) => {
                 let form = *form;
@@ -845,7 +867,7 @@ impl Shell {
                     KeyCode::Esc => self.back(),
                     KeyCode::Tab | KeyCode::BackTab => self.path_focused = 0,
                     KeyCode::Enter => return Some(Intent::Submit(form)),
-                    _ if self.path_focused == 0 => edit_text(draft, key),
+                    _ if self.path_focused == 0 => draft.key(key),
                     _ => (),
                 }
             }
@@ -873,24 +895,5 @@ impl Shell {
             },
         }
         None
-    }
-}
-pub(super) fn edit_text(input: &mut String, key: KeyEvent) {
-    match key.code {
-        KeyCode::Backspace => {
-            input.pop();
-        }
-        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => input.clear(),
-        KeyCode::Char(c)
-            if !c.is_control()
-                && key
-                    .modifiers
-                    .intersection(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                    .is_empty()
-                && input.len() + c.len_utf8() <= 4096 =>
-        {
-            input.push(c)
-        }
-        _ => (),
     }
 }

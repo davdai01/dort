@@ -1,9 +1,10 @@
 //! Display-only file filters.
+use super::line_edit::LineEdit;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 #[derive(Default)]
 pub struct Search {
-    pub query: String,
+    pub query: LineEdit,
     pub editing: bool,
 }
 impl Search {
@@ -13,7 +14,7 @@ impl Search {
     pub fn key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc | KeyCode::Enter => self.editing = false,
-            _ => super::shell::edit_text(&mut self.query, key),
+            _ => self.query.key(key),
         }
     }
 }

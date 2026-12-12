@@ -1,6 +1,6 @@
 //! Read-only Git view. Patch content stays out of reports.
 use super::workspace::Region;
-use super::{actions::Task, components as ui, input::Target, shell::edit_text};
+use super::{actions::Task, components as ui, input::Target, line_edit::LineEdit};
 use dort_core::git::{Git, Status, StatusEntry};
 use ratatui::{
     Frame,
@@ -45,7 +45,7 @@ pub struct State {
     pub root: Option<PathBuf>,
     pub follows_files: bool,
     pub status: Option<Status>,
-    pub draft: String,
+    pub draft: LineEdit,
     pub editing_root: bool,
     root_details: bool,
     pub search: super::inventory::Search,
@@ -187,7 +187,7 @@ impl State {
     pub fn key(
         &mut self,
         key: KeyEvent,
-        launch: &std::path::Path,
+        paths: super::local_paths::LocalPaths<'_>,
         executable: &Result<PathBuf, String>,
     ) -> Option<Option<Task>> {
         if self.editing_root && self.root_details {
@@ -209,8 +209,7 @@ impl State {
             match key.code {
                 KeyCode::Esc => self.editing_root = false,
                 KeyCode::Enter if !self.draft.is_empty() => {
-                    let root =
-                        crate::services::resolve_root(std::path::Path::new(&self.draft), launch);
+                    let root = paths.resolve(&self.draft);
                     self.scope_changed();
                     self.root = Some(root.clone());
                     self.follows_files = false;
@@ -219,7 +218,7 @@ impl State {
                         return Some(Some(self.request(root, executable.clone())));
                     }
                 }
-                _ => edit_text(&mut self.draft, key),
+                _ => self.draft.key(key),
             }
             return Some(None);
         }
@@ -390,6 +389,7 @@ impl State {
                 hits,
                 |_| Target::Key(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)),
                 ui::FormActions {
+                    cursor: Some(self.draft.cursor()),
                     choices: &[],
                     toggles: &[],
                     buttons: &[

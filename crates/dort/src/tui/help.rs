@@ -64,6 +64,7 @@ pub(super) enum Topic {
     ChooseTemplateFile,
     DeclarationProvider,
     DraftReferences,
+    PathPicker,
     CloseRecordProvider,
     Adopt,
     AddMapping,

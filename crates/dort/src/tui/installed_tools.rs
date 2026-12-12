@@ -1,6 +1,6 @@
 //! One current installed-package inventory and an independently reviewed declaration draft.
 use super::input::Hits;
-use super::{actions::Task, components as ui, input::Target, shell::edit_text};
+use super::{actions::Task, components as ui, input::Target, line_edit::LineEdit};
 use crate::services::installed_tools as discovery;
 use dort_core::model::Tool;
 use ratatui::{
@@ -19,7 +19,7 @@ pub struct State {
     viewport: super::navigation::ListViewport,
     pub details: bool,
     pub searching: bool,
-    pub filter: String,
+    pub filter: LineEdit,
     pub error: Option<String>,
     scroll: u16,
     pub reader: ReviewScroll,
@@ -79,7 +79,7 @@ impl State {
             match key.code {
                 KeyCode::Esc | KeyCode::Enter => self.searching = false,
                 _ => {
-                    edit_text(&mut self.filter, key);
+                    self.filter.key(key);
                     self.selected = 0;
                 }
             }
@@ -330,12 +330,12 @@ impl State {
             );
         }
         let filter_height = area.height.saturating_sub(status).min(1);
-        ui::design::filter(
+        ui::design::filter_cursor(
             frame,
             Rect::new(area.x, area.y + status, area.width, filter_height),
             "Filter",
             &self.filter,
-            self.searching,
+            (self.searching).then(|| self.filter.cursor()),
         );
         let body = Rect::new(
             area.x,

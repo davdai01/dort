@@ -30,12 +30,12 @@ fn gallery(width: u16, height: u16, ascii: bool, mono: bool) -> Buffer {
                 Paragraph::new("Shared components / fixture").style(ui::heading()),
                 Rect::new(0, 0, width, 1),
             );
-            design::filter(
+            design::filter_cursor(
                 frame,
                 Rect::new(0, 1, width, 1),
                 "Filter packages",
                 "rg",
-                true,
+                Some("rg".len()),
             );
             let rows = [
                 PairRow {
@@ -620,12 +620,12 @@ fn shared_filter_escapes_metadata_and_positions_its_focused_caret() {
     let mut terminal = Terminal::new(TestBackend::new(80, 4)).unwrap();
     terminal
         .draw(|frame| {
-            design::filter(
+            design::filter_cursor(
                 frame,
                 Rect::new(0, 0, 80, 1),
                 "Filter",
                 "x\u{202e}\u{1b}",
-                true,
+                Some("x\u{202e}\u{1b}".len()),
             );
         })
         .unwrap();

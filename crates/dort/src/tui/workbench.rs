@@ -104,6 +104,22 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
             target: Target::Back,
         }];
     }
+    if let Some((picker, selected)) = app.choice.as_ref().and_then(|choice| choice.path_picker()) {
+        let action = |label, name, code| ui::ActionButton {
+            label,
+            key: name,
+            target: Target::Key(KeyEvent::new(code, KeyModifiers::NONE)),
+        };
+        let mut actions = Vec::new();
+        if let Some(label) = picker.enter_label(selected) {
+            actions.push(action(label, "Enter", KeyCode::Enter));
+        }
+        if let Some(label) = picker.use_folder_label() {
+            actions.push(action(label, "Space", KeyCode::Char(' ')));
+        }
+        actions.push(action("Cancel", "Esc", KeyCode::Esc));
+        return actions;
+    }
     if let Some(choice) = &app.choice {
         let mut actions = vec![ui::ActionButton {
             label: if choice.details { "Choices" } else { "Back" },
@@ -229,6 +245,25 @@ pub fn actions(app: &App) -> Vec<ui::ActionButton> {
                 };
             }
         }
+    }
+    if app.focused_path().is_some() {
+        let index = usize::from(!result.is_empty());
+        result.insert(
+            index,
+            ui::ActionButton {
+                label: "Browse paths",
+                key: "F7",
+                target: Target::Key(KeyEvent::new(KeyCode::F(7), KeyModifiers::NONE)),
+            },
+        );
+        result.insert(
+            index + 1,
+            ui::ActionButton {
+                label: "Complete path",
+                key: "Tab",
+                target: Target::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+            },
+        );
     }
     if app.form_page().is_some() && !app.form_has_focus() {
         result.push(ui::ActionButton {
@@ -927,6 +962,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 );
             }
         }
+    }
+    if !foreground && app.focused_path().is_some() && body.height > 0 {
+        body.height -= 1;
+        ui::prose(
+            frame,
+            Rect::new(body.x, body.bottom(), body.width, 1),
+            "Tab Complete path  ·  F7 Browse paths",
+            ui::muted(),
+        );
     }
     app.hits.wheel(body, Wheel::Details);
     let (body, footer) = if let Some(title) = app.dialog_title() {

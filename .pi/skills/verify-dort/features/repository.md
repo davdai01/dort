@@ -35,6 +35,23 @@ python3 .pi/skills/verify-dort/drive.py tui my-proof --label overview \
 
 Check the Overview footer for no Summary toggle or links to Profiles and Environment. Profiles and Environment have no Back button. Use `1`, `2`, and `3` to switch between the pages.
 
+Check path editing and folder selection in a disposable run:
+
+```sh
+(eval "$(python3 .pi/skills/verify-dort/drive.py env my-proof)" && mkdir -p "$HOME/workspace/dortfiles")
+python3 .pi/skills/verify-dort/drive.py tui my-proof --label paths \
+  "wait:loaded." "send:'\x10'" "wait:Choose repository" \
+  "send:'\r'" "wait:Exact repository path" "send:'\t'" \
+  "send:'~/wok'" "send:'\x1b[D'" "send:'r'" "wait:~/work" \
+  "send:'\x1b[C'" "send:'\t'" "wait:~/workspace/" "snap:completed" \
+  "send:'\x1b[18~'" "wait:Browse paths" "snap:folders" \
+  "send:'\r'" "wait:Use this folder" "send:' '" \
+  "wait:~/workspace/dortfiles" "snap:selected" \
+  "send:'\x1b'" "sleep:0.15" "send:'\x1b'" "sleep:0.15" "send:'\x1b'"
+```
+
+The arrow keys repair the missing letter. Tab completes the folder. F7 opens the browser. Space fills the field without submitting it.
+
 Attaching an existing tree by hand:
 
 ```sh

@@ -153,8 +153,8 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
     let draft = &mut app.tools_view.declaration.fields;
     assert_eq!(&draft[..2], &["unrelated", "unrelated"]);
     assert_eq!(
-        (&draft[4], &draft[5], &draft[6]),
-        (&"brew".to_owned(), &"unrelated".to_owned(), &String::new())
+        (draft[4].as_str(), draft[5].as_str(), draft[6].as_str()),
+        ("brew", "unrelated", "")
     );
     draft[0] = "new-tool".into();
     draft[1] = "new-command".into();

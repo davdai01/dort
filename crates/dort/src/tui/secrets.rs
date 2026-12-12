@@ -3,6 +3,7 @@ use super::{
     app::App,
     components as ui,
     input::Target,
+    line_edit::LineEdit,
     shell::Overlay,
 };
 use crate::services::secrets as service;
@@ -81,12 +82,12 @@ enum Mode {
     Entries,
     Keys(u16),
     PublicKey(PublicKeyDraft),
-    Add { fields: [String; 2], focus: usize },
+    Add { fields: [LineEdit; 2], focus: usize },
 }
 
 #[derive(Default)]
 struct PublicKeyDraft {
-    candidate: String,
+    candidate: LineEdit,
     feedback: Option<&'static str>,
 }
 
@@ -114,7 +115,7 @@ impl PublicKeyDraft {
 
     fn paste(&mut self, text: &str) {
         if let Some(public) = Self::parse(text) {
-            self.candidate = public;
+            self.candidate = public.into();
             self.feedback = None;
         } else {
             self.candidate.clear();
@@ -127,23 +128,20 @@ impl PublicKeyDraft {
     }
 
     fn edit(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Backspace => {
-                self.candidate.pop();
-            }
-            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => self.candidate.clear(),
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                    && c.is_ascii_alphanumeric()
-                    && self.candidate.len() < Self::MAX_LEN =>
-            {
-                self.candidate.push(c);
-            }
-            _ => return,
+        if matches!(key.code, KeyCode::Char(c) if !c.is_ascii_alphanumeric()) {
+            return;
         }
-        self.feedback = None;
+        if self.candidate.key_limited(key, Self::MAX_LEN) {
+            self.feedback = None;
+        }
+    }
+
+    fn shown_cursor(&self) -> usize {
+        if Self::parse(&self.candidate).is_some() {
+            self.candidate.cursor()
+        } else {
+            self.candidate.cursor().min(8)
+        }
     }
 }
 
@@ -334,6 +332,7 @@ impl Page {
                     &app.hits,
                     |index| Target::FormControl(index, false),
                     ui::FormActions {
+                        cursor: Some(fields[*focus].cursor()),
                         choices: &[],
                         toggles: &[],
                         buttons: &[ui::ActionButton {
@@ -367,6 +366,7 @@ impl Page {
                     &app.hits,
                     |index| Target::FormControl(index, false),
                     ui::FormActions {
+                        cursor: Some(draft.shown_cursor()),
                         choices: &[],
                         toggles: &[],
                         buttons: &[ui::ActionButton {
@@ -461,7 +461,25 @@ impl App {
             && !self.result.visible
             && self.help.is_none()
             && self.more.is_none()
+            && self.choice.is_none()
             && matches!(&self.shell.overlay, Some(Overlay::Secrets(page)) if page.entering_input())
+    }
+
+    pub(super) fn secret_path(&self) -> Option<&LineEdit> {
+        let Some(Overlay::Secrets(page)) = &self.shell.overlay else {
+            return None;
+        };
+        match &page.mode {
+            Mode::Add { fields, focus: 1 } => Some(&fields[1]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn secret_path_mut(&mut self) -> Option<&mut LineEdit> {
+        match &mut self.secrets_page()?.mode {
+            Mode::Add { fields, focus: 1 } => Some(&mut fields[1]),
+            _ => None,
+        }
     }
 
     pub fn focus_secret_input(&mut self, index: usize) {
@@ -481,7 +499,7 @@ impl App {
             Some(Mode::Add { fields, focus }) if !text.chars().any(char::is_control) => {
                 let field = &mut fields[*focus];
                 if field.len() + text.len() <= 4096 {
-                    field.push_str(text);
+                    field.insert(text);
                 }
             }
             _ => (),
@@ -500,11 +518,11 @@ impl App {
                         page.root.clone(),
                         SecretEntry {
                             id: fields[0].trim().into(),
-                            target: PathBuf::from(&fields[1]),
+                            target: PathBuf::from(fields[1].as_str()),
                         },
                     )));
                 }
-                _ => super::shell::edit_text(&mut fields[*focus], key),
+                _ => fields[*focus].key(key),
             }
             return None;
         }

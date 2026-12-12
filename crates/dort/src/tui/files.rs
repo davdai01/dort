@@ -459,7 +459,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         );
     }
     let search = app.inventory.search(app.files_page);
-    ui::design::filter(
+    ui::design::filter_cursor(
         frame,
         sections[1],
         if generated {
@@ -468,7 +468,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             "Filter files"
         },
         &search.query,
-        search.editing && app.hits.input_focus_allowed() && !app.is_busy(),
+        (search.editing && app.hits.input_focus_allowed() && !app.is_busy())
+            .then(|| search.query.cursor()),
     );
     if search.editing {
         app.presented(

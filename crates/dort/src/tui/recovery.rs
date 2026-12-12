@@ -177,12 +177,13 @@ fn details(app: &App) -> Text<'static> {
 }
 
 fn search(frame: &mut Frame, area: Rect, app: &App) {
-    ui::design::filter(
+    ui::design::filter_cursor(
         frame,
         area,
         "Filter history",
         &app.history.search.query,
-        app.history.search.editing && app.hits.input_focus_allowed() && !app.is_busy(),
+        (app.history.search.editing && app.hits.input_focus_allowed() && !app.is_busy())
+            .then(|| app.history.search.query.cursor()),
     );
 }
 

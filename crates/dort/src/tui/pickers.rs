@@ -263,6 +263,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
         area,
         &app.hits,
         ui::FormActions {
+            cursor: None,
             choices: &[],
             toggles: &[],
             buttons: &actions,

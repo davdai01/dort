@@ -200,6 +200,7 @@ pub struct Feedback<'a> {
     pub tone: design::Tone,
 }
 pub struct FormActions<'a> {
+    pub cursor: Option<usize>,
     pub choices: &'a [usize],
     /// Field index and on/off state for rows without a text input.
     pub toggles: &'a [(usize, bool)],
@@ -216,6 +217,7 @@ pub fn field_page(
     field_target: impl Fn(usize) -> super::input::Target,
     controls: FormActions<'_>,
 ) {
+    let cursor = controls.cursor;
     let choices = controls.choices;
     let toggles = controls.toggles;
     let fields_area = action_bar(frame, area, hits, controls);
@@ -242,7 +244,13 @@ pub fn field_page(
         } else if choices.contains(&i) {
             design::choice(frame, rect, fields[i].1, active);
         } else {
-            design::filter(frame, rect, "", fields[i].1, active);
+            design::filter_cursor(
+                frame,
+                rect,
+                "",
+                fields[i].1,
+                active.then(|| cursor.unwrap_or(fields[i].1.len())),
+            );
         }
         hits.click(
             Rect::new(fields_area.x, y, fields_area.width, 2),

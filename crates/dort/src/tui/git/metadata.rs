@@ -111,12 +111,13 @@ fn details(view: &View<'_>, fallback: Option<&str>) -> Text<'static> {
     Text::from(lines)
 }
 fn filter(frame: &mut Frame, area: Rect, view: &View<'_>) {
-    ui::design::filter(
+    ui::design::filter_cursor(
         frame,
         area,
         "Filter changes",
         &view.search.query,
-        view.search.editing && view.hits.input_focus_allowed() && !view.busy,
+        (view.search.editing && view.hits.input_focus_allowed() && !view.busy)
+            .then(|| view.search.query.cursor()),
     );
 }
 

@@ -103,7 +103,10 @@ impl App {
         if width >= 48
             && height >= 14
             && self.entering_secret_input()
-            && !matches!(key.code, KeyCode::F(1 | 2))
+            && !matches!(
+                key.code,
+                KeyCode::F(1 | 2 | 7) | KeyCode::Tab | KeyCode::Up | KeyCode::Down
+            )
             && !(key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
         {
             return self.secrets_key(key);
@@ -223,7 +226,14 @@ impl App {
         {
             return self.go_place(*place);
         }
-        if self.dialog_title().is_some() && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+        if self.dialog_title().is_some()
+            && matches!(key.code, KeyCode::Left | KeyCode::Right)
+            && self
+                .choice
+                .as_ref()
+                .and_then(|choice| choice.path_picker())
+                .is_none()
+        {
             let reason = self
                 .navigation_block()
                 .unwrap_or("Close this dialog with Esc before navigating.");
@@ -270,6 +280,13 @@ impl App {
             if key.code == KeyCode::Esc {
                 if self.preview.is_some() {
                     self.preview = None;
+                } else if self
+                    .choice
+                    .as_ref()
+                    .and_then(|choice| choice.path_picker())
+                    .is_some()
+                {
+                    self.choice = None;
                 } else if self.template_form().is_some() {
                     if self.form_page().is_some() && self.form_has_focus() {
                         self.form_focus = None;
@@ -393,7 +410,17 @@ impl App {
             }
             return None;
         }
+        if key.modifiers.is_empty() && self.handle_path_key(key.code) {
+            return None;
+        }
         if matches!(self.shell.overlay, Some(Overlay::Secrets(_))) {
+            let key = if self.focused_path().is_some()
+                && matches!(key.code, KeyCode::Down | KeyCode::Up)
+            {
+                KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)
+            } else {
+                key
+            };
             return self.secrets_key(key);
         }
         if let Some(owner) = self.form_page() {
@@ -426,6 +453,18 @@ impl App {
                 return None;
             }
         }
+        let key = if key.modifiers.is_empty()
+            && self.focused_path().is_some()
+            && self.form_page() != Some("generated file")
+        {
+            match key.code {
+                KeyCode::Down => KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+                KeyCode::Up => KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE),
+                _ => key,
+            }
+        } else {
+            key
+        };
         if let Some(editor) = self.batch_editor.as_mut().filter(|e| e.open) {
             return editor.key(key);
         }
@@ -568,6 +607,10 @@ impl App {
                 key,
                 self.dry_run,
                 &self.hits,
+                crate::tui::local_paths::LocalPaths {
+                    home: &self.home,
+                    launch: &self.launch_directory,
+                },
                 self.data.as_ref().map_or(&[][..], Data::tool_declarations),
             )
         {
@@ -763,7 +806,14 @@ impl App {
                 ));
                 return None;
             }
-            if let Some(task) = self.git_view.key(key, &self.launch_directory, &self.git) {
+            if let Some(task) = self.git_view.key(
+                key,
+                crate::tui::local_paths::LocalPaths {
+                    home: &self.home,
+                    launch: &self.launch_directory,
+                },
+                &self.git,
+            ) {
                 return task;
             }
             let action = match key.code {

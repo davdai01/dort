@@ -179,7 +179,9 @@ impl State {
             (None, None) => true,
             _ => false,
         };
-        if same_source && self.query == app.inventory.candidates.query && self.base.as_ref() == base
+        if same_source
+            && self.query == app.inventory.candidates.query.as_str()
+            && self.base.as_ref() == base
         {
             if !Arc::ptr_eq(&self.folded, &app.inventory.candidate_folded) {
                 self.folded = app.inventory.candidate_folded.clone();
@@ -189,7 +191,7 @@ impl State {
             return;
         }
         self.source = app.discovery.clone();
-        self.query.clone_from(&app.inventory.candidates.query);
+        self.query = app.inventory.candidates.query.to_string();
         self.folded.clone_from(&app.inventory.candidate_folded);
         self.base = base.cloned();
         self.generation = self.generation.wrapping_add(1);

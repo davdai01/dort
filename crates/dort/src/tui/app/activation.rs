@@ -40,7 +40,7 @@ impl App {
                     return None;
                 }
                 Some(Task::Files(Request::Unmanage {
-                    id: self.shell.unmanage_id.clone(),
+                    id: self.shell.unmanage_id.to_string(),
                     mode: if form == Form::KeepId {
                         UnmanageMode::Keep
                     } else {
@@ -136,7 +136,7 @@ impl App {
                 .shell
                 .configuration
                 .as_ref()?
-                .change(self.git.as_ref().ok())
+                .change(self.git.as_ref().ok(), self.local_paths())
             {
                 Ok(change) => Some(Task::Configuration(Box::new(change))),
                 Err(error) => {
@@ -151,8 +151,12 @@ impl App {
             Intent::Submit(Form::Incoming) => {
                 let root = self.git_view.root.clone()?;
                 Some(Task::ReviewIncoming {
+                    remote: super::super::local_paths::LocalPaths {
+                        home: &self.home,
+                        launch: &root,
+                    }
+                    .git(self.shell.incoming_fields[0].trim(), true),
                     root,
-                    remote: self.shell.incoming_fields[0].trim().into(),
                     branch: self.shell.incoming_fields[1].trim().into(),
                 })
             }
@@ -163,10 +167,7 @@ impl App {
                     self.status = "Exact path required.".into();
                     return None;
                 }
-                let root = crate::services::resolve_root(
-                    std::path::Path::new(draft),
-                    &self.launch_directory,
-                );
+                let root = self.local_paths().resolve(draft);
                 match form {
                     Form::Incoming
                     | Form::Configure
@@ -183,7 +184,7 @@ impl App {
                     Form::Choose => Some(Task::Select(Some(root))),
                     Form::Clone => match &self.git {
                         Ok(git) if !self.shell.clone_fields[0].is_empty() => Some(Task::Clone {
-                            source: self.shell.clone_fields[0].clone(),
+                            source: self.local_paths().git(&self.shell.clone_fields[0], false),
                             root,
                             git: git.clone(),
                         }),
@@ -343,7 +344,7 @@ impl App {
                 }
                 let git = self.git.as_ref().ok()?.clone();
                 return Some(Task::Init {
-                    root: PathBuf::from(&self.shell.init_draft),
+                    root: PathBuf::from(self.shell.init_draft.as_str()),
                     git,
                 });
             }

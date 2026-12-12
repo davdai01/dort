@@ -131,7 +131,7 @@ impl Editor {
                 }
                 _ => {
                     self.problem = None;
-                    super::shell::edit_text(self.drafts[self.item].field(field), key);
+                    self.drafts[self.item].field(field).key(key);
                 }
             }
             return None;
@@ -185,6 +185,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, editor: &Editor) {
             area,
             &app.hits,
             ui::FormActions {
+                cursor: None,
                 choices: &[],
                 toggles: &[],
                 buttons: &[ui::ActionButton {
@@ -222,6 +223,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, editor: &Editor) {
             &app.hits,
             |i| Target::BatchControl(editor.item * AdoptionDraft::FIELDS + i, false),
             ui::FormActions {
+                cursor: Some(d.field_ref(editor.focused % AdoptionDraft::FIELDS).cursor()),
                 choices: &[],
                 toggles: &[],
                 buttons: &[
@@ -246,6 +248,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, editor: &Editor) {
         area,
         &app.hits,
         ui::FormActions {
+            cursor: None,
             choices: &[],
             toggles: &[],
             buttons: &[

@@ -13,7 +13,7 @@ pub(super) fn init(cli: &Cli, host: &HostContext, path: &Path) -> dort_core::Res
     let root = if path.is_absolute() {
         path.to_owned()
     } else {
-        crate::services::resolve_root(path, &crate::environment::launch_directory()?)
+        crate::services::resolve_root(path, &crate::environment::launch_directory()?, &host.home)
     };
     let git = crate::environment::resolve_git()?;
     let preview = crate::services::BootstrapPreview::prepare(host, &root, &git)?;
@@ -44,7 +44,8 @@ pub(super) fn clone(
             "clone uses its own destination; omit --repo".into(),
         ));
     }
-    let path = crate::services::resolve_root(path, &crate::environment::launch_directory()?);
+    let path =
+        crate::services::resolve_root(path, &crate::environment::launch_directory()?, &host.home);
     let preview =
         bootstrap::ClonePreview::prepare(host, source, &path, &crate::environment::resolve_git()?)?;
     if !cli.json {

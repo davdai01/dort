@@ -18,7 +18,7 @@ fn single_and_batch_defaults_preserve_home_relative_paths_not_machine_home_names
         .map(|p| home.join(p))
         .collect();
         let mut batch = Editor::new(&paths, &home);
-        let ids: BTreeSet<_> = batch.drafts.iter().map(|d| &d.id).collect();
+        let ids: BTreeSet<_> = batch.drafts.iter().map(|d| d.id.as_str()).collect();
         assert_eq!(ids.len(), paths.len());
         for (path, draft) in paths.iter().zip(&batch.drafts) {
             let mut single = AdoptionDraft::new();
@@ -27,7 +27,7 @@ fn single_and_batch_defaults_preserve_home_relative_paths_not_machine_home_names
             assert_eq!(single.source, draft.source);
             assert_eq!(single.id, draft.id);
             assert_eq!(
-                Path::new(&single.source),
+                Path::new(single.source.as_str()),
                 Path::new("files").join(path.strip_prefix(&home).unwrap())
             );
             assert!(!single.source.contains(name));
