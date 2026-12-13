@@ -382,10 +382,7 @@ fn wide_full_paths_and_ids_are_reachable_in_cells_using_only_detail_page_keys() 
         } else if tab == Tab::Recovery {
             format!("Operation ID: {}", "a".repeat(64))
         } else {
-            format!(
-                "Original path: Some(\"{}/original-end\")",
-                long_path("original")
-            )
+            format!("Original path: \"{}/original-end\"", long_path("original"))
         };
         let size = if tab == Tab::Git { (80, 30) } else { (110, 40) };
         press(&mut app, KeyCode::Enter, size);

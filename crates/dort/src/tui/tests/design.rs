@@ -1096,6 +1096,12 @@ fn git_metadata_full_paths_branch_and_limits_are_reachable_using_real_scroll_key
         }],
     });
     app.git_view.root = Some(format!("/synthetic/{}/root-end", "scope/".repeat(30)).into());
+    let compact = render(&app, 48, 14);
+    let row = compact
+        .lines()
+        .find(|line| line.contains("› long-path"))
+        .unwrap();
+    assert!(row.contains("...") && row.contains("renamed"), "{compact}");
     for (w, h) in [(48, 14), (80, 24), (110, 24), (140, 40)] {
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), w, h);
         app.key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), w, h);
@@ -1122,7 +1128,8 @@ fn git_metadata_full_paths_branch_and_limits_are_reachable_using_real_scroll_key
         all.push_str(&consecutive);
         for value in [
             views::safe(&format!("Path: {path:?}")),
-            views::safe(&format!("Original path: {:?}", Some(&original))),
+            views::safe(&format!("Original path: {original:?}")),
+            "Git-only root: \"/synthetic/".into(),
             "root-end".into(),
             "independent session choice".into(),
             "branch.oid (initial)".into(),

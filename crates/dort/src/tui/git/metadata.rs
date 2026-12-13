@@ -46,10 +46,10 @@ fn details(view: &View<'_>, fallback: Option<&str>) -> Text<'static> {
         {
             lines.push(field("Path", &format!("{:?}", entry.path), Tone::Neutral));
             lines.push(field("Status", &entry.kind, status_tone(&entry.kind)));
-            if entry.original_path.is_some() {
+            if let Some(original) = &entry.original_path {
                 lines.push(field(
                     "Original path",
-                    &format!("{:?}", entry.original_path),
+                    &format!("{original:?}"),
                     Tone::Neutral,
                 ));
             }
@@ -74,7 +74,9 @@ fn details(view: &View<'_>, fallback: Option<&str>) -> Text<'static> {
     lines.push(section("Git scope | read-only"));
     lines.push(field(
         "Git-only root",
-        &format!("{:?}", view.root),
+        &view
+            .root
+            .map_or_else(|| "Not selected".into(), |root| format!("{root:?}")),
         Tone::Neutral,
     ));
     lines.push(field(
@@ -227,10 +229,13 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, view: View<'_>) {
         };
         ui::text_view(frame, inner, Text::raw(text), 0);
     } else if let Some(status) = view.status {
+        let kind_width = 11;
+        let xy_width = 2;
+        let path_width = list.width.saturating_sub(kind_width + xy_width + 4);
         let widths = [
             Constraint::Min(8),
-            Constraint::Length(11),
-            Constraint::Length(2),
+            Constraint::Length(kind_width),
+            Constraint::Length(xy_width),
         ];
         let collection = Collection::new(widths, Header::Heading(["PATH", "KIND", "XY"]))
             .titled(&title, focused);
@@ -241,7 +246,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, view: View<'_>) {
             (
                 index,
                 Row::new([
-                    Cell::from(ui::inline(&entry.path)),
+                    Cell::from(ui::clip(&entry.path, path_width)),
                     Cell::from(ui::inline(&entry.kind)).style(status_tone(&entry.kind).style()),
                     Cell::from(ui::inline(entry.xy.as_deref().unwrap_or("-"))),
                 ]),
