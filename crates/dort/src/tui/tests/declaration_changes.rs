@@ -86,6 +86,8 @@ fn selected_declaration_edit_remove_use_one_exact_approval_and_refresh_list() {
                 .all(|d| d.journal_schema == Some(6))
         );
         app.activate(Action::Destination(Tab::Recovery));
+        key(&mut app, KeyCode::Char('h'), width, height);
+        perform(&f, &mut app, Task::History);
         app.selected = app
             .data
             .as_ref()

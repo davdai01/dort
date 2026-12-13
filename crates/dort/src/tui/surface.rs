@@ -102,6 +102,7 @@ impl App {
                     Form::Check => "Checks / Standalone manifest",
                     Form::KeepId => "Files / Keep local file",
                     Form::RemoveId => "Files / Delete managed link",
+                    Form::BackupCopy => "Recovery / Copy backup",
                 });
             }
             Some(Overlay::Ignored { .. }) => return Some("Files / Manage ignored paths"),
@@ -118,7 +119,11 @@ impl App {
             });
         }
         if self.tab == Tab::Recovery && self.history.region == super::workspace::Region::Details {
-            return Some("Recovery / Operation details");
+            return Some(if self.history.page == super::recovery::Page::Backups {
+                "Recovery / Backup details"
+            } else {
+                "Recovery / Operation details"
+            });
         }
         if self.tab == Tab::Git && self.git_view.browsing_details() && !self.git_view.editing_root {
             return Some("Git / Details");

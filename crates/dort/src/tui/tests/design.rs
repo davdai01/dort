@@ -593,14 +593,9 @@ fn history_row(
     problem: Option<&str>,
     id: char,
 ) -> dort_core::journal::Diagnosis {
-    dort_core::journal::Diagnosis {
-        repository_id: id.to_string().repeat(64),
-        transaction_id: id.to_string().repeat(64),
-        journal_schema: schema,
-        phase,
-        valid_checkpoints: 7,
-        problem: problem.map(str::to_owned),
-    }
+    let mut row = super::recovery_tests::row(schema, phase, problem, id);
+    row.valid_checkpoints = 7;
+    row
 }
 #[test]
 fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes() {
@@ -608,6 +603,7 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![
             history_row(None, None, Some("synthetic corrupt tail"), 'a'),
@@ -620,18 +616,19 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
     for (w, h) in [(48, 14), (80, 24), (110, 24), (140, 40)] {
         let b = buffer(&app, w, h);
         locate(&b, "Blocked writes: 2");
-        for column in ["OP ID", "TYPE", "STATE", "STATUS"] {
+        for column in ["ACTION", "TARGET"] {
             locate(&b, column);
         }
-        let selected = locate(&b, "› bbbbbbbb");
+        let selected = locate(&b, "› Set up");
         let text: String = (0..w).map(|x| b[(x, selected.1)].symbol()).collect();
-        let byte = text.find("Preparing").unwrap();
+        let byte = text.find("Set up").unwrap();
         let phase = (text[..byte].chars().count() as u16, selected.1);
         assert_eq!(b[phase].fg, INK);
         assert_eq!(b[phase].bg, SELECTION);
         assert_eq!(b[phase].modifier, Modifier::BOLD);
-        let integrity = locate(&b, "Damaged");
-        assert_eq!(b[integrity].fg, BLOCKER);
+        if w >= 140 {
+            locate(&b, "Damaged");
+        }
         let focus = report_title(&b);
         assert_eq!(b[focus].fg, HEADING);
         assert_eq!(app.selected, 1);
@@ -646,7 +643,7 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
         t.draw(|f| views::draw(f, &app)).unwrap();
         let (x, y) = locate(t.backend().buffer(), "needle");
         assert_eq!(t.get_cursor_position().unwrap(), (x + 6, y).into());
-        locate(t.backend().buffer(), "Filter history");
+        locate(t.backend().buffer(), "Filter operations");
         let screen = render(&app, w, h);
         assert!(!screen.contains('\u{1b}') && screen.contains('é'));
         assert!(screen.contains("Blocked writes: 2"));
@@ -659,14 +656,14 @@ fn recovery_details_distinguish_sections_fields_and_status() {
         (
             Phase::Completed,
             None,
-            "[Finished]",
+            "[Completed]",
             SUCCESS,
             Modifier::empty(),
         ),
         (
             Phase::Running,
             None,
-            "[Blocks writes]",
+            "[Unfinished]",
             BLOCKER,
             Modifier::BOLD,
         ),
@@ -680,7 +677,9 @@ fn recovery_details_distinguish_sections_fields_and_status() {
     ] {
         let mut app = App::new(false);
         app.tab = Tab::Recovery;
+        app.history.page = super::recovery::Page::History;
         app.complete(Ok(Output::History {
+            environments: Default::default(),
             conversion_recovery: None,
             rows: vec![history_row(Some(1), Some(phase), problem, 'a')],
             error: None,
@@ -690,28 +689,17 @@ fn recovery_details_distinguish_sections_fields_and_status() {
         let b = buffer(&app, 80, 40);
         locate(&b, "Operation details");
         assert_style(&b, status, color, emphasis);
-        for section in [
-            "File adoption",
-            "Recovery options",
-            "What recovery keeps",
-            "Operation record",
-        ] {
+        for section in ["Adopt files", "Recovery options", "Operation record"] {
             assert_style(&b, section, HEADING, Modifier::BOLD);
         }
         locate(&b, &format!("Repository ID: {}", "a".repeat(64)));
         assert_style(&b, "Repository ID:", LABEL, Modifier::BOLD);
         assert_style(&b, &"a".repeat(64), INK, Modifier::empty());
-        assert_style(
-            &b,
-            "Rollback restores files only when they still match.",
-            WARNING,
-            Modifier::BOLD,
-        );
         if phase == Phase::Completed {
-            let task_y = locate(&b, "Rollback: Available for review").1;
+            let task_y = locate(&b, "Undo: Available for review").1;
             assert!(task_y < locate(&b, "Repository ID:").1);
             assert!(task_y < locate(&b, "Saved steps:").1);
-            assert_style(&b, "Rollback:", LABEL, Modifier::BOLD);
+            assert_style(&b, "Undo:", LABEL, Modifier::BOLD);
             assert_style(&b, "Available for review", INK, Modifier::empty());
         }
     }
@@ -722,6 +710,7 @@ fn compact_recovery_shows_option_before_identifiers_and_keeps_it_during_scroll()
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![history_row(Some(3), Some(Phase::Preparing), None, 'a')],
         error: None,
@@ -733,8 +722,8 @@ fn compact_recovery_shows_option_before_identifiers_and_keeps_it_during_scroll()
             .is_none()
     );
     let first = render(&app, w, h);
-    assert!(first.contains("Repository setup") && first.contains("[Blocks writes]"));
-    assert!(first.contains("Abandon: Available for review"));
+    assert!(first.contains("Set up repository") && first.contains("[Unfinished]"));
+    assert!(super::tests::has_action(&app, "Abandon"));
     assert!(!first.contains("Repository ID:"));
     for _ in 0..20 {
         assert!(
@@ -970,7 +959,9 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
     ] {
         let mut app = App::new(false);
         app.tab = Tab::Recovery;
+        app.history.page = super::recovery::Page::History;
         app.complete(Ok(Output::History {
+            environments: Default::default(),
             conversion_recovery: None,
             rows: vec![history_row(schema, phase, problem, 'a')],
             error: None,
@@ -1003,10 +994,7 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
                 "Repository ID:",
                 "Operation ID:",
                 "Saved steps: 7",
-                "Integrity:",
-                "Recovery checks current paths",
-                "Rollback restores files",
-                "Private backups stay.",
+                "Recovery options",
             ] {
                 assert!(all.contains(value), "full typed detail {value} at {w}x{h}");
             }

@@ -145,7 +145,7 @@ fn multiple_additions_and_inline_array_preserve_all_prior_semantics() {
     for original in ["# keep\nschema=1\ntools=[]\n", "# keep\nschema=1\n"] {
         let f = Fixture::new();
         fs::write(f.repo.join("dort.toml"), original).unwrap();
-        f.execute(|_| Ok(())).unwrap();
+        let first = f.execute(|_| Ok(())).unwrap().unwrap();
         let before = fs::read_to_string(f.repo.join("dort.toml")).unwrap();
         let mut next = tool();
         next.id = "second".into();
@@ -162,7 +162,23 @@ fn multiple_additions_and_inline_array_preserve_all_prior_semantics() {
         let after = fs::read_to_string(f.repo.join("dort.toml")).unwrap();
         assert!(after.contains("# keep"));
         assert_eq!(Manifest::parse(&after).unwrap().tools.len(), 2);
-        let d = journal::diagnose(&f.home.host).unwrap();
+        let mut d = journal::diagnose(&f.home.host).unwrap();
+        recovery::check_actions(&f.home.host, &mut d);
+        let earlier = d.iter().find(|row| row.transaction_id == first).unwrap();
+        assert_eq!(
+            earlier.summary.as_ref().unwrap().operation.label(),
+            "Add tool declaration"
+        );
+        let recovery::Eligibility::Unavailable(error) = &earlier.actions.undo else {
+            panic!("older declaration must not be eligible");
+        };
+        assert!(error.contains("dort.toml changed"), "{error}");
+        assert!(
+            error.contains("Tools > Remove declaration")
+                && error.contains("demo")
+                && error.contains("does not uninstall")
+        );
+        assert_eq!(fs::read_to_string(f.repo.join("dort.toml")).unwrap(), after);
         let last = d
             .iter()
             .find(|d| recovery::preview(&f.home.host, &f.id, &d.transaction_id).is_ok())

@@ -471,6 +471,8 @@ pub(crate) fn scan(
         journal_schema: None,
         phase: None,
         valid_checkpoints: 0,
+        summary: None,
+        actions: Default::default(),
         problem: None,
     };
     let mut latest: Option<Record> = None;

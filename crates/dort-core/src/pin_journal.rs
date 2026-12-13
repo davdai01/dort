@@ -181,6 +181,21 @@ pub(crate) fn diagnose(
             Phase::RolledBack => 3,
             _ => 2,
         }),
+        summary: result
+            .as_ref()
+            .ok()
+            .map(|(r, _, _)| crate::recovery::Summary {
+                operation: crate::recovery::Operation::Pin {
+                    live: !r.transition.is_keep_pinned(),
+                },
+                repository: r.repository.clone(),
+                targets: r
+                    .steps
+                    .iter()
+                    .map(|step| step.before.path.clone())
+                    .collect(),
+            }),
+        actions: Default::default(),
         problem: result.err().map(|err| err.to_string()),
     }
 }

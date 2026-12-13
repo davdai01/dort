@@ -524,6 +524,7 @@ impl App {
                         }
                     }
                     Some(Overlay::Form(Form::Choose | Form::Init)) => self.shell.path_focused = 0,
+                    Some(Overlay::Form(Form::BackupCopy)) => (),
                     _ => return None,
                 }
                 if !self.open_control_choice(ControlChoice::Field) && activate {

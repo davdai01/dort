@@ -83,6 +83,7 @@ pub struct Data {
     pub tools_source: Option<crate::services::declared_tools::Source>,
     pub files_error: Option<String>,
     pub history: Vec<journal::Diagnosis>,
+    pub environments: std::collections::BTreeMap<PathBuf, String>,
     pub history_error: Option<String>,
     pub generated_recovery: GeneratedRecovery,
     pub conversion_recovery: ConversionRecovery,
@@ -188,7 +189,7 @@ pub fn load_scoped(
         let status = file_status(host, root, requested, &data.file_declarations);
         data.install_files(status);
     }
-    data.install_history(RecoveryStatus::read(host));
+    data.install_history(RecoveryStatus::read_for_tui(host));
     Ok(data)
 }
 
@@ -281,6 +282,7 @@ pub(super) fn declarations(
 impl Data {
     pub(super) fn install_history(&mut self, recovery: RecoveryStatus) {
         (self.history, self.history_error) = history_rows(recovery.transactions);
+        self.environments = recovery.environments;
         self.generated_recovery = recovery_notice(recovery.update);
         self.conversion_recovery = recovery_notice(recovery.conversion);
     }
@@ -574,6 +576,7 @@ pub enum Pending {
     Files(Box<Plan>),
     Batch(Box<dort_core::batch::Plan>),
     Init(Box<BootstrapPreview>),
+    Backup(Box<dort_core::backups::Preview>),
     Rollback(recovery::Preview),
     Bootstrap(bootstrap::RecoveryPreview),
 }
@@ -617,6 +620,18 @@ impl Pending {
                 preview.report.repository,
                 preview.report.repository_id,
                 preview.report.effects.join("\n- ")
+            ),
+            Self::Backup(preview) => format!(
+                "Copy {}\nCreate a private file (0600). Existing files stay in place.\n\nNew file: {:?}\nSaved from: {}\nBackup: {:?}{}",
+                preview.backup().kind().label().to_lowercase(),
+                preview.target(),
+                preview.backup().context(),
+                preview.backup().source(),
+                if preview.backup().kind() == dort_core::backups::Kind::EncryptedSecret {
+                    "\nThe copy stays encrypted. Use age and a matching identity to decrypt in a private folder. Keep the identity and plaintext private."
+                } else {
+                    ""
+                }
             ),
             Self::Rollback(preview) => format!(
                 "Roll back operation\nRepository ID: {}\nOperation ID: {}\nHistory head: {}\nPaths:\n{}\n\nThis reverses the recorded changes if they still match. Later edits can block it. Private backups stay.",
@@ -668,6 +683,8 @@ impl Pending {
             Self::GeneratedDeployment(_) => "Deploy generated file",
             Self::GeneratedUpdate(p) => generated_update::confirmation_label(p.action()),
             Self::GeneratedRecovery(location) => generated_update::recovery_label(location.action),
+            Self::Backup(_) => "Create private copy",
+            Self::Rollback(_) => "Undo operation",
             Self::Conversion(_) => crate::services::generated_convert::CONFIRMATION_LABEL,
             Self::GeneratedDelete(_) => crate::services::generated_delete::CONFIRMATION_LABEL,
             Self::ConversionRecovery(_) => crate::services::generated_convert::RECOVERY_LABEL,
@@ -786,6 +803,7 @@ impl Pending {
                 let root = preview.report.repository.clone();
                 Ok(Approved::Init(Box::new((*preview).approve()?), root))
             }
+            Self::Backup(p) => Ok(Approved::Backup(Box::new(p.approve()))),
             Self::Rollback(p) => {
                 let tid = p.transaction_id.clone();
                 recovery::Approval::from_preview(p)
@@ -828,6 +846,7 @@ pub enum Approved {
     Files(Box<FileApproval>),
     Batch(Box<dort_core::batch::Approval>),
     Init(Box<BootstrapApproval>, PathBuf),
+    Backup(Box<dort_core::backups::Approval>),
     Rollback(recovery::Approval, String),
     Bootstrap(bootstrap::RecoveryApproval, String),
 }
@@ -984,6 +1003,9 @@ impl Approved {
                 Some((*approval).execute(host, observer)?),
                 Some(root),
             ),
+            Self::Backup(approval) => {
+                return dort_core::backups::copy(host, *approval).map(Output::BackupCopied);
+            }
             Self::Rollback(approval, tid) => {
                 let lock = WriterLock::acquire(host)?;
                 recovery::execute_with_observer(host, &lock, approval, observer)?;
@@ -1057,6 +1079,8 @@ pub enum Task {
     DiscoveryTree(super::discovery_tree::Read),
     DiscoverContent(super::discover_content::Read),
     History,
+    Backups,
+    ReviewBackup(Box<dort_core::backups::Backup>, PathBuf),
     Diagnostics,
     HostValues,
     Git(super::git::Read),
@@ -1163,8 +1187,11 @@ pub enum Output {
     GeneratedDeleted(dort_core::manifest_edit::FileRemoval, Option<PathBuf>),
     DiscoveryTree(super::discovery_tree::Report),
     DiscoverContent(super::discover_content::Report),
+    Backups(dort_core::backups::Catalog),
+    BackupCopied(PathBuf),
     History {
         rows: Vec<journal::Diagnosis>,
+        environments: std::collections::BTreeMap<PathBuf, String>,
         error: Option<String>,
         generated_recovery: GeneratedRecovery,
         conversion_recovery: ConversionRecovery,
@@ -1479,11 +1506,15 @@ pub fn perform_scoped_with_install_progress(
         }),
         Task::DiscoveryTree(read) => Ok(Output::DiscoveryTree(read.perform())),
         Task::DiscoverContent(read) => Ok(Output::DiscoverContent(read.perform(host))),
+        Task::Backups => dort_core::backups::catalog(host).map(Output::Backups),
+        Task::ReviewBackup(backup, path) => dort_core::backups::preview(host, *backup, &path)
+            .map(|p| Output::Preview(Pending::Backup(Box::new(p)))),
         Task::History => {
-            let status = RecoveryStatus::read(host);
+            let status = RecoveryStatus::read_for_tui(host);
             let (rows, error) = history_rows(status.transactions);
             Ok(Output::History {
                 rows,
+                environments: status.environments,
                 error,
                 generated_recovery: recovery_notice(status.update),
                 conversion_recovery: recovery_notice(status.conversion),

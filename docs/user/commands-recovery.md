@@ -2,6 +2,26 @@
 
 [User guide](README.md) · [Command reference](commands.md)
 
+## Recover or undo an operation
+
+Open **Recovery** to see unfinished work and records Dort cannot verify. For an interrupted generated change or conversion, choose its review action above the list. For an unfinished environment run, select its repository and choose **Environment run** (`e`). Installed packages have their own records in **Tools > History**.
+
+Open **History** (`h`) for completed operations. Press `/` to filter by action, target path, tool name, or operation ID. Select an operation and press Enter for its details. Review the effects before you approve **Undo**, **Resume**, or **Abandon**.
+
+If `dort.toml` changed after adding a tool, undo cannot restore the previous manifest. Select the tool under **Tools > Declared tools**, then choose **Remove declaration**. The package stays installed.
+
+## Copy a backup
+
+1. Open **Recovery > Backups** (`v`). Select a saved copy and press Enter for its details.
+2. Choose **Copy to new path** (`y`). Enter an absolute path or a path starting with `~/`. Use a new filename in an existing folder outside Dort's state, configuration, and registered repositories.
+3. Review the backup and the destination. Approve **Create private copy** to write a file that only you can read or write. Dort refuses existing destinations and paths through symlinks.
+
+Backups can include original files, earlier manifests and templates, previous generated files recorded by Dort, and encrypted secrets. Older copies without verifiable records may be absent. The list shows paths and modification dates, never file contents. A copy does not alter the live file or close an interruption.
+
+Secret copies stay encrypted. To decrypt one, use `age` with an identity that can read the backup. Dort's local identity is `age-identity.txt` in its configuration folder. Set `umask 077` and decrypt to a new filename in a private directory. Keep the identity and the decrypted file private.
+
+## Command reference
+
 ```sh
 dort history
 dort --json recovery list

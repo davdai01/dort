@@ -427,7 +427,7 @@ pub(crate) fn identifier(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-fn valid_secret_id(id: &str) -> bool {
+pub(crate) fn valid_secret_id(id: &str) -> bool {
     let stem = id
         .split('.')
         .next()

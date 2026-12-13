@@ -776,10 +776,10 @@ impl App {
             }
             if self.tab == Tab::Recovery
                 && self.history.region == Region::Queue
-                && self
-                    .data
-                    .as_ref()
-                    .is_some_and(|d| d.history_error.is_none())
+                && self.data.as_ref().is_some_and(|d| {
+                    self.history.page == crate::tui::recovery::Page::Backups
+                        || d.history_error.is_none()
+                })
                 && let Some((backwards, count)) = movement(self.history.viewport.page())
             {
                 self.page_history(backwards, count);
@@ -918,6 +918,40 @@ impl App {
                 self.inventory.details = false;
                 self.inventory.search_mut(self.files_page).editing = true
             }
+            KeyCode::Char(ch @ ('i' | 'h' | 'v')) if self.tab == Tab::Recovery => {
+                use crate::tui::recovery::Page;
+                self.history.page = match ch {
+                    'i' => Page::Interruptions,
+                    'h' => Page::History,
+                    _ => Page::Backups,
+                };
+                self.history.search = Default::default();
+                self.history.viewport = Default::default();
+                self.history.region = Region::Queue;
+                self.selected = 0;
+                self.details_scroll = 0;
+                self.clamp_history_selection();
+                if ch == 'v' {
+                    return Some(Task::Backups);
+                }
+                if ch == 'h'
+                    && self.data.as_ref().is_some_and(|d| {
+                        d.history
+                            .iter()
+                            .any(|r| r.problem.is_none() && r.summary.is_none())
+                    })
+                {
+                    return Some(Task::History);
+                }
+            }
+            KeyCode::Char('y')
+                if self.tab == Tab::Recovery && self.backup_selection().is_some() =>
+            {
+                self.shell.backup_path = Default::default();
+                self.shell.form_feedback = None;
+                self.shell.overlay = Some(Overlay::Form(Form::BackupCopy));
+                self.form_focus = Some("backup copy");
+            }
             KeyCode::Char('/') if self.tab == Tab::Recovery => {
                 self.history.region = Region::Queue;
                 self.history.search.editing = true;
@@ -927,7 +961,7 @@ impl App {
                 self.clamp_history_selection();
             }
             KeyCode::Enter if self.tab == Tab::Recovery => {
-                if self.history_selection().is_some() {
+                if self.history_selection().is_some() || self.backup_selection().is_some() {
                     self.history.region = Region::Details;
                 }
                 self.details_scroll = 0;
@@ -941,7 +975,9 @@ impl App {
                 return self.activate(Action::Configure(crate::tui::configuration::Kind::Repair));
             }
             KeyCode::Char('e')
-                if self.tab == Tab::Recovery && self.history.region == Region::Queue =>
+                if self.tab == Tab::Recovery
+                    && self.history.page != crate::tui::recovery::Page::Backups
+                    && self.history.region == Region::Queue =>
             {
                 return self.activate(Action::EnvironmentRecord);
             }
@@ -957,7 +993,9 @@ impl App {
             }
             KeyCode::Char('p') => return self.activate(Action::Choose),
             KeyCode::Char('c')
-                if self.tab == Tab::Recovery && self.conversion_recovery_pending() =>
+                if self.tab == Tab::Recovery
+                    && self.history.page == crate::tui::recovery::Page::Interruptions
+                    && self.conversion_recovery_pending() =>
             {
                 return Some(Task::ReviewConversionRecovery);
             }
@@ -997,6 +1035,7 @@ impl App {
             }
             KeyCode::Char('u')
                 if self.tab == Tab::Recovery
+                    && self.history.page == crate::tui::recovery::Page::Interruptions
                     && self
                         .data
                         .as_ref()

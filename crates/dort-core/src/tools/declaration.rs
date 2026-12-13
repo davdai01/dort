@@ -390,8 +390,21 @@ fn applied(j: &Journal) -> Result<bool> {
             Ok(true)
         }
         Progress::Undone if before => Ok(false),
+        Progress::Done if j.record.phase == Phase::Completed && live.sha256 != op.staged.sha256 => {
+            let next = if h.change.is_none() {
+                format!(
+                    " To remove {}, use Tools > Remove declaration. This does not uninstall the package.",
+                    h.tool.id
+                )
+            } else {
+                " Review the current declaration in Tools.".into()
+            };
+            Err(Error::Invalid(format!(
+                "dort.toml changed after this operation.{next}"
+            )))
+        }
         _ => Err(Error::Invalid(
-            "manifest/stage changed; declaration recovery refused".into(),
+            "dort.toml or its saved copy changed. Review the current declaration in Tools.".into(),
         )),
     }
 }

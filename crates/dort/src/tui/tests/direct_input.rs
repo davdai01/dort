@@ -6,7 +6,7 @@ use super::{
 };
 use dort_core::{
     git::{Status, StatusEntry},
-    journal::{Diagnosis, Phase},
+    journal::Phase,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -46,13 +46,15 @@ fn fixture(tab: Tab) -> App {
             .collect(),
         history: ['a', 'b']
             .into_iter()
-            .map(|id| Diagnosis {
-                repository_id: id.to_string().repeat(64),
-                transaction_id: id.to_string().repeat(64),
-                journal_schema: Some(3),
-                phase: Some(Phase::Running),
-                valid_checkpoints: 3,
-                problem: None,
+            .map(|id| {
+                let mut row = super::recovery_tests::row(Some(3), Some(Phase::Running), None, id);
+                row.summary.as_mut().unwrap().targets = vec![format!("/target-{id}").into()];
+                if let dort_core::recovery::Eligibility::Available { effects } =
+                    &mut row.actions.resume
+                {
+                    effects.extend((0..16).map(|i| format!("Restore path-{i}")));
+                }
+                row
             })
             .collect(),
         ..Default::default()
@@ -125,7 +127,7 @@ fn direct_keys_select_rows_scroll_details_and_ignore_tab_without_region_focus() 
         press(&mut app, KeyCode::Up, size);
         assert!(
             render(&app, size.0, size.1).contains(if tab == Tab::Recovery {
-                "› aaaaaaaa"
+                "› Set up"
             } else {
                 if tab == Tab::Files {
                     "› [ ] first"
@@ -146,7 +148,7 @@ fn clicks_and_wheels_use_hovered_rows_and_details_with_filtered_raw_identity() {
     for tab in [Tab::Files, Tab::Recovery, Tab::Git] {
         let mut app = fixture(tab);
         let needle = if tab == Tab::Recovery {
-            "bbbbbbbb"
+            "target-b"
         } else {
             "second"
         };
@@ -163,7 +165,7 @@ fn clicks_and_wheels_use_hovered_rows_and_details_with_filtered_raw_identity() {
         );
         assert!(
             render(&app, size.0, size.1).contains(if tab == Tab::Recovery {
-                "› bbbbbbbb"
+                "› Set up"
             } else {
                 if tab == Tab::Files {
                     "› [ ] second"
@@ -178,7 +180,7 @@ fn clicks_and_wheels_use_hovered_rows_and_details_with_filtered_raw_identity() {
         assert!(mouse(&mut app, MouseEventKind::ScrollUp, 20, y, size).is_none());
         assert!(
             render(&app, size.0, size.1).contains(if tab == Tab::Recovery {
-                "› aaaaaaaa"
+                "› Set up"
             } else {
                 if tab == Tab::Files {
                     "› [ ] first"
@@ -193,7 +195,7 @@ fn clicks_and_wheels_use_hovered_rows_and_details_with_filtered_raw_identity() {
                 "Filter files"
             } else {
                 if tab == Tab::Recovery {
-                    "Filter history"
+                    "Filter operations"
                 } else {
                     "Filter changes"
                 }
@@ -232,7 +234,7 @@ fn collection_headers_do_not_select_rows_at_the_floor_or_wide() {
         for (tab, header, selected) in [
             (Tab::Files, "STATE", "› [ ] first"),
             (Tab::Git, "KIND", "› first"),
-            (Tab::Recovery, "OP ID", "› aaaaaaaa"),
+            (Tab::Recovery, "ACTION", "› Set up"),
         ] {
             let mut app = fixture(tab);
             let (x, y) = at(&app, header, size);
@@ -363,7 +365,7 @@ fn mouse_buttons_use_raw_picker_paths_and_modal_hits_do_not_reach_destination_ta
     // Recovery commands stay in Recovery, not the Files action list.
     app.tab = Tab::Recovery;
     assert!(app.activate(super::shell::Action::Rollback).is_none());
-    assert!(render(&app, size.0, size.1).contains("Rollback is unavailable"));
+    assert!(render(&app, size.0, size.1).contains("Undo is unavailable"));
     app.start(false);
     assert!(app.tab == Tab::Recovery && app.is_busy());
     press(&mut app, KeyCode::Char('c'), size); // Task-time navigation explains its pause.

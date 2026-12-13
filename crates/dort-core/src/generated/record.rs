@@ -180,6 +180,62 @@ impl Slot {
     }
 }
 
+pub(super) fn retained_copies(
+    host: &HostContext,
+    id: &str,
+    root: &Path,
+) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let folder = repository_state_path(host, id)?.join("generated");
+    let Some(dir) = PrivateDir::open(&folder, false)? else {
+        return Ok(vec![]);
+    };
+    let mut copies = vec![];
+    for name in observation::names(&folder, 4096)? {
+        let Some(file) = name.to_str() else {
+            continue;
+        };
+        if !file.strip_suffix(".json").is_some_and(transaction_id_valid) {
+            continue;
+        }
+        let entry = (|| {
+            let path = folder.join(&name);
+            let stat = fs::statat(&dir.file, &name, fs::AtFlags::SYMLINK_NOFOLLOW).ok()?;
+            let fp = Fingerprint::from_stat(&stat);
+            if !owned_regular(&stat, &fp) || fp.mode & 0o7077 != 0 {
+                return None;
+            }
+            let bytes = observation::read_at_checked(&dir.file, &name, &path, &fp, LIMIT).ok()?;
+            let receipt: Receipt = serde_json::from_slice(&bytes).ok()?;
+            let target = host
+                .target_path(Path::new(&receipt.identity.destination), Some(root))
+                .ok()?;
+            let slot = Slot::new(host, id, &receipt.identity.mapping_id, &target).ok()?;
+            if receipt.schema != SCHEMA
+                || receipt.identity != slot.identity
+                || slot.name != file
+                || !receipt.deployed.valid()
+            {
+                return None;
+            }
+            let source = receipt.retained?;
+            let stage = source.parent()?;
+            let tx = stage
+                .file_name()?
+                .to_str()?
+                .strip_prefix(super::update::STAGE_PREFIX)?;
+            if !transaction_id_valid(tx)
+                || stage.parent()? != target.parent()?
+                || source.file_name()? != "file"
+            {
+                return None;
+            }
+            Some((source, target))
+        })();
+        copies.extend(entry);
+    }
+    Ok(copies)
+}
+
 pub(super) fn invalid() -> Error {
     Error::Invalid(
         "Cannot verify the deployment record. Check Dort's local state before trying again.".into(),

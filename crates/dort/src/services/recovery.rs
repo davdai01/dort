@@ -5,7 +5,10 @@ use dort_core::{
     journal::{self, Diagnosis},
 };
 
+use std::{collections::BTreeMap, path::PathBuf};
+
 pub struct Status {
+    pub environments: BTreeMap<PathBuf, String>,
     pub transactions: Result<Vec<Diagnosis>>,
     pub update: Result<Option<UpdateLocation>>,
     pub conversion: Result<Option<ConversionLocation>>,
@@ -14,12 +17,40 @@ pub struct Status {
 impl Status {
     pub fn read(host: &HostContext) -> Self {
         Self {
+            environments: BTreeMap::new(),
             transactions: journal::diagnose(host),
             update: pending_update(host),
             conversion: pending_conversion(host),
         }
     }
 
+    pub fn read_for_tui(host: &HostContext) -> Self {
+        let mut status = Self::read(host);
+        if let Ok(rows) = &mut status.transactions {
+            dort_core::recovery::check_actions(host, rows);
+        }
+        if let Ok(local) = dort_core::local::LocalConfig::load(host) {
+            for repo in local.repositories.values() {
+                use dort_core::environment::Run;
+                match Run::latest(host, &repo.root) {
+                    Ok(Some(run)) if !run.abandoned() && !run.complete() => {
+                        status.environments.insert(
+                            repo.root.clone(),
+                            "Run unfinished. Review the saved run.".into(),
+                        );
+                    }
+                    Err(_) => {
+                        status.environments.insert(
+                            repo.root.clone(),
+                            "Saved run unavailable. Refresh to retry.".into(),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        status
+    }
     pub fn blocks_writes(&self) -> bool {
         !matches!(self.update, Ok(None))
             || !matches!(self.conversion, Ok(None))

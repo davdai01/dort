@@ -566,7 +566,7 @@ fn title(app: &App) -> &'static str {
     match app.tab {
         Tab::Overview => "Overview",
         Tab::Files => app.files_page.location(),
-        Tab::Recovery => "Recovery / All repositories",
+        Tab::Recovery => super::navigation::location(app),
         Tab::Checks if app.showing_diagnostics => "Checks / Diagnostics",
         Tab::Checks => "Checks / Manifest",
         Tab::Git => super::navigation::location(app),

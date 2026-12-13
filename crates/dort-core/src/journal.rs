@@ -117,6 +117,10 @@ pub struct Diagnosis {
     pub journal_schema: Option<u32>,
     pub valid_checkpoints: usize,
     pub problem: Option<String>,
+    #[serde(skip)]
+    pub summary: Option<crate::recovery::Summary>,
+    #[serde(skip)]
+    pub actions: crate::recovery::Actions,
 }
 
 /// Verified effects returned after the last checkpoint.
@@ -150,6 +154,8 @@ pub(crate) fn record_completed(
             journal_schema: Some(schema),
             valid_checkpoints,
             problem: None,
+            summary: None,
+            actions: Default::default(),
         },
     );
 }
@@ -568,6 +574,8 @@ fn scan(
         journal_schema: None,
         phase: None,
         valid_checkpoints: 0,
+        summary: None,
+        actions: Default::default(),
         problem: None,
     };
     let mut latest: Option<Record> = None;
@@ -716,6 +724,8 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
         journal_schema: None,
         phase: None,
         valid_checkpoints: 0,
+        summary: None,
+        actions: Default::default(),
         problem: Some(problem.into()),
     };
     let Some(txid) = name.to_str().filter(|id| valid_id(id)) else {
@@ -735,13 +745,84 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
         .ok()
         .and_then(|b| serde_json::from_slice::<Envelope>(&b).ok())
         .and_then(|e| serde_json::from_str::<HeaderSchema>(&e.payload).ok());
-    match schema.map(|header| header.schema) {
-        Some(2) => crate::lifecycle_journal::scan(&directory, id, txid).0,
-        Some(3) => crate::bootstrap::scan(&directory, id, txid).0,
-        Some(4) => crate::batch_journal::scan(&directory, id, txid).0,
-        Some(5 | 6) => crate::tool_journal::scan(&directory, id, txid).0,
-        _ => scan(&directory, id, txid).0,
-    }
+    use crate::recovery::{Operation, Summary};
+    let (mut row, summary) = match schema.map(|header| header.schema) {
+        Some(2) => {
+            use crate::lifecycle_journal::Action as Legacy;
+            let (row, r, _) = crate::lifecycle_journal::scan(&directory, id, txid);
+            (
+                row,
+                r.map(|r| Summary {
+                    operation: Operation::Files(match r.header.action {
+                        Legacy::Apply => crate::batch::Action::Apply,
+                        Legacy::Keep => crate::batch::Action::Keep,
+                        Legacy::Remove => crate::batch::Action::Remove,
+                    }),
+                    repository: r.header.repository,
+                    targets: r
+                        .header
+                        .watches
+                        .into_iter()
+                        .map(|watch| watch.destination.path)
+                        .collect(),
+                }),
+            )
+        }
+        Some(3) => {
+            let (row, r, _) = crate::bootstrap::scan(&directory, id, txid);
+            (
+                row,
+                r.map(|r| Summary {
+                    operation: Operation::Setup,
+                    repository: r.repository().to_owned(),
+                    targets: vec![r.repository().to_owned()],
+                }),
+            )
+        }
+        Some(4) => {
+            let (row, r, _) = crate::batch_journal::scan(&directory, id, txid);
+            (
+                row,
+                r.map(|r| Summary {
+                    operation: Operation::Files(r.header.action),
+                    repository: r.header.repository,
+                    targets: r
+                        .header
+                        .watches
+                        .into_iter()
+                        .map(|watch| watch.destination.path)
+                        .collect(),
+                }),
+            )
+        }
+        Some(5 | 6) => {
+            let (row, r, _) = crate::tool_journal::scan(&directory, id, txid);
+            (
+                row,
+                r.map(|r| Summary {
+                    operation: Operation::Tool {
+                        id: r.header.tool.id,
+                        change: r.header.change,
+                    },
+                    repository: r.header.repository,
+                    targets: vec![r.header.manifest.path],
+                }),
+            )
+        }
+        _ => {
+            let (row, r, _) = scan(&directory, id, txid);
+            (
+                row,
+                r.map(|r| Summary {
+                    operation: Operation::Files(crate::batch::Action::Adopt),
+                    repository: r.header.repository,
+                    targets: vec![r.header.destination.path],
+                }),
+            )
+        }
+    };
+    row.summary = summary;
+    row
 }
 
 pub(crate) fn ensure_writable(host: &HostContext) -> Result<()> {

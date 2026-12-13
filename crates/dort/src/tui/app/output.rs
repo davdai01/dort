@@ -94,12 +94,33 @@ impl App {
             Ok(Output::GeneratedDeleted(removal, backup)) => {
                 self.accept_generated_delete(removal, backup)
             }
+            Ok(Output::Backups(catalog)) => {
+                self.history.backups = Some(catalog);
+                self.status = "".into();
+                self.clamp_history_selection();
+                None
+            }
+            Ok(Output::BackupCopied(path)) => {
+                self.shell.overlay = None;
+                self.shell.backup_path = Default::default();
+                self.form_focus = None;
+                let message = format!("Private copy created at {}", path.display());
+                self.status = message.clone().into();
+                self.result.receipt = None;
+                self.result.message = Some(message);
+                self.result.visible = true;
+                None
+            }
             Ok(Output::History {
                 rows,
+                environments,
                 error,
                 generated_recovery,
                 conversion_recovery,
-            }) => self.accept_history(rows, error, generated_recovery, conversion_recovery),
+            }) => {
+                self.data.get_or_insert_with(Default::default).environments = environments;
+                self.accept_history(rows, error, generated_recovery, conversion_recovery)
+            }
             Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report),
             Ok(Output::HostValues(values)) => self.accept_host_values(values),
             Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),

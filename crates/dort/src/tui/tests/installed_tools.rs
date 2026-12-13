@@ -215,7 +215,12 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
     let receipts = dort_core::journal::diagnose(&f.host).unwrap();
     assert_eq!(receipts.len(), 1);
     app.activate(Action::Destination(super::app::Tab::Recovery));
-    assert!(render(&app, 120, 32).contains(&receipts[0].transaction_id[..8]));
+    assert!(app.visible_history_rows().is_empty());
+    key(&mut app, KeyCode::Char('h'));
+    run(&f, &mut app, Task::History);
+    assert!(app.visible_history_rows().iter().any(|&i| {
+        app.data.as_ref().unwrap().history[i].transaction_id == receipts[0].transaction_id
+    }));
     assert_eq!(f.calls(), "Q");
 }
 #[test]
@@ -326,7 +331,13 @@ fn returning_to_installed_keeps_new_recovery_entries_from_other_repositories() {
     assert!(execute_approved(&f, &mut app).is_none());
     assert_eq!(f.calls(), "Q");
     app.activate(Action::Destination(super::app::Tab::Recovery));
-    assert!(render(&app, 120, 32).contains(&external[..8]));
+    key(&mut app, KeyCode::Char('h'));
+    run(&f, &mut app, Task::History);
+    assert!(
+        app.visible_history_rows()
+            .iter()
+            .any(|&i| app.data.as_ref().unwrap().history[i].transaction_id == external)
+    );
 }
 
 #[test]

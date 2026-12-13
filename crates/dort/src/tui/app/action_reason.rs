@@ -244,7 +244,11 @@ impl App {
             Action::Inspect if self.tab == Tab::Files && self.file_rows_empty() => {
                 Some("Select a file first, or clear the filter.")
             }
-            Action::Inspect if self.tab == Tab::Recovery && self.history_selection().is_none() => {
+            Action::Inspect
+                if self.tab == Tab::Recovery
+                    && self.history_selection().is_none()
+                    && self.backup_selection().is_none() =>
+            {
                 Some("Select an operation record, or clear the filter.")
             }
             Action::Inspect if self.tab == Tab::Git && !self.git_view.has_selection() => {
@@ -295,7 +299,7 @@ impl App {
                         .history_selection()
                         .is_none_or(|r| !crate::tui::recovery::rollback(r)) =>
             {
-                Some("Rollback is unavailable. Select a completed file or declaration operation.")
+                Some("Undo is unavailable. Open operation details to see why.")
             }
             Action::Resume
                 if self.tab != Tab::Recovery

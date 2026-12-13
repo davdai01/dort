@@ -124,6 +124,8 @@ impl Activity {
             Task::Refresh => "Refresh repository",
             Task::RefreshMappings(_) => "Update file mappings",
             Task::History => "Load recovery history",
+            Task::Backups => "Find saved copies",
+            Task::ReviewBackup(..) => "Review private copy",
             Task::Diagnostics => "Check Dort setup",
             Task::HostValues => "Read host values",
             Task::Discover => "Discover files",
@@ -206,7 +208,8 @@ impl Activity {
                     Approved::Batch(_) => "Batch file operation",
                     Approved::Clone(..) => "Clone and register",
                     Approved::Init(..) => "Create/attach",
-                    Approved::Rollback(..) => "Rollback",
+                    Approved::Rollback(..) => "Undo operation",
+                    Approved::Backup(..) => "Create private copy",
                     Approved::Bootstrap(..) => "Repository setup recovery",
                 }
             }
@@ -515,6 +518,10 @@ impl Activity {
                     "Repository",
                     preview.report.repository.display().to_string(),
                 )],
+            ),
+            Pending::Backup(preview) => (
+                "Copy backup",
+                vec![("New file", preview.target().display().to_string())],
             ),
             Pending::Rollback(preview) => (
                 "Rollback",

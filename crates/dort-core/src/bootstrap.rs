@@ -423,6 +423,11 @@ pub(crate) struct Record {
     step: Step,
     prepared: Option<Prepared>,
 }
+impl Record {
+    pub(crate) fn repository(&self) -> &Path {
+        &self.inputs.root.path
+    }
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
@@ -533,6 +538,8 @@ pub(crate) fn scan(
         phase: None,
         journal_schema: None,
         valid_checkpoints: 0,
+        summary: None,
+        actions: Default::default(),
         problem: None,
     };
     let mut latest: Option<Record> = None;
@@ -1086,7 +1093,7 @@ pub fn recovery_preview(
     }
     if action == RecoveryAction::Resume && j.record.step == Step::Preparing {
         return Err(invalid(
-            "incomplete private preparation; explicitly abandon and retry with a new transaction",
+            "Setup stopped before the repository was ready. Abandon this setup, then create or attach again.",
         ));
     }
     let repository_published = repository_state(&j)?;

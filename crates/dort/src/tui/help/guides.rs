@@ -150,15 +150,15 @@ impl Topic {
                 )
             }
             Self::Recovery => {
-                guide!("Recovery", "Select an operation record and press Enter to inspect its state and available recovery actions. This list includes records from other repositories.";
-                    "Pick a recovery action" => "Rollback reviews which files can be restored. Resume continues recoverable setup. Abandon closes incomplete setup and keeps what was published, including private files. Read the reason if an action is blocked.",
-                    "Check current files" => "Dort checks paths and refuses to restore files that no longer match the expected state. Rollback does not uninstall packages. Link backups are private files, not encrypted.",
-                    "Generated file change" => "If an update, replacement or recreation stopped, choose Review generated recovery (u). Keep any files at the reported paths. Recovery checks what happened without creating or replacing the file.",
+                guide!("Recovery", "Interruptions shows unfinished or damaged operations. Open History (h) for completed work. Filter either list with /.";
+                    "Review an operation" => "Press Enter for details. Undo, Resume and Abandon appear when available. Read the effects before approving.",
+                    "Copy a backup" => "Open Backups (v). Select a saved copy and choose Copy to new path (y). Enter a new path, then review and approve the copy. Existing files stay in place.",
+                    "Review generated or environment work" => "Choose the recovery action beside the interrupted change. For an environment run, select its repository and choose Environment run (e).",
                 )
             }
             Self::RecoveryDetails => {
-                guide!("Operation details", "Read Status and State to see where the operation stopped. Recovery options lists the actions available for this record. Read Blocked or Next when shown.";
-                    "Before review" => "Check the paths and the record before choosing Rollback, Resume or Abandon. Dort refuses to restore changed files. Abandon keeps published files and private backups.",
+                guide!("Operation details", "Check the action, target and effects. Dort rechecks files before changing them.";
+                    "If Undo is unavailable" => "Read the reason before taking another action. Use Backups to copy a saved version to a separate file.",
                 )
             }
             Self::Checks => {

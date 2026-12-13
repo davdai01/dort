@@ -318,6 +318,8 @@ fn declared_workflow_gallery_export_probe() {
             phase: Some(dort_core::journal::Phase::Preparing),
             journal_schema: Some(6),
             valid_checkpoints: 1,
+            summary: None,
+            actions: Default::default(),
             problem: None,
         },
         repository_root: Some("/synthetic/earlier-repository".into()),

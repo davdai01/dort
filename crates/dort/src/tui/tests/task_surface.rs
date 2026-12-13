@@ -210,6 +210,8 @@ fn earlier_operation_blocker_has_its_own_message_scope_and_recovery_action() {
                     phase: Some(dort_core::journal::Phase::Preparing),
                     journal_schema: schema,
                     valid_checkpoints: 1,
+                    summary: None,
+                    actions: Default::default(),
                     problem: damaged.then(|| "PRIVATE_RECORD_BODY".into()),
                 },
                 repository_root: schema.map(|_| "/synthetic/earlier-repo".into()),

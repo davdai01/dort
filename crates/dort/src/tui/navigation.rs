@@ -163,7 +163,11 @@ pub fn location(app: &App) -> &'static str {
         },
         Tab::Tools => "Tools / Declared tools",
         Tab::Files => app.files_page.location(),
-        Tab::Recovery => "Recovery / All repositories",
+        Tab::Recovery => match app.history.page {
+            super::recovery::Page::Interruptions => "Recovery / Interruptions",
+            super::recovery::Page::History => "Recovery / History",
+            super::recovery::Page::Backups => "Recovery / Backups",
+        },
         Tab::Checks if app.showing_diagnostics => "Checks / Diagnostics",
         Tab::Checks => "Checks / Manifest",
         Tab::Git => "Git / Status",

@@ -102,6 +102,22 @@ impl App {
         }
     }
     pub fn visible_history_rows(&self) -> Vec<usize> {
+        use crate::tui::recovery::{self, Page};
+        if self.history.page == Page::Backups {
+            return self
+                .history
+                .backups
+                .as_ref()
+                .map_or_else(Vec::new, |catalog| {
+                    catalog
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| recovery::backup_matches(&self.history.search, row))
+                        .map(|(i, _)| i)
+                        .collect()
+                });
+        }
         self.data
             .as_ref()
             .filter(|d| d.history_error.is_none())
@@ -109,17 +125,30 @@ impl App {
                 d.history
                     .iter()
                     .enumerate()
-                    .filter(|(_, row)| crate::tui::recovery::matches(&self.history.search, row))
+                    .filter(|(_, row)| {
+                        (self.history.page == Page::History || row.blocks_writes())
+                            && recovery::matches(&self.history.search, row)
+                    })
                     .map(|(i, _)| i)
                     .collect()
             })
             .unwrap_or_default()
     }
     pub fn history_selection(&self) -> Option<&dort_core::journal::Diagnosis> {
-        if !self.visible_history_rows().contains(&self.selected) {
+        if self.history.page == crate::tui::recovery::Page::Backups
+            || !self.visible_history_rows().contains(&self.selected)
+        {
             return None;
         }
         self.data.as_ref()?.history.get(self.selected)
+    }
+    pub fn backup_selection(&self) -> Option<&dort_core::backups::Backup> {
+        if self.history.page == crate::tui::recovery::Page::Backups
+            && self.visible_history_rows().contains(&self.selected)
+        {
+            return self.history.backups.as_ref()?.rows.get(self.selected);
+        }
+        None
     }
     pub(super) fn clamp_history_selection(&mut self) {
         if self.tab != Tab::Recovery {
