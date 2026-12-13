@@ -361,6 +361,17 @@ fn local_replacement_uses_the_reviewed_bytes_modes_and_retains_the_local_inode()
     assert_eq!(fs::metadata(&retained).unwrap().mode() & 0o7777, 0o640);
     assert_eq!(fs::read(&f.dest).unwrap(), proposed);
     assert_eq!(fs::metadata(&f.dest).unwrap().mode() & 0o7777, 0o644);
+    let catalog = crate::backups::catalog(&f.host).unwrap();
+    let saved = catalog
+        .rows
+        .into_iter()
+        .find(|row| row.kind() == crate::backups::Kind::Generated && row.source() == retained)
+        .unwrap();
+    let copy = f.host.home.join("previous-settings");
+    let review = crate::backups::preview(&f.host, saved, &copy).unwrap();
+    crate::backups::copy(&f.host, review.approve()).unwrap();
+    assert_eq!(fs::read(copy).unwrap(), LOCAL);
+    assert_eq!(fs::read(&f.dest).unwrap(), proposed);
     assert_eq!(f.status(), DriftStatus::UpToDate);
     assert!(f.prepare(UpdateAction::Replace).is_err());
 }

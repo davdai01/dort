@@ -118,6 +118,7 @@ impl Data {
         }
         self.history = std::mem::take(&mut previous.history);
         self.history_error = previous.history_error.take();
+        self.environments = std::mem::take(&mut previous.environments);
         self.generated_recovery = previous.generated_recovery.take();
         self.conversion_recovery = previous.conversion_recovery.take();
         self.recount();

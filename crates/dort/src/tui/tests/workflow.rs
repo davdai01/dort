@@ -74,7 +74,7 @@ fn startup_keeps_navigation_and_help_available_until_files_load() {
     for (section, title) in [
         ('f', "Files / Managed"),
         ('t', "Tools / Declared tools"),
-        ('r', "Recovery / All repositories"),
+        ('r', "Recovery / Interruptions"),
         ('c', "Checks / Manifest"),
         ('f', "Files / Managed"),
     ] {
@@ -159,7 +159,7 @@ fn startup_publishes_tools_and_file_names_before_status_and_history() {
     )));
     let history = render(&app, 140, 40);
     assert!(!history.contains("Loading recovery history"));
-    assert!(history.contains("Recovery / All repositories"));
+    assert!(history.contains("Recovery / Interruptions"));
 }
 
 #[test]

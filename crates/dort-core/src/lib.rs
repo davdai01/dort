@@ -4,6 +4,7 @@
 compile_error!("Dort supports macOS, Linux and WSL.");
 
 pub mod adoption;
+pub mod backups;
 pub mod batch;
 mod batch_execution;
 mod batch_journal;

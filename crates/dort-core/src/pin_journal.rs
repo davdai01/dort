@@ -181,6 +181,22 @@ pub(crate) fn diagnose(
             Phase::RolledBack => 3,
             _ => 2,
         }),
+        summary: result
+            .as_ref()
+            .ok()
+            .map(|(r, _, _)| crate::recovery::Summary {
+                updated: directory.file.metadata().and_then(|m| m.modified()).ok(),
+                operation: crate::recovery::Operation::Pin {
+                    live: !r.transition.is_keep_pinned(),
+                },
+                repository: r.repository.clone(),
+                targets: r
+                    .steps
+                    .iter()
+                    .map(|step| step.before.path.clone())
+                    .collect(),
+            }),
+        actions: Default::default(),
         problem: result.err().map(|err| err.to_string()),
     }
 }
@@ -713,14 +729,14 @@ pub(crate) fn rollback_preview(
     host: &HostContext,
     repo: &str,
     txid: &str,
-) -> Result<(String, Vec<PathBuf>)> {
+) -> Result<(String, Vec<crate::recovery::UndoEffect>)> {
     let (directory, record, digest, phase) = recovery_open(host, repo, txid)?;
     let count = applied_prefix(&directory, &record)?;
     let mut facts = Vec::new();
     let mut effects = Vec::new();
     for step in record.steps[..count].iter().rev() {
         facts.push(observe(&step.before.path, step.id.is_none())?);
-        effects.push(step.before.path.clone());
+        effects.push(crate::recovery::UndoEffect::file(&step.before, &step.stage));
     }
     Ok((
         journal::digest(journal::encode(&(digest, phase, facts))?.as_bytes()),

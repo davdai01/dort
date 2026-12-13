@@ -114,6 +114,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, form: Form) {
             0,
             "Check manifest",
         ),
+        Form::BackupCopy => (
+            vec![("New file path (/absolute or ~/relative)", &s.backup_path)],
+            0,
+            "Review private copy",
+        ),
         Form::KeepId | Form::RemoveId => (
             vec![("Exact ID", &s.unmanage_id)],
             0,

@@ -596,9 +596,9 @@ fn applied(journal: &Journal, op: &Operation) -> Result<bool> {
             Ok(true)
         }
         Progress::Undone if before => Ok(false),
-        _ => Err(Error::Invalid(
-            "transaction guard mismatch (file, source, stage or parent edited); recovery refused"
-                .into(),
+        _ => Err(crate::recovery::changed(
+            &live.path,
+            op.role == Role::Manifest,
         )),
     }
 }
@@ -723,7 +723,7 @@ pub(crate) fn rollback_preview(
     host: &HostContext,
     repository_id: &str,
     transaction_id: &str,
-) -> Result<(String, Vec<PathBuf>)> {
+) -> Result<(String, Vec<crate::recovery::UndoEffect>)> {
     let j = Journal::open(host, repository_id, transaction_id)?;
     validate_record(host, &j)?;
     if !matches!(j.record.phase, Phase::Preparing | Phase::RolledBack) {
@@ -738,7 +738,13 @@ pub(crate) fn rollback_preview(
             .iter()
             .rev()
             .filter(|o| o.progress != Progress::Undone)
-            .map(|o| o.before.path.clone())
+            .map(|o| {
+                if o.role == Role::Manifest {
+                    crate::recovery::UndoEffect::manifest(&o.before.path)
+                } else {
+                    crate::recovery::UndoEffect::file(&o.before, &o.staged)
+                }
+            })
             .collect()
     };
     Ok((

@@ -27,7 +27,9 @@ pub(super) fn start<'s>(
     thread::Builder::new()
         .name("dort-history".into())
         .spawn_scoped(scope, move || {
-            let _ = history.send(Update::History(Box::new(recovery::Status::read(&context))));
+            let _ = history.send(Update::History(Box::new(recovery::Status::read_for_tui(
+                &context,
+            ))));
         })?;
     let host = host.clone();
     thread::Builder::new()

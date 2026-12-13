@@ -32,6 +32,18 @@ impl App {
                 manifest: Some(self.standalone_manifest()?),
                 requested: self.shell.check_profiles.clone(),
             }),
+            Intent::Submit(Form::BackupCopy) => {
+                let backup = self.backup_selection()?.clone();
+                if self.shell.backup_path.is_empty() {
+                    self.shell.form_feedback =
+                        Some((Form::BackupCopy, "Enter a new file path.".into()));
+                    return None;
+                }
+                Some(Task::ReviewBackup(
+                    Box::new(backup),
+                    PathBuf::from(self.shell.backup_path.as_str()),
+                ))
+            }
             Intent::Submit(form @ (Form::KeepId | Form::RemoveId)) => {
                 if self.shell.unmanage_id.is_empty() {
                     self.shell.form_feedback =
@@ -178,7 +190,8 @@ impl App {
                     | Form::Adopt
                     | Form::Check
                     | Form::KeepId
-                    | Form::RemoveId => {
+                    | Form::RemoveId
+                    | Form::BackupCopy => {
                         unreachable!()
                     }
                     Form::Choose => Some(Task::Select(Some(root))),
@@ -447,10 +460,26 @@ impl App {
             }
             Action::Destination(Tab::Git) => return self.git_task(),
             Action::Destination(tab) => {
+                let entering_recovery = tab == Tab::Recovery && self.tab != Tab::Recovery;
                 if tab == Tab::Files {
                     self.go_files_page(FilesPage::Managed);
                 } else {
                     self.go_tab(tab);
+                }
+                if entering_recovery {
+                    self.history.page = crate::tui::recovery::Page::Interruptions;
+                    self.history.search = Default::default();
+                    self.history.region = Region::Queue;
+                    self.clamp_history_selection();
+                    if !self.loading_history
+                        && self.data.as_ref().is_some_and(|d| {
+                            d.history
+                                .iter()
+                                .any(|r| r.problem.is_none() && r.summary.is_none())
+                        })
+                    {
+                        return Some(Task::History);
+                    }
                 }
                 if tab == Tab::Tools {
                     self.tools_view.leave_section();

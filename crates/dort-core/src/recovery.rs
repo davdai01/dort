@@ -3,6 +3,160 @@ use crate::{Error, Result, adoption, context::HostContext, journal, lifecycle, s
 use serde::Serialize;
 use std::path::PathBuf;
 
+#[derive(Debug, Clone)]
+pub enum Operation {
+    Files(crate::batch::Action),
+    Setup,
+    Tool {
+        id: String,
+        change: Option<crate::tools::declaration::Change>,
+    },
+    Pin {
+        live: bool,
+    },
+}
+
+impl Operation {
+    pub fn label(&self) -> &'static str {
+        use crate::{batch::Action, tools::declaration::Change};
+        match self {
+            Self::Files(Action::Adopt) => "Adopt files",
+            Self::Files(Action::Apply) => "Apply files",
+            Self::Files(Action::Keep) => "Stop managing (keep files)",
+            Self::Files(Action::Remove) => "Stop managing (remove files)",
+            Self::Setup => "Set up repository",
+            Self::Tool {
+                change: Some(Change::Edit),
+                ..
+            } => "Edit tool declaration",
+            Self::Tool {
+                change: Some(Change::Remove),
+                ..
+            } => "Remove tool declaration",
+            Self::Tool { .. } => "Add tool declaration",
+            Self::Pin { live: true } => "Switch to checkout source",
+            Self::Pin { live: false } => "Change pinned version",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Summary {
+    pub updated: Option<std::time::SystemTime>,
+    pub operation: Operation,
+    pub repository: PathBuf,
+    pub targets: Vec<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub enum Eligibility {
+    #[default]
+    NotChecked,
+    Available {
+        effects: Vec<String>,
+    },
+    Unavailable(String),
+}
+
+impl Eligibility {
+    pub fn available(&self) -> bool {
+        matches!(self, Self::Available { .. })
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Actions {
+    pub undo: Eligibility,
+    pub resume: Eligibility,
+    pub abandon: Eligibility,
+}
+
+pub fn check_actions(host: &HostContext, rows: &mut [journal::Diagnosis]) {
+    fn effects<T: ToString>(result: Result<Vec<T>>) -> Eligibility {
+        match result {
+            Ok(effects) => Eligibility::Available {
+                effects: effects
+                    .into_iter()
+                    .map(|effect| effect.to_string())
+                    .collect(),
+            },
+            Err(error) => Eligibility::Unavailable(error.to_string()),
+        }
+    }
+    let mut pin_guard = None;
+    for row in rows {
+        if row.problem.is_some() || row.phase == Some(journal::Phase::RolledBack) {
+            continue;
+        }
+        match row.summary.as_ref().map(|s| &s.operation) {
+            Some(Operation::Setup) if row.blocks_writes() => {
+                use crate::bootstrap::{RecoveryAction, recovery_preview};
+                let review = |action| {
+                    recovery_preview(host, &row.repository_id, &row.transaction_id, action)
+                        .map(|p| p.effects)
+                };
+                row.actions.resume = effects(review(RecoveryAction::Resume));
+                row.actions.abandon = effects(review(RecoveryAction::Abandon));
+            }
+            Some(Operation::Setup | Operation::Pin { .. }) if !row.blocks_writes() => {}
+            Some(_) => {
+                if row.journal_schema != Some(7)
+                    && let Err(error) =
+                        pin_guard.get_or_insert_with(|| crate::pin_journal::guard_pending(host))
+                {
+                    row.actions.undo = Eligibility::Unavailable(error.to_string());
+                    continue;
+                }
+                row.actions.undo = effects(preview_row(host, row).map(|p| p.changes));
+            }
+            None => {}
+        }
+    }
+}
+
+pub(crate) fn changed(path: &std::path::Path, manifest: bool) -> Error {
+    if manifest {
+        Error::Invalid("dort.toml or its saved copy changed. Review the current mapping in Files. Use Backups for a separate copy.".into())
+    } else {
+        Error::Invalid(format!(
+            "{path:?} or its saved copy changed. Check the file before continuing."
+        ))
+    }
+}
+
+pub(crate) struct UndoEffect {
+    path: PathBuf,
+    action: &'static str,
+}
+
+impl UndoEffect {
+    pub(crate) fn manifest(path: &std::path::Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            action: "Restore dort.toml",
+        }
+    }
+
+    pub(crate) fn file(
+        before: &crate::observation::Entry,
+        staged: &crate::observation::Entry,
+    ) -> Self {
+        use crate::observation::Kind;
+        let action = match (&before.kind, &staged.kind) {
+            (Kind::Regular, _) => "Restore file",
+            (Kind::Symlink, _) => "Restore link",
+            (Kind::Missing, Kind::Directory) => "Remove empty folder",
+            (Kind::Missing, Kind::Symlink) => "Remove link",
+            (Kind::Missing, _) => "Remove file",
+            _ => "Restore previous state",
+        };
+        Self {
+            path: before.path.clone(),
+            action,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Preview {
     pub schema: u32,
@@ -13,7 +167,21 @@ pub struct Preview {
     pub effects: Vec<PathBuf>,
     pub journal_head_sha256: String,
     #[serde(skip)]
+    title: String,
+    #[serde(skip)]
+    changes: Vec<String>,
+    #[serde(skip)]
     binding: String,
+}
+
+impl Preview {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn changes(&self) -> &[String] {
+        &self.changes
+    }
 }
 
 pub struct Approval(Preview);
@@ -31,13 +199,21 @@ pub fn preview(host: &HostContext, repository_id: &str, transaction_id: &str) ->
         .into_iter()
         .find(|d| d.repository_id == repository_id && d.transaction_id == transaction_id)
         .ok_or_else(|| Error::Invalid("unknown transaction".into()))?;
-    if diagnosis.problem.is_some() {
-        return Err(Error::Invalid("malformed history; rollback refused".into()));
-    }
-    let schema = diagnosis.journal_schema.unwrap_or(0);
-    if schema != 7 {
+    if diagnosis.problem.is_none() && diagnosis.journal_schema != Some(7) {
         crate::pin_journal::guard_pending(host)?;
     }
+    preview_row(host, &diagnosis)
+}
+
+fn preview_row(host: &HostContext, diagnosis: &journal::Diagnosis) -> Result<Preview> {
+    if diagnosis.problem.is_some() {
+        return Err(Error::Invalid(
+            "Dort can't verify this operation. No files were changed.".into(),
+        ));
+    }
+    let repository_id = diagnosis.repository_id.as_str();
+    let transaction_id = diagnosis.transaction_id.as_str();
+    let schema = diagnosis.journal_schema.unwrap_or(0);
     let (head, effects) = match schema {
         1 => adoption::rollback_preview(host, repository_id, transaction_id)?,
         2 => lifecycle::rollback_preview(host, repository_id, transaction_id)?,
@@ -50,7 +226,28 @@ pub fn preview(host: &HostContext, repository_id: &str, transaction_id: &str) ->
             ));
         }
     };
+    let title = match diagnosis.summary.as_ref().map(|s| &s.operation) {
+        Some(Operation::Tool { id, change }) => {
+            use crate::tools::declaration::Change;
+            match change {
+                None => format!("Remove the declaration for {id}"),
+                Some(Change::Edit) => format!("Restore the previous declaration for {id}"),
+                Some(Change::Remove) => format!("Restore the declaration for {id}"),
+            }
+        }
+        Some(operation) => format!("Undo: {}", operation.label()),
+        None => "Undo operation".into(),
+    };
+    let (effects, changes) = effects
+        .into_iter()
+        .map(|effect| {
+            let description = format!("{}: {:?}", effect.action, effect.path);
+            (effect.path, description)
+        })
+        .unzip();
     let mut report = Preview {
+        title,
+        changes,
         schema: 1,
         preview_only: true,
         repository_id: repository_id.into(),

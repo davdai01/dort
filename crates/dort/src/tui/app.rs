@@ -265,6 +265,7 @@ impl App {
                 self.loading_files = data.repository.is_some().then_some(Loading::List);
                 if let Some(old) = self.data.take() {
                     data.history = old.history;
+                    data.environments = old.environments;
                     data.history_error = old.history_error;
                     data.generated_recovery = old.generated_recovery;
                     data.conversion_recovery = old.conversion_recovery;
@@ -712,6 +713,7 @@ impl App {
                 Form::LocalInputs => return None,
                 Form::KeepId => "keep",
                 Form::RemoveId => "remove",
+                Form::BackupCopy => "backup copy",
             });
         }
         if self
@@ -965,7 +967,11 @@ impl App {
         if self.tab == Tab::Files && self.discovering() {
             Task::Discover
         } else if self.tab == Tab::Recovery {
-            Task::History
+            if self.history.page == super::recovery::Page::Backups {
+                Task::Backups
+            } else {
+                Task::History
+            }
         } else if self.tab == Tab::Checks && self.showing_diagnostics {
             Task::Diagnostics
         } else if self.tab == Tab::Checks {
@@ -1011,6 +1017,9 @@ impl App {
     fn row_count(&self) -> usize {
         self.data.as_ref().map_or(0, |data| match self.tab {
             Tab::Files => data.files.len(),
+            Tab::Recovery if self.history.page == super::recovery::Page::Backups => {
+                self.history.backups.as_ref().map_or(0, |c| c.rows.len())
+            }
             Tab::Recovery => data.history.len(),
             _ => 0,
         })

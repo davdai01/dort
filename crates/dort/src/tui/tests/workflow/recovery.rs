@@ -1,6 +1,73 @@
 use super::*;
 
 #[test]
+fn backups_copy_review_never_replaces_the_live_file_or_an_existing_copy() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new(true);
+    let live = f.host.home.join(".recovery-proof");
+    let body = "private-backup-test-marker\n";
+    fs::write(&live, body).unwrap();
+    let mut app = App::new(false);
+    app.repository = Some(f.root.clone());
+    run_task(
+        &mut app,
+        &f,
+        Task::Files(crate::services::adopt_request(
+            &live,
+            "recovery-proof",
+            std::path::Path::new("files/recovery-proof"),
+        )),
+    );
+    let adopt = approve(&mut app);
+    run_task(&mut app, &f, adopt);
+    key(&mut app, KeyCode::Enter);
+    app.tab = crate::tui::app::Tab::Recovery;
+    let load = key(&mut app, KeyCode::Char('v')).expect("Backups opens its own catalog");
+    run_task(&mut app, &f, load);
+    key(&mut app, KeyCode::Char('/'));
+    type_text(&mut app, ".recovery-proof");
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.visible_history_rows().len(), 1);
+    key(&mut app, KeyCode::Enter);
+    let screen = render(&app, 55, 18);
+    assert!(screen.contains("Backup details") && screen.contains("Original file"));
+    assert!(!screen.contains(body.trim()));
+
+    let new_path = f.host.home.join("my-copy");
+    let review = |app: &mut App| {
+        assert!(key(app, KeyCode::Char('y')).is_none());
+        for c in "~/my-copy".chars() {
+            assert!(key(app, KeyCode::Char(c)).is_none());
+        }
+        key(app, KeyCode::Enter).expect("the path requests a review, not a write")
+    };
+    let task = review(&mut app);
+    run_task(&mut app, &f, task);
+    let text = &app.preview.as_ref().unwrap().text;
+    assert!(text.contains(".recovery-proof") && text.contains("my-copy"));
+    assert!(!text.contains(body.trim()));
+    assert!(!new_path.exists());
+    let copy = approve(&mut app);
+    run_task(&mut app, &f, copy);
+    assert_eq!(fs::read_to_string(&new_path).unwrap(), body);
+    assert_eq!(
+        fs::metadata(&new_path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(live.is_symlink());
+
+    key(&mut app, KeyCode::Enter);
+    let task = review(&mut app);
+    run_task(&mut app, &f, task);
+    assert!(app.preview.is_none());
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("That path already exists"), "{screen}");
+    assert_eq!(fs::read_to_string(new_path).unwrap(), body);
+    assert!(live.is_symlink());
+}
+
+#[test]
 fn malformed_configuration_does_not_hide_independent_history() {
     let fixture = Fixture::new(true);
     fs::write(fixture.host.local_config_path(), "not a local config").unwrap();
@@ -91,6 +158,7 @@ fn all_repository_recovery_survives_bad_configuration_and_selected_root() {
     assert_eq!(app.data.as_ref().unwrap().history.len(), 2);
     assert_eq!(rows.len(), 2);
     assert_ne!(rows[0].repository_id, rows[1].repository_id);
+    key(&mut app, KeyCode::Char('h'));
     key(&mut app, KeyCode::Char('/'));
     type_text(&mut app, &rows[1].transaction_id);
     key(&mut app, KeyCode::Enter);
@@ -100,9 +168,11 @@ fn all_repository_recovery_survives_bad_configuration_and_selected_root() {
         rows[1].transaction_id
     );
     assert!(crate::tui::tests::render(&app, 140, 40).contains(&rows[1].repository_id));
-    assert!(
-        matches!(key(&mut app, KeyCode::Char('b')), Some(Task::Rollback(r,t)) if r == rows[1].repository_id && t == rows[1].transaction_id)
-    );
+    assert!(key(&mut app, KeyCode::Char('b')).is_none());
+    assert!(matches!(
+        app.history_selection().unwrap().actions.undo,
+        dort_core::recovery::Eligibility::Unavailable(_)
+    ));
 }
 
 #[test]
@@ -113,13 +183,19 @@ fn recovery_lock_failure_needs_new_preview_and_confirmation_not_replayed_approva
     run_task(&mut app, &fixture, Task::Files(Request::Apply));
     let task = approve(&mut app);
     run_task(&mut app, &fixture, task);
+    key(&mut app, KeyCode::Enter);
     app.tab = crate::tui::app::Tab::Recovery;
     run_task(&mut app, &fixture, Task::History);
+    key(&mut app, KeyCode::Char('h'));
     key(&mut app, KeyCode::Enter);
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
     let text = &app.preview.as_ref().unwrap().text;
-    assert!(text.contains("History head:") && text.contains("Paths:"));
+    assert!(
+        text.contains("Remove link") && text.contains(".editor"),
+        "{text}"
+    );
+    assert!(!text.contains("History head:"));
     let task = approve(&mut app);
     let lock = WriterLock::acquire(&fixture.host).unwrap();
     run_task(&mut app, &fixture, task);
@@ -129,6 +205,7 @@ fn recovery_lock_failure_needs_new_preview_and_confirmation_not_replayed_approva
     drop(lock);
     assert!(key(&mut app, KeyCode::Enter).is_none());
     key(&mut app, KeyCode::Char('r'));
+    key(&mut app, KeyCode::Char('h'));
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
     assert!(app.preview.is_some());
@@ -257,16 +334,19 @@ fn selected_schema_one_rollback_withdraws_source_into_private_storage() {
     assert!(target.is_symlink());
     app.tab = crate::tui::app::Tab::Recovery;
     run_task(&mut app, &fixture, Task::History);
+    key(&mut app, KeyCode::Char('h'));
     assert_eq!(app.history_selection().unwrap().journal_schema, Some(1));
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
-    assert!(
-        app.preview
-            .as_ref()
-            .unwrap()
-            .text
-            .contains("Roll back operation")
-    );
+    let review = &app.preview.as_ref().unwrap().text;
+    for effect in [
+        "Restore file",
+        "Restore dort.toml",
+        "Remove file",
+        "files/new-settings",
+    ] {
+        assert!(review.contains(effect), "{review}");
+    }
     let task = approve(&mut app);
     run_task(&mut app, &fixture, task);
     assert!(!target.is_symlink());

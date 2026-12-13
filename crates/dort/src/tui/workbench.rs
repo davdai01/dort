@@ -72,7 +72,7 @@ fn short(action: Action) -> &'static str {
         Action::Adopt => "Manual adopt",
         Action::Keep => "Unmanage",
         Action::Remove => "Delete link",
-        Action::Rollback => "Rollback",
+        Action::Rollback => "Undo",
         Action::Resume => "Resume",
         Action::Abandon => "Abandon",
         Action::CheckCurrent => "Check repository",
@@ -566,7 +566,7 @@ fn title(app: &App) -> &'static str {
     match app.tab {
         Tab::Overview => "Overview",
         Tab::Files => app.files_page.location(),
-        Tab::Recovery => "Recovery / All repositories",
+        Tab::Recovery => super::navigation::location(app),
         Tab::Checks if app.showing_diagnostics => "Checks / Diagnostics",
         Tab::Checks => "Checks / Manifest",
         Tab::Git => super::navigation::location(app),

@@ -78,6 +78,8 @@ For a guarded action, Enter can open the review but cannot approve it. On a File
 
 Run the compact long-review check with `python3 scripts/test-terminal.py --guarded-effects`. It verifies the final link effect, footer and keyboard or mouse approval against disposable targets and transaction counts.
 
+For a backup copy, adopt a disposable file as above. Open Recovery (`r`), then Backups (`v`). Select the original-file row and open its details. Choose `y`, enter a new `~/` path, and review. Assert that the review identifies the original and the new path without printing the file contents. Approve with `y` when the action appears. Compare the copy with the pre-adoption bytes, check mode `0600`, and check that the adopted destination is still a symlink. Repeat the review using the same path to verify that Dort refuses the overwrite.
+
 The footer is the navigation truth, not the body prose. `drive.py` reuses `scripts/test-terminal.py`'s `Screen`/`Session`, which render the VT stream properly — raw byte matching misses labels that Ratatui does not re-emit.
 
 **Plain shell.** When a journey needs a side effect the two above do not cover, `eval "$(drive.py env my-proof)"` and use the real `dort` binary and the real filesystem. Still record evidence by hand into `$DORT_EVIDENCE`.

@@ -124,6 +124,8 @@ impl Activity {
             Task::Refresh => "Refresh repository",
             Task::RefreshMappings(_) => "Update file mappings",
             Task::History => "Load recovery history",
+            Task::Backups => "Find saved copies",
+            Task::ReviewBackup(..) => "Review private copy",
             Task::Diagnostics => "Check Dort setup",
             Task::HostValues => "Read host values",
             Task::Discover => "Discover files",
@@ -142,7 +144,7 @@ impl Activity {
             Task::Init { .. } => "Preview create/attach",
             Task::Files(_) => "Prepare file review",
             Task::Batch(request) => batch_label(request.action()),
-            Task::Rollback(..) => "Preview guarded rollback",
+            Task::Rollback(..) => "Review undo",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Check Git status",
             Task::Versions(_) => "Read pinned versions",
@@ -206,7 +208,8 @@ impl Activity {
                     Approved::Batch(_) => "Batch file operation",
                     Approved::Clone(..) => "Clone and register",
                     Approved::Init(..) => "Create/attach",
-                    Approved::Rollback(..) => "Rollback",
+                    Approved::Rollback(..) => "Undo operation",
+                    Approved::Backup(..) => "Create private copy",
                     Approved::Bootstrap(..) => "Repository setup recovery",
                 }
             }
@@ -516,12 +519,13 @@ impl Activity {
                     preview.report.repository.display().to_string(),
                 )],
             ),
+            Pending::Backup(preview) => (
+                "Copy backup",
+                vec![("New file", preview.target().display().to_string())],
+            ),
             Pending::Rollback(preview) => (
-                "Rollback",
-                vec![
-                    ("Repository ID", preview.repository_id.clone()),
-                    ("Operation ID", preview.transaction_id.clone()),
-                ],
+                "Undo operation",
+                vec![("Action", preview.title().to_owned())],
             ),
             Pending::Bootstrap(preview) => (
                 match preview.action {

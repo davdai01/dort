@@ -472,19 +472,15 @@ fn selected_apply_keep_delete_use_one_review_bound_to_every_selected_id() {
                 .unwrap();
         assert_eq!(manifest.files.len(), 1);
         assert_eq!(manifest.files[0].id, "only-c");
-        // Schema-4 rollback is offered by the real Recovery action guard.
         super::tests::destination(&mut app, super::app::Tab::Recovery, 80, 24);
-        let index = app
-            .data
-            .as_ref()
-            .unwrap()
-            .history
-            .iter()
-            .position(|d| d.transaction_id == history.last().unwrap().transaction_id)
-            .unwrap();
-        for _ in 0..index {
-            key(&mut app, KeyCode::Down);
-        }
+        key(&mut app, KeyCode::Char('h'));
+        f.run(&mut app, Task::History);
+        key(&mut app, KeyCode::Home);
+        let list = super::tests::render(&app, 80, 24);
+        assert!(
+            list.contains("Available") && list.contains("Blocked"),
+            "{list}"
+        );
         assert!(app.page_actions().contains(&super::shell::Action::Rollback));
     }
 }

@@ -755,7 +755,7 @@ impl Approval {
         }
         let folder_created = p.folder.is_some();
         let handle = check()?;
-        let state = stage_dir(host, &p.backup, &handle)?;
+        let state = stage_dir(host, &p.backup, &handle, p.change.path())?;
         let old = match &p.change {
             Change::Edit(old) => Some(old),
             _ => None,
@@ -879,7 +879,7 @@ fn delete(
     durability_unknown: bool,
     before_publish: impl FnOnce(),
 ) -> Result<Outcome> {
-    let state = stage_dir(host, &p.backup, handle)?;
+    let state = stage_dir(host, &p.backup, handle, p.change.path())?;
     let kept = state.path.join(REMOVED);
     before_publish();
     if !matches_file(
@@ -934,7 +934,12 @@ fn delete(
     })
 }
 
-fn stage_dir(host: &HostContext, path: &Path, handle: &ParentHandle) -> Result<PrivateDir> {
+fn stage_dir(
+    host: &HostContext,
+    path: &Path,
+    handle: &ParentHandle,
+    template: &Path,
+) -> Result<PrivateDir> {
     trusted_parent(&host.state_dir, path)?;
     let base = PrivateDir::open(path.parent().expect("stage parent"), true)?
         .expect("created stage parent");
@@ -970,6 +975,11 @@ fn stage_dir(host: &HostContext, path: &Path, handle: &ParentHandle) -> Result<P
     if !stage_matches(host, &dir) {
         return Err(stale());
     }
+    dir.create(
+        "origin.json",
+        &serde_json::to_vec(template)
+            .map_err(|_| invalid("Could not save the template backup path."))?,
+    )?;
     Ok(dir)
 }
 

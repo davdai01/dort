@@ -8,7 +8,38 @@ use super::{
 use dort_core::journal::{Diagnosis, Phase};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-fn row(schema: Option<u32>, phase: Option<Phase>, problem: Option<&str>, id: char) -> Diagnosis {
+pub(super) fn row(
+    schema: Option<u32>,
+    phase: Option<Phase>,
+    problem: Option<&str>,
+    id: char,
+) -> Diagnosis {
+    use dort_core::recovery::{Actions, Eligibility, Operation, Summary};
+    let repository: std::path::PathBuf = format!("/repository-{id}").into();
+    let available = || Eligibility::Available {
+        effects: vec!["Restore reviewed path".into()],
+    };
+    let mut actions = Actions::default();
+    let operation = match schema {
+        Some(1) => Some(Operation::Files(dort_core::batch::Action::Adopt)),
+        Some(2) => Some(Operation::Files(dort_core::batch::Action::Apply)),
+        Some(3) => Some(Operation::Setup),
+        _ => None,
+    };
+    if problem.is_none()
+        && let Some(phase) = phase
+    {
+        if schema == Some(3) && !phase.terminal() {
+            actions.abandon = available();
+            actions.resume = if phase == Phase::Preparing {
+                Eligibility::Unavailable("Setup is incomplete. Abandon, then retry.".into())
+            } else {
+                available()
+            };
+        } else if matches!(schema, Some(1 | 2)) && phase != Phase::RolledBack {
+            actions.undo = available();
+        }
+    }
     Diagnosis {
         repository_id: id.to_string().repeat(64),
         transaction_id: id.to_string().repeat(64),
@@ -16,6 +47,13 @@ fn row(schema: Option<u32>, phase: Option<Phase>, problem: Option<&str>, id: cha
         phase,
         problem: problem.map(str::to_owned),
         valid_checkpoints: 3,
+        summary: operation.map(|operation| Summary {
+            updated: None,
+            operation,
+            targets: vec![repository.clone()],
+            repository,
+        }),
+        actions,
     }
 }
 fn key(app: &mut App, code: KeyCode) -> Option<Task> {
@@ -48,6 +86,7 @@ fn recovery_action_hints_reject_uncertain_terminal_and_preparing_resume() {
         assert_eq!(recovery::abandon(&diagnosis), abandon);
         let mut app = App::new(false);
         app.tab = Tab::Recovery;
+        app.history.page = recovery::Page::History;
         app.complete(Ok(Output::Data(Data {
             history: vec![diagnosis],
             ..Default::default()
@@ -93,12 +132,13 @@ fn recovery_search_preserves_raw_identity_and_never_hides_global_blockers() {
     key(&mut app, KeyCode::Enter);
     let text = render(&app, 140, 45);
     assert!(text.contains(&"b".repeat(64)));
-    assert!(text.contains("setup is incomplete"));
+    assert!(text.contains("Setup is incomplete"));
     assert!(key(&mut app, KeyCode::Char('s')).is_none());
     assert!(
         matches!(key(&mut app, KeyCode::Char('x')), Some(Task::Bootstrap(r,t,_)) if r == "b".repeat(64) && t == "b".repeat(64))
     );
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![
             row(Some(3), Some(Phase::Preparing), None, 'b'),
@@ -132,6 +172,7 @@ fn compact_long_history_keeps_selected_row_and_global_blockers_visible() {
         .map(|i| {
             let mut diagnosis = row(Some(2), Some(Phase::Completed), None, 'a');
             diagnosis.transaction_id = format!("{i:08x}{}", "a".repeat(56));
+            diagnosis.summary.as_mut().unwrap().targets = vec![format!("/target-{i:03}").into()];
             diagnosis
         })
         .collect();
@@ -140,19 +181,20 @@ fn compact_long_history_keeps_selected_row_and_global_blockers_visible() {
         history,
         ..Default::default()
     })));
+    assert_eq!(app.visible_history_rows(), [128]);
+    key(&mut app, KeyCode::Char('h'));
     for _ in 0..120 {
         key(&mut app, KeyCode::Down);
     }
     for (width, height) in [(48, 14), (80, 24), (140, 40), (48, 14)] {
         app.resize(width, height);
         let screen = render(&app, width, height);
-        assert!(screen.contains("› 00000078"));
+        assert!(screen.contains("/target-120"));
         assert_eq!(app.selected, 120);
     }
     let screen = render(&app, 48, 14);
-    assert!(screen.contains("/129 shown") && screen.contains("Blocked writes: 1"));
-    assert!(screen.contains("Completed") && screen.contains("Finished"));
-    assert!(screen.contains("TYPE") && screen.contains("STATE") && screen.contains("STATE"));
+    assert!(screen.contains("129 shown") && screen.contains("Blocked writes: 1"));
+    assert!(screen.contains("ACTION") && screen.contains("TARGET"));
     app.history.search.query = "00000078".into();
     assert!(render(&app, 48, 14).contains("Blocked writes: 1"));
     assert!(
@@ -165,6 +207,7 @@ fn unavailable_history_is_not_empty_or_an_actionable_stale_selection() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![],
         error: Some("unreadable state".into()),
@@ -179,6 +222,7 @@ fn unavailable_history_is_not_empty_or_an_actionable_stale_selection() {
         Some(Task::History)
     ));
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![row(None, None, Some("unsafe\u{1b}[31m tail"), 'a')],
         error: None,
@@ -202,6 +246,7 @@ fn preparing_table_enter_inspects_then_the_visible_action_uses_raw_identity() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: vec![row(Some(3), Some(Phase::Preparing), None, 'b')],
         error: None,
@@ -266,6 +311,7 @@ fn recovery_split_focus_survives_resize_and_compact_return() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: ('a'..='z')
             .map(|id| row(Some(3), Some(Phase::Preparing), None, id))
@@ -299,31 +345,25 @@ fn recovery_split_focus_survives_resize_and_compact_return() {
     press(&mut app, KeyCode::Enter, wide);
     press(&mut app, KeyCode::PageDown, wide);
     let before = render(&app, wide.0, wide.1);
-    let selected = before
-        .lines()
-        .find_map(|line| line.split_once("› "))
-        .unwrap()
-        .1[..8]
-        .to_string();
+    let selected = app.selected;
+    assert!(before.contains("› Set up"));
     press(&mut app, KeyCode::Tab, wide);
     press(&mut app, KeyCode::Down, wide);
     press(&mut app, KeyCode::Char('y'), wide);
     let details = render(&app, wide.0, wide.1);
     assert_eq!(details.matches("[Active]").count(), 1, "{details}");
     assert!(details.contains("Operation details [Active]"));
-    assert!(details.contains(&format!("› {selected}")));
+    assert_eq!(app.selected, selected);
     let compact = render(&app, narrow.0, narrow.1);
     assert!(
         compact.contains("Operation details [Active]") && !compact.contains("Operations [Active]")
     );
     press(&mut app, KeyCode::Esc, narrow);
     let queue = render(&app, narrow.0, narrow.1);
-    assert!(queue.contains("Operations [Active]") && queue.contains(&format!("› {selected}")));
+    assert!(queue.contains("Operations [Active]") && app.selected == selected);
     assert!(queue.contains("preparing") && !queue.contains("Operation details"));
     press(&mut app, KeyCode::Enter, narrow);
     assert!(render(&app, narrow.0, narrow.1).contains("Operation details [Active]"));
     let grown = render(&app, 110, 18);
-    assert!(
-        grown.contains("Operation details [Active]") && grown.contains(&format!("› {selected}"))
-    );
+    assert!(grown.contains("Operation details [Active]") && app.selected == selected);
 }

@@ -126,6 +126,7 @@ impl Topic {
             Form::Init => Self::Init,
             Form::KeepId => Self::KeepId,
             Form::RemoveId => Self::RemoveId,
+            Form::BackupCopy => Self::Recovery,
         })
     }
 

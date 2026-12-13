@@ -17,6 +17,7 @@ pub enum Form {
     Check,
     KeepId,
     RemoveId,
+    BackupCopy,
 }
 
 pub struct ProfilePicker {
@@ -275,7 +276,7 @@ impl Action {
             Self::RemoveId => "Delete managed link: enter exact mapping ID",
             Self::ClearFilter => "Clear current display filter (not execution scope)",
             Self::Inspect => "Inspect selected file, operation or Git entry",
-            Self::Rollback => "Preview rollback (select in Recovery)",
+            Self::Rollback => "Undo selected operation",
             Self::Resume => "Preview setup resume (select in Recovery)",
             Self::Abandon => "Preview setup abandon (select in Recovery)",
             Self::PreviewOnly => "Toggle preview-only mode",
@@ -310,6 +311,7 @@ pub struct Shell {
     pub manifest_focused: usize,
     pub check_profiles: Vec<String>,
     pub unmanage_id: LineEdit,
+    pub backup_path: LineEdit,
     pub unmanage_focused: usize,
 }
 pub enum Intent {
@@ -354,6 +356,7 @@ impl Shell {
             manifest_focused: 0,
             check_profiles: vec![],
             unmanage_id: LineEdit::default(),
+            backup_path: LineEdit::default(),
             unmanage_focused: 0,
         }
     }
@@ -394,6 +397,7 @@ impl Shell {
                 && self.adoption.focused < AdoptionDraft::FIELDS)
             || (matches!(self.overlay, Some(Overlay::Form(Form::Check)))
                 && self.manifest_focused == 0)
+            || matches!(self.overlay, Some(Overlay::Form(Form::BackupCopy)))
             || (matches!(
                 self.overlay,
                 Some(Overlay::Form(Form::KeepId | Form::RemoveId))
@@ -446,6 +450,7 @@ impl Shell {
             Form::Clone => self.clone_fields[self.path_focused].cursor(),
             Form::Incoming => self.incoming_fields[self.path_focused].cursor(),
             Form::KeepId | Form::RemoveId => self.unmanage_id.cursor(),
+            Form::BackupCopy => self.backup_path.cursor(),
             Form::Adopt => self.adoption.field_ref(self.adoption.focused).cursor(),
             Form::Configure => self.configuration.as_ref()?.cursor()?,
             Form::Repair => self.repair.as_ref()?.cursor(),
@@ -466,6 +471,7 @@ impl Shell {
             Form::Adopt => &self.adoption.target,
             Form::Check => &self.manifest_draft,
             Form::KeepId | Form::RemoveId => &self.unmanage_id,
+            Form::BackupCopy => &self.backup_path,
         }
     }
     pub fn form_action(&mut self, command: super::forms::Command) -> Option<Intent> {
@@ -722,6 +728,11 @@ impl Shell {
                     _ => (),
                 }
             }
+            Overlay::Form(Form::BackupCopy) => match key.code {
+                KeyCode::Esc => self.back(),
+                KeyCode::Enter => return Some(Intent::Submit(Form::BackupCopy)),
+                _ => self.backup_path.key(key),
+            },
             Overlay::Form(Form::KeepId | Form::RemoveId) => {
                 let Some(Overlay::Form(form)) = self.overlay else {
                     unreachable!()
@@ -859,7 +870,8 @@ impl Shell {
                     | Form::Adopt
                     | Form::Check
                     | Form::KeepId
-                    | Form::RemoveId => {
+                    | Form::RemoveId
+                    | Form::BackupCopy => {
                         unreachable!()
                     }
                 };

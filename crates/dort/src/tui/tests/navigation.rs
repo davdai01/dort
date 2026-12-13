@@ -317,16 +317,20 @@ pub(super) fn assert_review_list_navigation(
 fn retained_review_viewports_keep_action_rows_aligned_for_recovery_git_and_ignored_paths() {
     let mut app = App::new(false);
     app.tab = Tab::Recovery;
+    app.history.page = super::recovery::Page::History;
     app.complete(Ok(Output::History {
+        environments: Default::default(),
         conversion_recovery: None,
         rows: (0..80)
-            .map(|i| dort_core::journal::Diagnosis {
-                repository_id: format!("{i:064x}"),
-                transaction_id: format!("{:064x}", i + 100),
-                journal_schema: Some(2),
-                phase: Some(dort_core::journal::Phase::Completed),
-                valid_checkpoints: 3,
-                problem: None,
+            .map(|i| {
+                let mut row = super::recovery_tests::row(
+                    Some(2),
+                    Some(dort_core::journal::Phase::Completed),
+                    None,
+                    'a',
+                );
+                row.summary.as_mut().unwrap().targets = vec![format!("/target-{i:02}").into()];
+                row
             })
             .collect(),
         error: None,
@@ -335,8 +339,8 @@ fn retained_review_viewports_keep_action_rows_aligned_for_recovery_git_and_ignor
     assert_review_list_navigation(
         &mut app,
         |t, i| matches!(t, Target::Row(n) if i == n),
-        "4e",
-        "4f",
+        "/target-78",
+        "/target-79",
     );
     key(&mut app, KeyCode::Char('/'));
     let before = render(&app, 140, 40);
