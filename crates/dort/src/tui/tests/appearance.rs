@@ -1,5 +1,5 @@
 //! Synthetic cells establish rendering contracts, not physical theme acceptance.
-use super::appearance::{CANVAS, INK, WARNING};
+use super::appearance::{CANVAS, INK, SELECTION, WARNING};
 use super::{
     actions::{Data, ManagedRow, Output, Task},
     app::{App, Tab},
@@ -126,12 +126,17 @@ fn compatible_cells_preserve_geometry_raw_mouse_identity_and_textual_states() {
             }
             assert!(
                 (0..h).any(|y| (0..w).any(|x| {
-                    compatible.backend().buffer()[(x, y)]
-                        .modifier
-                        .contains(Modifier::REVERSED | Modifier::BOLD)
+                    let cell = &compatible.backend().buffer()[(x, y)];
+                    let highlighted = if mono {
+                        cell.modifier.contains(Modifier::REVERSED)
+                    } else {
+                        cell.bg == SELECTION && !cell.modifier.contains(Modifier::REVERSED)
+                    };
+                    highlighted
+                        && cell.modifier.contains(Modifier::BOLD)
                         && matches!(app.hits.target(x, y), Some(Target::Row(_)))
                 })),
-                "the selected row, not the location or inspector, owns inverse emphasis"
+                "the selected row must stay visible"
             );
             let button = locate(&compatible, "F2 More");
             assert!(matches!(

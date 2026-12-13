@@ -330,7 +330,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
                     Constraint::Min(8),
                     Constraint::Length(10),
                 ],
-                Header::Quiet(["ON", "PROFILE", "MEMBERSHIP"]),
+                Header::Heading(["ON", "PROFILE", "MEMBERSHIP"]),
             )
             .titled(title, active == Region::Queue)
             .draw(
@@ -366,7 +366,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
             }));
             Collection::new(
                 [Constraint::Min(12), Constraint::Length(6)],
-                Header::Quiet(["REPOSITORY", "CHOICE"]),
+                Header::Heading(["REPOSITORY", "CHOICE"]),
             )
             .titled(title, active == Region::Queue)
             .draw(
@@ -395,7 +395,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
             });
             Collection::new(
                 [Constraint::Length(12), Constraint::Min(11)],
-                Header::Quiet(["COMMIT", "RESTORE"]),
+                Header::Heading(["COMMIT", "RESTORE"]),
             )
             .titled(title, active == Region::Queue)
             .draw(

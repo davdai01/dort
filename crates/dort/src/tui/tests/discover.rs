@@ -625,6 +625,26 @@ fn discover_page_is_not_cluttered_and_ineligible_marking_is_prominent() {
     assert!(render(&app, 140, 40).contains("Cannot mark"));
 }
 #[test]
+fn discovery_marks_truncated_names_and_shows_the_full_name_in_details() {
+    let f = Fixture::new();
+    let name = ".000-very-long-local-editor-configuration.conf";
+    fs::write(f.host.home.join(name), "ordinary").unwrap();
+    let mut app = f.app();
+    app.resize(48, 14);
+    let list = render(&app, 48, 14);
+    let row = list.lines().find(|line| line.contains(".000-")).unwrap();
+    assert!(row.contains("...") && row.contains("Eligible"), "{list}");
+    let task = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 48, 14);
+    f.run(&mut app, task);
+    app.resize(80, 40);
+    let details = render(&app, 80, 40);
+    assert!(
+        details.lines().collect::<String>().contains(name),
+        "{details}"
+    );
+}
+
+#[test]
 fn files_viewport_stays_put_on_up_and_mouse_uses_actual_rendered_offset() {
     let f = Fixture::new();
     for i in 0..55 {

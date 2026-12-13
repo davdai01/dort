@@ -170,6 +170,9 @@ impl Appearance {
                 } else if Some(cell.fg) == success.fg {
                     cell.modifier.insert(Modifier::BOLD);
                 }
+                if cell.bg == SELECTION {
+                    cell.modifier.insert(Modifier::REVERSED);
+                }
                 cell.fg = Color::Reset;
                 cell.bg = Color::Reset;
                 cell.modifier.remove(Modifier::DIM);

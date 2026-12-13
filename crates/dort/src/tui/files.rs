@@ -607,7 +607,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("unavailable");
-        let prefix = format!(
+        let label = format!(
             "{}{} {name}",
             "  ".repeat(node.depth.min(indent_limit)),
             if node.branch {
@@ -628,7 +628,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             }
         );
         if node.branch {
-            let mut cells = vec![Cell::from(ui::inline(&prefix)).style(ui::heading())];
+            let mut cells = vec![Cell::from(ui::clip(&label, name_width)).style(ui::heading())];
             if app.discovering() {
                 cells.extend([
                     Cell::from(""),
@@ -652,7 +652,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                         "Ineligible"
                     };
                     rows.push(Row::new(vec![
-                        Cell::from(ui::inline(&prefix)),
+                        Cell::from(ui::clip(&label, name_width)),
                         Cell::from(state).style(ui::state(state)),
                         Cell::from(kind_short(&c.entry.kind)).style(kind_style(&c.entry.kind)),
                     ]));
@@ -673,7 +673,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 } else {
                     let state = data.managed.get(i).map_or("Unknown", |row| row.state);
                     rows.push(Row::new([
-                        Cell::from(ui::inline(&prefix)),
+                        Cell::from(ui::clip(&label, name_width)),
                         Cell::from(state).style(ui::state(state)),
                     ]));
                 }

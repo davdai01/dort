@@ -27,7 +27,7 @@ pub fn short_field(label: &str, value: &str, width: u16) -> String {
     format!("{label}: {shown}")
 }
 
-use super::appearance::TextRole;
+use super::appearance::{SELECTION, TextRole};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -88,7 +88,7 @@ pub fn muted() -> Style {
     TextRole::Value.style()
 }
 pub fn selected() -> Style {
-    heading().add_modifier(Modifier::REVERSED)
+    heading().bg(SELECTION)
 }
 pub fn heading() -> Style {
     Style::default().add_modifier(Modifier::BOLD)

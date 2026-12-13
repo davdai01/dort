@@ -8,7 +8,7 @@ use super::{
     tests::render,
     views,
 };
-use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, QUIET, SUCCESS, WARNING};
+use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, QUIET, SELECTION, SUCCESS, WARNING};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -118,19 +118,15 @@ fn workbench_has_semantic_styles_and_selected_identity_at_all_supported_sizes() 
         let active = locate(&b, "Managed");
         assert!(b[active].modifier.contains(Modifier::BOLD));
         assert!(!b[active].modifier.contains(Modifier::REVERSED)); // Location is a fact, not selection.
-        locate(&b, "STATE");
+        assert_style(&b, "STATE", LABEL, Modifier::BOLD);
         let (_, row_y) = locate(&b, "› [ ] .editor");
         let row: String = (0..w).map(|x| b[(x, row_y)].symbol()).collect();
         let byte = row
             .find("Blocked")
             .expect("selected row keeps its status column");
         let status = (row[..byte].chars().count() as u16, row_y);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD),
-            "selected row at {w}x{h}"
-        );
+        assert_eq!(b[status].bg, SELECTION, "selected row at {w}x{h}");
+        assert_eq!(b[status].modifier, Modifier::BOLD);
         assert_eq!(
             b[status].fg, WARNING,
             "Blocked keeps its independent attention fact"
@@ -628,17 +624,9 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
         let text: String = (0..w).map(|x| b[(x, selected.1)].symbol()).collect();
         let byte = text.find("Preparing").unwrap();
         let phase = (text[..byte].chars().count() as u16, selected.1);
-        assert!(
-            b[phase]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
         assert_eq!(b[phase].fg, INK);
-        assert!(
-            b[phase]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
+        assert_eq!(b[phase].bg, SELECTION);
+        assert_eq!(b[phase].modifier, Modifier::BOLD);
         let integrity = locate(&b, "Damaged");
         assert_eq!(b[integrity].fg, BLOCKER);
         let focus = report_title(&b);
@@ -1077,17 +1065,9 @@ fn git_status_table_has_typed_columns_focus_and_selected_styles_at_all_sizes() {
         let row: String = (0..w).map(|x| b[(x, selected.1)].symbol()).collect();
         let byte = row.find("renamed").unwrap();
         let status = (row[..byte].chars().count() as u16, selected.1);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
         assert_eq!(b[status].fg, WARNING);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
+        assert_eq!(b[status].bg, SELECTION);
+        assert_eq!(b[status].modifier, Modifier::BOLD);
         assert_eq!(b[locate(&b, "unmerged")].fg, BLOCKER);
         assert_eq!(b[report_title(&b)].fg, HEADING);
         if w >= 140 {

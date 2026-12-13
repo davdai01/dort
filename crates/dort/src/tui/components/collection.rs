@@ -7,8 +7,9 @@ use ratatui::{
     widgets::{Row, Table, TableState},
 };
 
-use super::{glyphs, heading, muted, pane, selected};
+use super::{glyphs, pane, selected};
 use crate::tui::{
+    appearance::TextRole,
     input::{Hits, Target, Wheel},
     navigation::ListViewport,
 };
@@ -16,7 +17,6 @@ use crate::tui::{
 pub enum Header<const N: usize> {
     None,
     Heading([&'static str; N]),
-    Quiet([&'static str; N]),
 }
 
 pub struct Collection<'a, const N: usize> {
@@ -132,10 +132,8 @@ impl<'a, const N: usize> Collection<'a, N> {
             .unzip();
         let body = self.row_area(area);
         let mut table = Table::new(rows, self.widths).row_highlight_style(selected());
-        match self.header {
-            Header::None => (),
-            Header::Heading(labels) => table = table.header(Row::new(labels).style(heading())),
-            Header::Quiet(labels) => table = table.header(Row::new(labels).style(muted())),
+        if let Header::Heading(labels) = self.header {
+            table = table.header(Row::new(labels).style(TextRole::Label.style()));
         }
         if let Some((title, focused)) = self.title {
             table = table.block(pane(title, focused));
