@@ -496,6 +496,10 @@ fn diagnostic_cards_independently_render_registry_and_history_availability() {
                 ] {
                     assert!(details.contains(value), "inspectable {value} at {w}x{h}");
                 }
+                if registry_ok {
+                    assert!(details.contains("Registered active ID: Not selected"));
+                }
+                assert!(details.contains("Git session root: Not selected"));
                 let b = buffer(&app, w, h);
                 let focus = report_title(&b);
                 assert_eq!(b[focus].fg, HEADING);
@@ -549,12 +553,11 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
         let details = inspect_all(&mut app, w, h);
         for value in [
             "manifest-end.toml",
-            "Defaults:",
-            "Platform:",
-            "Local:",
-            "Extra profiles:",
-            "first-tool",
-            "second-tool",
+            "Defaults: default",
+            "Platform: platform",
+            "Local: local",
+            "Extra profiles: optional",
+            "first-tool, second-tool",
             "Not covered here:",
             "tool inventory",
         ] {

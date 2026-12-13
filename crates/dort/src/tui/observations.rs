@@ -266,6 +266,20 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
+fn path_text(path: &std::path::Path) -> String {
+    path.to_str()
+        .map_or_else(|| format!("{path:?}"), str::to_owned)
+}
+
+fn names<'a>(items: impl IntoIterator<Item = &'a String>) -> String {
+    let names = items.into_iter().map(String::as_str).collect::<Vec<_>>();
+    if names.is_empty() {
+        "None".into()
+    } else {
+        names.join(", ")
+    }
+}
+
 pub fn checks(frame: &mut Frame, area: Rect, app: &App) {
     let action = app.checks_primary();
     app.presented(
@@ -324,28 +338,17 @@ pub fn checks(frame: &mut Frame, area: Rect, app: &App) {
         }
 
         start_section(&mut lines, "Manifest and profiles");
-        lines.push(fact("Manifest", format!("{:?}", report.manifest)));
-        lines.push(fact(
-            "Effective profiles",
-            report
-                .active_profiles
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", "),
-        ));
+        lines.push(fact("Manifest", path_text(&report.manifest)));
+        lines.push(fact("Effective profiles", names(&report.active_profiles)));
         lines.push(fact("Base", "always active"));
-        lines.push(fact("Defaults", format!("{:?}", report.choices.defaults)));
-        lines.push(fact("Platform", format!("{:?}", report.choices.platform)));
-        lines.push(fact("Local", format!("{:?}", report.choices.local)));
-        let additions: Vec<_> = report
-            .active_profiles
-            .difference(&report.choices.mandatory)
-            .collect();
-        lines.push(fact("Extra profiles", format!("{additions:?}")));
+        lines.push(fact("Defaults", names(&report.choices.defaults)));
+        lines.push(fact("Platform", names(&report.choices.platform)));
+        lines.push(fact("Local", names(&report.choices.local)));
+        let additions = report.active_profiles.difference(&report.choices.mandatory);
+        lines.push(fact("Extra profiles", names(additions)));
         lines.push(fact(
             "Tool dependency order",
-            format!("{:?}", report.tool_dependency_order),
+            names(&report.tool_dependency_order),
         ));
         lines.push(fact("Format", report.schema));
     } else {
@@ -449,7 +452,10 @@ fn diagnostics(frame: &mut Frame, area: Rect, app: &App) {
     if let Some(registry) = registry {
         lines.push(fact(
             "Registered active ID",
-            format!("{:?}", registry.active_repository),
+            registry
+                .active_repository
+                .as_deref()
+                .unwrap_or("Not selected"),
         ));
     }
     if let Err(error) = &report.registry {
@@ -469,31 +475,40 @@ fn diagnostics(frame: &mut Frame, area: Rect, app: &App) {
         "Platform",
         format!("{:?} / {:?}", host.platform, host.architecture),
     ));
-    lines.push(fact("HOME", format!("{:?}", host.home)));
-    lines.push(fact("Config", format!("{:?}", host.config_dir)));
-    lines.push(fact("State", format!("{:?}", host.state_dir)));
+    lines.push(fact("HOME", path_text(&host.home)));
+    lines.push(fact("Config", path_text(&host.config_dir)));
+    lines.push(fact("State", path_text(&host.state_dir)));
     lines.push(fact(
         "Session file root",
-        format!(
-            "{:?}",
-            app.data
-                .as_ref()
-                .and_then(|d| d.repository.as_ref())
-                .or(app.repository.as_ref())
-        ),
+        app.data
+            .as_ref()
+            .and_then(|d| d.repository.as_deref())
+            .or(app.repository.as_deref())
+            .map_or_else(|| "Not selected".into(), path_text),
     ));
     lines.push(fact("Selected by", app.origin));
-    lines.push(fact("Git executable", format!("{:?}", app.git)));
-    lines.push(fact("Git session root", format!("{:?}", app.git_view.root)));
-    lines.push(fact("Uses file repository", app.git_view.follows_files));
-    start_section(&mut lines, "Limits");
-    lines.push(note(
-        "Files shows live state; check tools separately.",
-        Tone::Attention,
+    lines.push(match &app.git {
+        Ok(path) => fact("Git executable", path_text(path)),
+        Err(error) => field("Git executable", error, Tone::Attention),
+    });
+    lines.push(fact(
+        "Git session root",
+        app.git_view
+            .root
+            .as_deref()
+            .map_or_else(|| "Not selected".into(), path_text),
     ));
-    lines.push(note(
-        "Diagnostics shows host and path details.",
-        Tone::Neutral,
+    lines.push(fact(
+        "Uses file repository",
+        if app.git_view.follows_files {
+            "Yes"
+        } else {
+            "No"
+        },
+    ));
+    start_section(&mut lines, "Limits");
+    lines.push(muted_note(
+        "Files shows live state. Check tools separately.",
     ));
     lines.push(note(
         "Supported: local files, recovery, manifest checks and read-only Git.",
