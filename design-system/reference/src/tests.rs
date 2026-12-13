@@ -269,17 +269,25 @@ fn terminal_cells_escape_control_data_and_keep_unicode_graphemes() {
 fn meaning_survives_without_color_and_color_roles_are_distinct() {
     let mut terminal = Terminal::new(100, 22);
     let buffer = terminal.buffer();
-    let heading = &buffer[(2, 3)];
-    assert_eq!(heading.fg, Color::Rgb(130, 219, 234));
-    assert!(heading.modifier.contains(Modifier::BOLD));
+    for (position, symbol, ink, emphasis) in [
+        ((2, 1), "◇", Color::Rgb(112, 228, 206), Modifier::BOLD),
+        ((2, 3), "R", Color::Rgb(145, 202, 255), Modifier::BOLD),
+        ((2, 5), "4", Color::Rgb(145, 153, 163), Modifier::empty()),
+        ((37, 7), "T", Color::Rgb(132, 168, 197), Modifier::BOLD),
+        ((47, 7), "~", Color::Rgb(243, 247, 252), Modifier::empty()),
+    ] {
+        let cell = &buffer[position];
+        assert_eq!(cell.symbol(), symbol);
+        assert_eq!((cell.fg, cell.modifier), (ink, emphasis));
+    }
     let colors = buffer
         .content()
         .iter()
         .map(|cell| cell.fg)
         .collect::<Vec<_>>();
-    assert!(colors.contains(&Color::Rgb(155, 218, 168)));
-    assert!(colors.contains(&Color::Rgb(241, 202, 129)));
-    assert!(colors.contains(&Color::Rgb(255, 167, 166)));
+    assert!(colors.contains(&Color::Rgb(169, 223, 153)));
+    assert!(colors.contains(&Color::Rgb(246, 197, 117)));
+    assert!(colors.contains(&Color::Rgb(255, 150, 149)));
     terminal.key(Down).key(Tab);
     terminal.appearance = Appearance::Mono;
     let buffer = terminal.buffer();
@@ -289,6 +297,7 @@ fn meaning_survives_without_color_and_color_roles_are_distinct() {
             .iter()
             .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
     );
+    assert_eq!(buffer[(2, 1)].modifier, Modifier::BOLD);
     assert!(buffer[(2, 3)].modifier.contains(Modifier::UNDERLINED));
     let text = terminal.text();
     assert!(text.contains("[Active]"));

@@ -48,7 +48,7 @@ fn destinations(
             Paragraph::new(text).style(if item.selected {
                 design::active_tab()
             } else {
-                ui::muted()
+                ui::note()
             }),
             rect,
         );

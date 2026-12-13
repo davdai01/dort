@@ -60,26 +60,21 @@ pub fn context_key(key: &'static str) -> &'static str {
         _ => key,
     }
 }
-pub const SECTION_HINTS: [&str; 6] = [
-    "Overview o",
-    "Files f",
-    "Recovery r",
-    "Checks c",
-    "Git g",
-    "Tools t",
+const SECTION_HINTS: [(&str, char); 6] = [
+    ("Overview", 'o'),
+    ("Files", 'f'),
+    ("Recovery", 'r'),
+    ("Checks", 'c'),
+    ("Git", 'g'),
+    ("Tools", 't'),
 ];
 /// A section key opens its first page, matching the rail and digit keys.
 pub fn section_shortcut(key: char) -> Option<Place> {
-    let tab = match key {
-        'o' => Tab::Overview,
-        'f' => Tab::Files,
-        'r' => Tab::Recovery,
-        'c' => Tab::Checks,
-        'g' => Tab::Git,
-        't' => Tab::Tools,
-        _ => return None,
-    };
-    Some(section_place(tab))
+    let group = SECTION_HINTS
+        .iter()
+        .position(|&(_, shortcut)| shortcut == key)?
+        + 1;
+    section_tab(group).map(section_place)
 }
 pub fn section_place(tab: Tab) -> Place {
     match tab {
@@ -88,7 +83,7 @@ pub fn section_place(tab: Tab) -> Place {
         tab => Place::Destination(tab),
     }
 }
-pub fn section_hint(tab: Tab) -> &'static str {
+pub fn section_hint(tab: Tab) -> (&'static str, char) {
     SECTION_HINTS[index(tab)]
 }
 /// One page or operation reachable from the destination rail and its digit key.

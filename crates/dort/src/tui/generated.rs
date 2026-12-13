@@ -1,4 +1,4 @@
-use super::{app::App, components as ui, input::Wheel};
+use super::{app::App, appearance::TextRole, components as ui, input::Wheel};
 use crate::services::presentation::{generated_input_lines, generated_source};
 use dort_core::generated::{DriftStatus, Preview, UpdateAction};
 use ratatui::{
@@ -649,7 +649,8 @@ impl Draft {
             if index == self.content_row() {
                 let label_width = (label.chars().count() as u16 + 1).min(rect.width);
                 frame.render_widget(
-                    ratatui::widgets::Paragraph::new(ui::inline(label)).style(ui::heading()),
+                    ratatui::widgets::Paragraph::new(ui::inline(label))
+                        .style(TextRole::Label.style()),
                     Rect::new(rect.x, rect.y, label_width, 1),
                 );
                 let value_rect = Rect::new(

@@ -13,6 +13,7 @@ pub(crate) enum Role {
     Value,
     Note,
     Rule,
+    Brand,
     Heading,
     Label,
     Focus,
@@ -43,30 +44,30 @@ impl Appearance {
                 let modifier = match role {
                     Heading | Focus => bold | Modifier::UNDERLINED,
                     Selected | Primary => bold | Modifier::REVERSED,
-                    Label | Success | Warning | Blocker => bold,
+                    Brand | Label | Success | Warning | Blocker => bold,
                     Value | Note | Rule => Modifier::empty(),
                 };
                 style.add_modifier(modifier)
             }
             Self::Color => {
-                let ink = Color::Rgb(190, 209, 223);
-                let cyan = Color::Rgb(130, 219, 234);
-                let style = style.bg(Color::Rgb(19, 28, 35));
+                let ink = Color::Rgb(243, 247, 252);
+                let quiet = Color::Rgb(145, 153, 163);
+                let sky = Color::Rgb(145, 202, 255);
+                let teal = Color::Rgb(112, 228, 206);
+                let style = style.bg(Color::Rgb(16, 25, 35));
                 match role {
                     Value => style.fg(ink),
-                    Note => style.fg(Color::Rgb(157, 175, 189)),
+                    Note => style.fg(quiet),
                     Rule => style.fg(Color::Rgb(79, 98, 112)),
-                    Heading => style.fg(cyan).add_modifier(bold),
-                    Focus => style.fg(cyan).add_modifier(bold | Modifier::UNDERLINED),
-                    Label => style.fg(Color::Rgb(187, 171, 234)).add_modifier(bold),
-                    Selected => style.fg(ink).bg(Color::Rgb(23, 54, 60)).add_modifier(bold),
-                    Primary => style
-                        .fg(Color::Rgb(12, 34, 37))
-                        .bg(Color::Rgb(119, 226, 205))
-                        .add_modifier(bold),
-                    Success => style.fg(Color::Rgb(155, 218, 168)).add_modifier(bold),
-                    Warning => style.fg(Color::Rgb(241, 202, 129)).add_modifier(bold),
-                    Blocker => style.fg(Color::Rgb(255, 167, 166)).add_modifier(bold),
+                    Brand => style.fg(teal).add_modifier(bold),
+                    Heading => style.fg(sky).add_modifier(bold),
+                    Focus => style.fg(sky).add_modifier(bold | Modifier::UNDERLINED),
+                    Label => style.fg(Color::Rgb(132, 168, 197)).add_modifier(bold),
+                    Selected => style.fg(ink).bg(Color::Rgb(30, 59, 81)).add_modifier(bold),
+                    Primary => style.fg(Color::Rgb(12, 34, 37)).bg(teal).add_modifier(bold),
+                    Success => style.fg(Color::Rgb(169, 223, 153)).add_modifier(bold),
+                    Warning => style.fg(Color::Rgb(246, 197, 117)).add_modifier(bold),
+                    Blocker => style.fg(Color::Rgb(255, 150, 149)).add_modifier(bold),
                 }
             }
         }

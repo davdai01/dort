@@ -310,7 +310,7 @@ fn dirty_generated_inputs_guard_review_navigation_without_approving_or_leaking_k
     assert_eq!(w.manifest(), original);
     w.click("Enter Keep editing");
     assert_eq!(w.review(), review);
-    w.click("Tools t");
+    w.click("  Tools");
     assert!(w.screen().contains("Destination: Tools"));
     w.press(KeyCode::Esc);
     assert_eq!(w.review(), review);
@@ -1361,6 +1361,11 @@ fn host_values_page_opens_by_key_and_lists_every_value() {
         assert!(screen.contains("Host values"), "{width}: {screen}");
         assert!(screen.contains("Files / Host values"), "{width}: {screen}");
         assert!(!screen.contains("›"), "{width}: {screen}");
+        let mut screens = vec![screen.clone()];
+        for _ in 0..12 {
+            w.press(KeyCode::PageDown);
+            screens.push(w.screen());
+        }
         for name in [
             "host.os",
             "host.arch",
@@ -1369,14 +1374,19 @@ fn host_values_page_opens_by_key_and_lists_every_value() {
             "host.home",
             "host.config_home",
         ] {
-            let label = format!("{name}: ");
-            let line = screen
-                .lines()
-                .find(|line| line.contains(&label))
-                .unwrap_or_else(|| panic!("{width}: {name} missing:\n{screen}"));
+            let label = format!("{name}:");
             assert!(
-                !line.split_once(&label).unwrap().1.trim().is_empty(),
-                "{width}: {name} has no value:\n{screen}"
+                screens.iter().any(|screen| {
+                    let lines: Vec<_> = screen.lines().collect();
+                    lines.iter().enumerate().any(|(i, line)| {
+                        line.strip_prefix(&label).is_some_and(|value| {
+                            !value.trim().is_empty()
+                                || matches!(name, "host.home" | "host.config_home")
+                                    && lines.get(i + 1).is_some_and(|next| next.starts_with('/'))
+                        })
+                    })
+                }),
+                "{width}: {name} has no visible value: {screens:?}"
             );
         }
         assert!(screen.contains("host.os: linux"), "{width}: {screen}");

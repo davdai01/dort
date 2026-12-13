@@ -8,7 +8,7 @@ use super::{
     tests::render,
     views,
 };
-use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, SUCCESS, WARNING};
+use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, QUIET, SELECTION, SUCCESS, WARNING};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -118,19 +118,15 @@ fn workbench_has_semantic_styles_and_selected_identity_at_all_supported_sizes() 
         let active = locate(&b, "Managed");
         assert!(b[active].modifier.contains(Modifier::BOLD));
         assert!(!b[active].modifier.contains(Modifier::REVERSED)); // Location is a fact, not selection.
-        locate(&b, "STATE");
+        assert_style(&b, "STATE", LABEL, Modifier::BOLD);
         let (_, row_y) = locate(&b, "› [ ] .editor");
         let row: String = (0..w).map(|x| b[(x, row_y)].symbol()).collect();
         let byte = row
             .find("Blocked")
             .expect("selected row keeps its status column");
         let status = (row[..byte].chars().count() as u16, row_y);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD),
-            "selected row at {w}x{h}"
-        );
+        assert_eq!(b[status].bg, SELECTION, "selected row at {w}x{h}");
+        assert_eq!(b[status].modifier, Modifier::BOLD);
         assert_eq!(
             b[status].fg, WARNING,
             "Blocked keeps its independent attention fact"
@@ -245,6 +241,104 @@ fn arrows_and_tab_do_not_change_destinations() {
     assert!(app.tab == Tab::Files && app.preview.is_none());
 }
 #[test]
+fn overview_aligns_each_wide_section_without_padding_compact_values() {
+    use super::actions::{FileCounts, Overview};
+    let mut app = App::new(false);
+    app.complete(Ok(Output::Data(Data {
+        repository: Some("/synthetic/dotfiles".into()),
+        overview: Some(Overview {
+            host: synthetic_host(),
+            registered: Some(true),
+            registry_count: Some(1),
+            configuration_error: None,
+            files: Some(FileCounts {
+                linked: 29,
+                changes: 1,
+                blocked: 3,
+                plan_blocked: false,
+            }),
+        }),
+        profiles: vec!["base".into()],
+        ..Default::default()
+    })));
+    for (w, wide) in [(48, false), (80, false), (140, true)] {
+        let b = buffer(&app, w, 28);
+        for (longest, fields) in [
+            (
+                "Registration:",
+                &[("Repository:", "/", INK), ("Registration:", "R", INK)][..],
+            ),
+            (
+                "Blocked mappings:",
+                &[
+                    ("Linked:", "2", INK),
+                    ("Needs apply:", "1", WARNING),
+                    ("Blocked mappings:", "3", BLOCKER),
+                ][..],
+            ),
+            (
+                "Registered repositories:",
+                &[
+                    ("Effective profiles:", "b", INK),
+                    ("Registered repositories:", "1", INK),
+                    ("Operations:", "0", INK),
+                ][..],
+            ),
+        ] {
+            for &(label, value, color) in fields {
+                let (x, y) = locate(&b, label);
+                let label_end = x + label.len() as u16;
+                let start = x + if wide { longest.len() } else { label.len() } as u16 + 1;
+                assert!(
+                    (label_end..start).all(|col| b[(col, y)].symbol() == " "),
+                    "{w}: {label}"
+                );
+                let cell = &b[(start, y)];
+                assert_eq!((cell.symbol(), cell.fg), (value, color), "{w}: {label}");
+                assert_eq!(
+                    cell.modifier,
+                    if color == INK {
+                        Modifier::empty()
+                    } else {
+                        Modifier::BOLD
+                    }
+                );
+            }
+        }
+        assert_style(
+            &b,
+            "Apply covers every active file.",
+            QUIET,
+            Modifier::empty(),
+        );
+        assert_style(&b, "Review each write.", QUIET, Modifier::empty());
+        if wide {
+            assert_style(
+                &b,
+                "A failed write may leave partial changes.",
+                QUIET,
+                Modifier::empty(),
+            );
+        }
+    }
+
+    let path = format!("/synthetic/{}/path-end", "segment/".repeat(18));
+    app.data.as_mut().unwrap().repository = Some(path.clone().into());
+    for (w, value_offset) in [(48, 12), (140, 14)] {
+        let b = buffer(&app, w, 28);
+        let (x, first) = locate(&b, "Repository:");
+        let (_, end) = locate(&b, "Registration:");
+        assert!(end > first + 1);
+        let mut wrapped = String::new();
+        for y in first..end {
+            let start = if y == first { x + value_offset } else { x };
+            wrapped.extend((start..w).map(|col| b[(col, y)].symbol()));
+        }
+        assert_eq!(wrapped.trim_end(), path);
+    }
+}
+
+#[test]
 fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
     use super::actions::{FileCounts, Overview};
     let mut app = App::new(false);
@@ -272,7 +366,10 @@ fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
         let status = locate(&b, "Unregistered");
         assert_eq!(b[status].fg, WARNING);
         assert!(b[status].modifier.contains(Modifier::BOLD));
-        let details = inspect_all(&mut app, w, h);
+        let details = inspect_all(&mut app, w, h)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         for value in [
             "full-root-end",
             "Linked: 2",
@@ -332,7 +429,10 @@ fn typed_overview_reader_keeps_unknown_distinct_from_zero() {
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let initial = render(&app, w, h);
         assert!(initial.contains("Unknown"));
-        let details = inspect_all(&mut app, w, h);
+        let details = inspect_all(&mut app, w, h)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(details.contains("File counts unavailable."));
         assert!(details.contains("Registration: Unknown"));
         assert!(details.contains("session-root-end"));
@@ -396,6 +496,10 @@ fn diagnostic_cards_independently_render_registry_and_history_availability() {
                 ] {
                     assert!(details.contains(value), "inspectable {value} at {w}x{h}");
                 }
+                if registry_ok {
+                    assert!(details.contains("Registered active ID: Not selected"));
+                }
+                assert!(details.contains("Git session root: Not selected"));
                 let b = buffer(&app, w, h);
                 let focus = report_title(&b);
                 assert_eq!(b[focus].fg, HEADING);
@@ -449,12 +553,11 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
         let details = inspect_all(&mut app, w, h);
         for value in [
             "manifest-end.toml",
-            "Defaults:",
-            "Platform:",
-            "Local:",
-            "Extra profiles:",
-            "first-tool",
-            "second-tool",
+            "Defaults: default",
+            "Platform: platform",
+            "Local: local",
+            "Extra profiles: optional",
+            "first-tool, second-tool",
             "Not covered here:",
             "tool inventory",
         ] {
@@ -524,17 +627,9 @@ fn recovery_table_has_typed_columns_selection_and_integrity_styles_at_all_sizes(
         let text: String = (0..w).map(|x| b[(x, selected.1)].symbol()).collect();
         let byte = text.find("Preparing").unwrap();
         let phase = (text[..byte].chars().count() as u16, selected.1);
-        assert!(
-            b[phase]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
         assert_eq!(b[phase].fg, INK);
-        assert!(
-            b[phase]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
+        assert_eq!(b[phase].bg, SELECTION);
+        assert_eq!(b[phase].modifier, Modifier::BOLD);
         let integrity = locate(&b, "Damaged");
         assert_eq!(b[integrity].fg, BLOCKER);
         let focus = report_title(&b);
@@ -777,6 +872,92 @@ fn report_wraps_trusted_glyphs_at_terminal_cell_boundaries() {
     assert_eq!(b[(2, 1)].symbol(), "e\u{301}");
 }
 #[test]
+fn report_wraps_words_across_styles_and_preserves_the_guarded_tail() {
+    use super::input::Hits;
+    use ratatui::{
+        style::Style,
+        text::{Line, Span, Text},
+    };
+    use ui::reader::{Reader, ReviewScroll, ReviewStage};
+
+    let report = Text::from(vec![
+        Line::raw("  Check profiles now"),
+        Line::from(vec![
+            Span::raw("Use "),
+            Span::styled("regis", Style::new().fg(Color::Red)),
+            Span::styled("tration", Style::new().fg(Color::Green)),
+            Span::raw(" today"),
+        ]),
+        Line::raw(""),
+        Line::raw("  /settings/界e\u{301}/tail-long-token"),
+    ]);
+    let mut terminal = Terminal::new(TestBackend::new(12, 4)).unwrap();
+    let hits = Hits::default();
+    let scroll = ReviewScroll::default();
+    let stage = ReviewStage::Changes;
+    let draw = |terminal: &mut Terminal<TestBackend>| {
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                hits.begin(area);
+                Reader::new(&hits).review(frame, area, None, &report, stage, &scroll);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let row = |buffer: &Buffer, y| -> String {
+        (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect()
+    };
+    let first = draw(&mut terminal);
+    assert_eq!(row(&first, 0), "  Check     ");
+    assert_eq!(row(&first, 1), "profiles now");
+    assert_eq!(row(&first, 2), "Use         ");
+    assert_eq!(row(&first, 3), "registration");
+    assert_eq!(first[(4, 3)].fg, Color::Red);
+    assert_eq!(first[(5, 3)].fg, Color::Green);
+    assert_eq!(hits.review_end(stage), Some(5));
+    assert!(!hits.review_tail_drawn(stage));
+
+    scroll.key(&hits, stage, KeyCode::PageDown);
+    assert_eq!(row(&draw(&mut terminal), 0), " today      ");
+    assert!(!hits.review_tail_drawn(stage));
+
+    scroll.key(&hits, stage, KeyCode::End);
+    assert!(!hits.review_tail_drawn(stage));
+    let tail = draw(&mut terminal);
+    assert_eq!(row(&tail, 0), "            ");
+    assert_eq!(row(&tail, 1), "  /settings/");
+    assert_eq!(tail[(0, 2)].symbol(), "界");
+    assert_eq!(
+        (2..12).map(|x| tail[(x, 2)].symbol()).collect::<String>(),
+        "e\u{301}/tail-lon"
+    );
+    assert_eq!(row(&tail, 3), "g-token     ");
+    assert!(hits.review_tail_drawn(stage));
+
+    terminal.backend_mut().resize(10, 4);
+    assert_ne!(draw(&mut terminal), tail);
+    assert!(!hits.review_tail_drawn(stage));
+    scroll.key(&hits, stage, KeyCode::End);
+    let resized = draw(&mut terminal);
+    assert_eq!(row(&resized, 3), "n         ");
+    assert!(hits.review_tail_drawn(stage));
+}
+#[test]
+fn compact_status_marks_cell_truncation_and_keeps_metadata_escaped() {
+    let mut app = App::new(false);
+    app.status = format!("{}界e\u{301}\u{1b}\n界remaining", "a".repeat(34)).into();
+    let compact = render(&app, 48, 14);
+    assert!(compact.contains("界 e\u{301}\\u{1b}\\n..."), "{compact}");
+    assert!(!compact.contains('�'));
+    assert!(!compact.contains('\u{1b}'));
+    assert!(!compact.contains("remaining"));
+    let wide = render(&app, 80, 24);
+    assert!(wide.contains("界 e\u{301}\\u{1b}\\n界 remaining"), "{wide}");
+}
+#[test]
 fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagnosis() {
     use dort_core::journal::Phase;
     for (schema, phase, problem) in [
@@ -819,8 +1000,8 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
             }
             all.push_str(&cells);
             for value in [
-                "Repository ID: ",
-                "Operation ID: ",
+                "Repository ID:",
+                "Operation ID:",
                 "Saved steps: 7",
                 "Integrity:",
                 "Recovery checks current paths",
@@ -830,7 +1011,9 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
                 assert!(all.contains(value), "full typed detail {value} at {w}x{h}");
             }
             let flat: String = all.chars().filter(|c| !c.is_whitespace()).collect();
-            assert!(flat.contains(&"a".repeat(64)));
+            for label in ["RepositoryID:", "OperationID:"] {
+                assert!(flat.contains(&format!("{label}{}", "a".repeat(64))));
+            }
             assert!(!all.contains('\u{1b}'));
             app.details_scroll = u16::MAX;
             let end = render(&app, w, h);
@@ -885,17 +1068,9 @@ fn git_status_table_has_typed_columns_focus_and_selected_styles_at_all_sizes() {
         let row: String = (0..w).map(|x| b[(x, selected.1)].symbol()).collect();
         let byte = row.find("renamed").unwrap();
         let status = (row[..byte].chars().count() as u16, selected.1);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
         assert_eq!(b[status].fg, WARNING);
-        assert!(
-            b[status]
-                .modifier
-                .contains(Modifier::REVERSED | Modifier::BOLD)
-        );
+        assert_eq!(b[status].bg, SELECTION);
+        assert_eq!(b[status].modifier, Modifier::BOLD);
         assert_eq!(b[locate(&b, "unmerged")].fg, BLOCKER);
         assert_eq!(b[report_title(&b)].fg, HEADING);
         if w >= 140 {
@@ -921,6 +1096,12 @@ fn git_metadata_full_paths_branch_and_limits_are_reachable_using_real_scroll_key
         }],
     });
     app.git_view.root = Some(format!("/synthetic/{}/root-end", "scope/".repeat(30)).into());
+    let compact = render(&app, 48, 14);
+    let row = compact
+        .lines()
+        .find(|line| line.contains("› long-path"))
+        .unwrap();
+    assert!(row.contains("...") && row.contains("renamed"), "{compact}");
     for (w, h) in [(48, 14), (80, 24), (110, 24), (140, 40)] {
         app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), w, h);
         app.key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), w, h);
@@ -947,7 +1128,8 @@ fn git_metadata_full_paths_branch_and_limits_are_reachable_using_real_scroll_key
         all.push_str(&consecutive);
         for value in [
             views::safe(&format!("Path: {path:?}")),
-            views::safe(&format!("Original path: {:?}", Some(&original))),
+            views::safe(&format!("Original path: {original:?}")),
+            "Git-only root: \"/synthetic/".into(),
             "root-end".into(),
             "independent session choice".into(),
             "branch.oid (initial)".into(),

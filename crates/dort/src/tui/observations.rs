@@ -38,6 +38,9 @@ fn fact(label: &str, value: impl ToString) -> Line<'static> {
 fn note(text: &str, tone: Tone) -> Line<'static> {
     Line::styled(ui::inline(text), tone.style())
 }
+fn muted_note(text: &str) -> Line<'static> {
+    Line::styled(ui::inline(text), ui::note())
+}
 fn dashboard(
     frame: &mut Frame,
     area: Rect,
@@ -107,8 +110,30 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         None if root.is_none() => "Not selected",
         None => "Unknown",
     };
+    let align = area.width >= super::workspace::SPLIT_MIN_WIDTH;
     let mut lines = Vec::new();
-    if root.is_none() {
+    let mut fields = Vec::new();
+    if let Some(root) = root {
+        let path = root.to_str().unwrap_or("Unavailable non-UTF-8 root");
+        fields.push(("Repository", path.into(), Tone::Neutral));
+        fields.push((
+            "Registration",
+            registration.into(),
+            if registration == "Registered" {
+                Tone::Neutral
+            } else {
+                Tone::Attention
+            },
+        ));
+        if observation.and_then(|o| o.registered) == Some(false) {
+            fields.push((
+                "Blocked",
+                "Writing requires registration.".into(),
+                Tone::Error,
+            ));
+            fields.push(("Next", "Attach this repository.".into(), Tone::Neutral));
+        }
+    } else {
         app.presented("Choose repository", "p", Target::Action(Action::Choose));
         app.presented("Discover files", "f", Target::Action(Action::Discover));
         app.presented(
@@ -120,125 +145,114 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         lines.push(Line::raw(
             "Clone, create or attach a repository to manage files.",
         ));
-        lines.push(Line::raw(
+        lines.push(muted_note(
             "Discovery, standalone checks and Recovery need no repository.",
         ));
-    } else if let Some(root) = root {
-        let path = root.to_str().unwrap_or("Unavailable non-UTF-8 root");
-        lines.push(field("Repository", path, Tone::Neutral));
-        lines.push(field(
-            "Registration",
-            registration,
-            if registration == "Registered" {
-                Tone::Neutral
-            } else {
-                Tone::Attention
-            },
-        ));
-        if observation.and_then(|o| o.registered) == Some(false) {
-            lines.push(field(
-                "Blocked",
-                "Writing requires registration.",
-                Tone::Error,
-            ));
-            lines.push(field("Next", "Attach this repository.", Tone::Neutral));
-        }
     }
     if !app.loading_history && blockers.is_none_or(|n| n > 0) {
-        lines.push(field(
+        fields.push((
             "Blocked writes",
-            &count(blockers),
+            count(blockers),
             if blockers.is_some() {
                 Tone::Error
             } else {
                 Tone::Attention
             },
         ));
-        lines.push(field("Next", "Open Recovery.", Tone::Neutral));
+        fields.push(("Next", "Open Recovery.".into(), Tone::Neutral));
     }
+    lines.extend(ui::reader::fields(fields, align));
     if let Some(result) = &app.result.message {
         start_section(&mut lines, "Last result");
         lines.extend(result.lines().map(|line| note(line, Tone::Neutral)));
     }
     start_section(&mut lines, "Active files");
     if app.loading_files.is_some() {
-        lines.push(note("Checking file status...", Tone::Neutral));
+        lines.push(muted_note("Checking file status..."));
     } else if let Some(files) = files {
-        lines.push(fact("Linked", files.linked));
-        lines.push(field(
-            "Needs apply",
-            &files.changes.to_string(),
-            if files.changes > 0 {
-                Tone::Attention
-            } else {
-                Tone::Neutral
-            },
-        ));
-        lines.push(field(
-            "Blocked mappings",
-            &files.blocked.to_string(),
-            if files.blocked > 0 {
-                Tone::Error
-            } else {
-                Tone::Neutral
-            },
-        ));
+        let mut fields = vec![
+            ("Linked", files.linked.to_string(), Tone::Neutral),
+            (
+                "Needs apply",
+                files.changes.to_string(),
+                if files.changes > 0 {
+                    Tone::Attention
+                } else {
+                    Tone::Neutral
+                },
+            ),
+            (
+                "Blocked mappings",
+                files.blocked.to_string(),
+                if files.blocked > 0 {
+                    Tone::Error
+                } else {
+                    Tone::Neutral
+                },
+            ),
+        ];
         if files.plan_blocked {
-            lines.push(field("Apply plan", "Blocked", Tone::Error));
+            fields.push(("Apply plan", "Blocked".into(), Tone::Error));
         }
-        lines.push(Line::raw(
-            "Files shows source and target. Apply covers every active file.",
-        ));
+        lines.extend(ui::reader::fields(fields, align));
+        lines.push(muted_note("Apply covers every active file."));
     } else {
         lines.push(note("File counts unavailable.", Tone::Attention));
     }
-    lines.push(note(
-        "Writes need a fresh review. A failed write may leave partial effects.",
-        Tone::Attention,
+    lines.push(muted_note(
+        "Review each write. A failed write may leave partial changes.",
     ));
     start_section(&mut lines, "Repository and history");
-    lines.push(fact(
-        "Effective profiles",
-        if files.is_some() || !data.profiles.is_empty() {
-            data.profiles.join(", ")
-        } else {
-            "Unknown (files unavailable)".into()
-        },
-    ));
-    lines.push(fact("Selected by", app.origin));
-    lines.push(fact(
-        "Registered repositories",
-        count(observation.and_then(|o| o.registry_count)),
-    ));
-    if app.loading_history {
-        lines.push(note("Loading recovery history...", Tone::Neutral));
-    } else {
-        lines.push(fact(
+    let mut fields = vec![
+        (
+            "Effective profiles",
+            if files.is_some() || !data.profiles.is_empty() {
+                data.profiles.join(", ")
+            } else {
+                "Unknown (files unavailable)".into()
+            },
+            Tone::Neutral,
+        ),
+        ("Selected by", app.origin.into(), Tone::Neutral),
+        (
+            "Registered repositories",
+            count(observation.and_then(|o| o.registry_count)),
+            Tone::Neutral,
+        ),
+    ];
+    if !app.loading_history {
+        fields.push((
             "Operations",
             count(data.history_error.is_none().then_some(data.history.len())),
+            Tone::Neutral,
         ));
         if blockers == Some(0) {
-            lines.push(fact("Blocked writes", 0));
+            fields.push(("Blocked writes", "0".into(), Tone::Neutral));
         }
     }
-    lines.push(Line::raw(
-        "Templates, secrets, sync and Git writes need other tools.",
-    ));
     if let Some(observation) = observation {
-        lines.push(fact(
+        fields.push((
             "Host",
             format!(
                 "{:?} / {:?}",
                 observation.host.platform, observation.host.architecture
             ),
+            Tone::Neutral,
         ));
         if let Some(error) = &observation.configuration_error {
-            lines.push(field("Config unavailable", error, Tone::Attention));
+            fields.push(("Config unavailable", error.clone(), Tone::Attention));
         }
     }
     if let Some(error) = &data.history_error {
-        lines.push(field("History unavailable", error, Tone::Attention));
+        fields.push(("History unavailable", error.clone(), Tone::Attention));
     }
+    lines.extend(ui::reader::fields(fields, align));
+    if app.loading_history {
+        lines.push(muted_note("Loading recovery history..."));
+    }
+    lines.push(muted_note(
+        "Templates, secrets, sync and Git writes need other tools.",
+    ));
     if let Some(error) = &data.files_error {
         lines.extend(error.lines().map(|line| note(line, Tone::Attention)));
     }
@@ -250,6 +264,20 @@ pub fn overview(frame: &mut Frame, area: Rect, app: &App) {
         app.details_scroll,
         true,
     );
+}
+
+fn path_text(path: &std::path::Path) -> String {
+    path.to_str()
+        .map_or_else(|| format!("{path:?}"), str::to_owned)
+}
+
+fn names<'a>(items: impl IntoIterator<Item = &'a String>) -> String {
+    let names = items.into_iter().map(String::as_str).collect::<Vec<_>>();
+    if names.is_empty() {
+        "None".into()
+    } else {
+        names.join(", ")
+    }
 }
 
 pub fn checks(frame: &mut Frame, area: Rect, app: &App) {
@@ -310,28 +338,17 @@ pub fn checks(frame: &mut Frame, area: Rect, app: &App) {
         }
 
         start_section(&mut lines, "Manifest and profiles");
-        lines.push(fact("Manifest", format!("{:?}", report.manifest)));
-        lines.push(fact(
-            "Effective profiles",
-            report
-                .active_profiles
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", "),
-        ));
+        lines.push(fact("Manifest", path_text(&report.manifest)));
+        lines.push(fact("Effective profiles", names(&report.active_profiles)));
         lines.push(fact("Base", "always active"));
-        lines.push(fact("Defaults", format!("{:?}", report.choices.defaults)));
-        lines.push(fact("Platform", format!("{:?}", report.choices.platform)));
-        lines.push(fact("Local", format!("{:?}", report.choices.local)));
-        let additions: Vec<_> = report
-            .active_profiles
-            .difference(&report.choices.mandatory)
-            .collect();
-        lines.push(fact("Extra profiles", format!("{additions:?}")));
+        lines.push(fact("Defaults", names(&report.choices.defaults)));
+        lines.push(fact("Platform", names(&report.choices.platform)));
+        lines.push(fact("Local", names(&report.choices.local)));
+        let additions = report.active_profiles.difference(&report.choices.mandatory);
+        lines.push(fact("Extra profiles", names(additions)));
         lines.push(fact(
             "Tool dependency order",
-            format!("{:?}", report.tool_dependency_order),
+            names(&report.tool_dependency_order),
         ));
         lines.push(fact("Format", report.schema));
     } else {
@@ -435,7 +452,10 @@ fn diagnostics(frame: &mut Frame, area: Rect, app: &App) {
     if let Some(registry) = registry {
         lines.push(fact(
             "Registered active ID",
-            format!("{:?}", registry.active_repository),
+            registry
+                .active_repository
+                .as_deref()
+                .unwrap_or("Not selected"),
         ));
     }
     if let Err(error) = &report.registry {
@@ -455,31 +475,40 @@ fn diagnostics(frame: &mut Frame, area: Rect, app: &App) {
         "Platform",
         format!("{:?} / {:?}", host.platform, host.architecture),
     ));
-    lines.push(fact("HOME", format!("{:?}", host.home)));
-    lines.push(fact("Config", format!("{:?}", host.config_dir)));
-    lines.push(fact("State", format!("{:?}", host.state_dir)));
+    lines.push(fact("HOME", path_text(&host.home)));
+    lines.push(fact("Config", path_text(&host.config_dir)));
+    lines.push(fact("State", path_text(&host.state_dir)));
     lines.push(fact(
         "Session file root",
-        format!(
-            "{:?}",
-            app.data
-                .as_ref()
-                .and_then(|d| d.repository.as_ref())
-                .or(app.repository.as_ref())
-        ),
+        app.data
+            .as_ref()
+            .and_then(|d| d.repository.as_deref())
+            .or(app.repository.as_deref())
+            .map_or_else(|| "Not selected".into(), path_text),
     ));
     lines.push(fact("Selected by", app.origin));
-    lines.push(fact("Git executable", format!("{:?}", app.git)));
-    lines.push(fact("Git session root", format!("{:?}", app.git_view.root)));
-    lines.push(fact("Uses file repository", app.git_view.follows_files));
-    start_section(&mut lines, "Limits");
-    lines.push(note(
-        "Files shows live state; check tools separately.",
-        Tone::Attention,
+    lines.push(match &app.git {
+        Ok(path) => fact("Git executable", path_text(path)),
+        Err(error) => field("Git executable", error, Tone::Attention),
+    });
+    lines.push(fact(
+        "Git session root",
+        app.git_view
+            .root
+            .as_deref()
+            .map_or_else(|| "Not selected".into(), path_text),
     ));
-    lines.push(note(
-        "Diagnostics shows host and path details.",
-        Tone::Neutral,
+    lines.push(fact(
+        "Uses file repository",
+        if app.git_view.follows_files {
+            "Yes"
+        } else {
+            "No"
+        },
+    ));
+    start_section(&mut lines, "Limits");
+    lines.push(muted_note(
+        "Files shows live state. Check tools separately.",
     ));
     lines.push(note(
         "Supported: local files, recovery, manifest checks and read-only Git.",

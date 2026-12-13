@@ -364,7 +364,7 @@ pub(crate) fn render(
         return None;
     };
     let Viewport { inner, body, split } = viewport;
-    canvas.line(inner, 1, "◇  Dort Recovery", Role::Heading);
+    canvas.line(inner, 1, "◇  Dort Recovery", Role::Brand);
     canvas.right(inner, 1, "SIMULATION", Role::Note);
     canvas.rule(inner, 2);
 

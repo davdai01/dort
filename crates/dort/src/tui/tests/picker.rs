@@ -7,7 +7,7 @@ use super::{
     views,
 };
 use crate::services::{CheckReport, ProfileChoices};
-use crate::tui::appearance::{CANVAS, INK};
+use crate::tui::appearance::{INK, SELECTION};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -164,12 +164,8 @@ fn profile_table_distinguishes_membership_focus_and_apply_without_changing_scope
         let b = terminal.backend().buffer();
         let i = b.content.iter().position(|c| c.symbol() == "›").unwrap();
         assert_eq!(b.content[i].fg, INK);
-        assert_eq!(b.content[i].bg, CANVAS);
-        assert!(
-            b.content[i]
-                .modifier
-                .contains(Modifier::BOLD | Modifier::REVERSED)
-        );
+        assert_eq!(b.content[i].bg, SELECTION);
+        assert_eq!(b.content[i].modifier, Modifier::BOLD);
         let screen = render(&app, w, h);
         assert!(super::tests::has_action(&app, "Apply additions"));
         for label in ["PROFILE", "MEMBERSHIP", "Mandatory"] {

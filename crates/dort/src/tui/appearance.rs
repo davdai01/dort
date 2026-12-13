@@ -34,18 +34,18 @@ impl TextRole {
     }
 }
 
-pub(super) const CANVAS: Color = Color::Rgb(0x13, 0x1c, 0x23);
-pub(super) const INK: Color = Color::Rgb(0xbe, 0xd1, 0xdf);
-pub(super) const SLATE: Color = Color::Rgb(0x16, 0x24, 0x2e);
-pub(super) const TEAL: Color = Color::Rgb(0x77, 0xe2, 0xcd);
-pub(super) const QUIET: Color = Color::Rgb(0x9d, 0xaf, 0xbd);
-pub(super) const SELECTION: Color = Color::Rgb(0x17, 0x36, 0x3c);
+pub(super) const CANVAS: Color = Color::Rgb(0x10, 0x19, 0x23);
+pub(super) const INK: Color = Color::Rgb(0xf3, 0xf7, 0xfc);
+pub(super) const SLATE: Color = Color::Rgb(0x17, 0x25, 0x34);
+pub(super) const TEAL: Color = Color::Rgb(0x70, 0xe4, 0xce);
+pub(super) const QUIET: Color = Color::Rgb(0x91, 0x99, 0xa3);
+pub(super) const SELECTION: Color = Color::Rgb(0x1e, 0x3b, 0x51);
 pub(super) const PRIMARY_INK: Color = Color::Rgb(0x0c, 0x22, 0x25);
-pub(super) const HEADING: Color = Color::Rgb(0x82, 0xdb, 0xea);
-pub(super) const LABEL: Color = Color::Rgb(0xbb, 0xab, 0xea);
-pub(super) const SUCCESS: Color = Color::Rgb(0x9b, 0xda, 0xa8);
-pub(super) const WARNING: Color = Color::Rgb(0xf1, 0xca, 0x81);
-pub(super) const BLOCKER: Color = Color::Rgb(0xff, 0xa7, 0xa6);
+pub(super) const HEADING: Color = Color::Rgb(0x91, 0xca, 0xff);
+pub(super) const LABEL: Color = Color::Rgb(0x84, 0xa8, 0xc5);
+pub(super) const SUCCESS: Color = Color::Rgb(0xa9, 0xdf, 0x99);
+pub(super) const WARNING: Color = Color::Rgb(0xf6, 0xc5, 0x75);
+pub(super) const BLOCKER: Color = Color::Rgb(0xff, 0x96, 0x95);
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 enum ColorDepth {
@@ -58,15 +58,17 @@ enum ColorDepth {
 impl ColorDepth {
     fn map(self, color: Color) -> Color {
         match (self, color) {
+            (Self::Indexed, INK) => Color::Indexed(255),
             (Self::Indexed, Color::Rgb(r, g, b)) => indexed([r, g, b]),
             (Self::Basic, Color::Rgb(..)) => match color {
-                CANVAS | SLATE | SELECTION | PRIMARY_INK => Color::Black,
+                CANVAS | SLATE | PRIMARY_INK => Color::Black,
+                SELECTION => Color::DarkGray,
+                LABEL | QUIET => Color::Gray,
                 HEADING | TEAL => Color::LightCyan,
-                LABEL => Color::LightMagenta,
                 SUCCESS => Color::LightGreen,
                 WARNING => Color::LightYellow,
                 BLOCKER => Color::LightRed,
-                _ => Color::Cyan,
+                _ => Color::White,
             },
             _ => color,
         }
@@ -167,6 +169,9 @@ impl Appearance {
                     cell.modifier.insert(Modifier::UNDERLINED);
                 } else if Some(cell.fg) == success.fg {
                     cell.modifier.insert(Modifier::BOLD);
+                }
+                if cell.bg == SELECTION {
+                    cell.modifier.insert(Modifier::REVERSED);
                 }
                 cell.fg = Color::Reset;
                 cell.bg = Color::Reset;

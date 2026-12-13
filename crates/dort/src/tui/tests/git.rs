@@ -322,10 +322,7 @@ fn git_selection_uses_raw_identity_across_refresh_and_compact_search_is_visible(
     }
     key(&mut app, KeyCode::Enter);
     let screen = render(&app, 100, 30);
-    assert!(
-        screen.contains("second\\u{202e}")
-            && screen.contains("Original path: Some(\"old\\nname\")")
-    );
+    assert!(screen.contains("second\\u{202e}") && screen.contains("Original path: \"old\\nname\""));
     key(&mut app, KeyCode::Esc);
     assert!(render(&app, 48, 14).contains("› second\\u{202e}"));
     key(&mut app, KeyCode::Char('/'));
