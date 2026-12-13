@@ -13,7 +13,7 @@ Dort is experimental. Keep a backup outside the repository before [adopting your
 
 A failed or interrupted write can leave a private record and block later writes. Never delete recovery state to bypass a warning. Use **Recovery** or `dort recovery list` to inspect the record and review the options it offers. Recovery checks the current files before it acts and refuses files that no longer match. Dort never resumes on its own.
 
-**Rollback** can undo eligible file or declaration changes. Reviewing generated recovery checks what already happened and never publishes or replaces a file. See [History and recovery commands](commands-recovery.md) for both cases.
+Open **Recovery > History** to undo an eligible file or tool declaration change. For an earlier file, use **Recovery > Backups** to [copy a backup](commands-recovery.md#copy-a-backup) to a new path. Reviewing an interrupted generated update checks what happened without replacing the file.
 
 An install can leave packages or other partial changes behind. Closing a record only acknowledges it after a fresh check. For an unfinished environment run, use [the environment recovery steps](commands.md#environment). Dort cannot roll back package installs.
 

@@ -98,7 +98,24 @@ fn catalog_finds_retained_adoption_template_and_secret_copies() {
         assert!(metadata.is_file());
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
     }
+    assert!(
+        catalog
+            .rows
+            .iter()
+            .any(|b| b.kind() == Kind::Template && b.context().ends_with("templates/sample.jinja"))
+    );
     assert!(original.is_symlink());
+    let row = catalog
+        .rows
+        .iter()
+        .find(|b| b.kind() == Kind::OriginalFile)
+        .unwrap();
+    let managed = f.host.home.join("not-yet-deployed");
+    let reviewed = backups::preview(&f.host, row.clone(), &managed).unwrap();
+    fs::write(&manifest, "schema=1\n[[files]]\nid='other'\nsource='files/other'\ntarget='~/not-yet-deployed'\nmode='link'\n").unwrap();
+    assert!(backups::copy(&f.host, reviewed.approve()).is_err());
+    assert!(backups::preview(&f.host, row.clone(), &managed).is_err());
+    assert!(!managed.exists());
     assert_eq!(fs::read(root.join(template)).unwrap(), b"updated template");
     assert_eq!(fs::read(stored_secret).unwrap(), bytes);
 }

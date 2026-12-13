@@ -156,6 +156,18 @@ fn folders(catalog: &mut Catalog, root: &Path, mut add: impl FnMut(&mut Catalog,
     }
 }
 
+fn template_origin(slot: &Path) -> Option<PathBuf> {
+    let dir = PrivateDir::open(slot, false).ok()??;
+    let bytes = journal::read_bytes(&dir, "origin.json").ok()?;
+    let path: PathBuf = serde_json::from_slice(&bytes).ok()?;
+    (path.starts_with("templates")
+        && path.components().count() > 1
+        && path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_))))
+    .then_some(path)
+}
+
 pub fn catalog(host: &HostContext) -> Result<Catalog> {
     let mut catalog = Catalog {
         rows: Vec::new(),
@@ -181,14 +193,13 @@ pub fn catalog(host: &HostContext) -> Result<Catalog> {
             &mut catalog,
             &root.join("template-edits"),
             |catalog, slot| {
+                let context = template_origin(&slot).map_or_else(
+                    || format!("Templates in {}", repo.root.display()),
+                    |path| repo.root.join(path).display().to_string(),
+                );
                 for name in ["previous-entry", "removed", "reviewed-before"] {
                     let count = catalog.rows.len();
-                    catalog.note(
-                        slot.join(name),
-                        Kind::Template,
-                        format!("Templates in {}", repo.root.display()),
-                        None,
-                    );
+                    catalog.note(slot.join(name), Kind::Template, context.clone(), None);
                     if catalog.rows.len() != count {
                         break;
                     }
@@ -326,14 +337,22 @@ fn journal_copies(
         }
         Some(5 | 6) => {
             let j = tool_journal::Journal::open(host, id, tx)?;
-            let manifest = j.record.header.manifest;
-            if let Some(hash) = manifest.sha256 {
-                add(
-                    &j.directory,
-                    "manifest.backup",
-                    &manifest.path,
+            let header = j.record.header;
+            if let Some(hash) = header.manifest.sha256 {
+                let change = match header.change {
+                    None => "adding",
+                    Some(crate::tools::declaration::Change::Edit) => "editing",
+                    Some(crate::tools::declaration::Change::Remove) => "removing",
+                };
+                catalog.note(
+                    j.directory.path.join("manifest.backup"),
                     Kind::Manifest,
-                    hash,
+                    format!(
+                        "Before {change} {} in {}",
+                        header.tool.id,
+                        header.manifest.path.display()
+                    ),
+                    Some(hash),
                 );
             }
         }
@@ -408,6 +427,7 @@ impl Preview {
 pub struct Approval(Preview);
 
 fn target_parent(host: &HostContext, path: &Path) -> Result<ParentHandle> {
+    observation::validate_output_path(path)?;
     let local = LocalConfig::load(host)?;
     let protected = [&host.state_dir, &host.config_dir]
         .into_iter()
@@ -418,7 +438,7 @@ fn target_parent(host: &HostContext, path: &Path) -> Result<ParentHandle> {
     }
     for root in protected {
         let existing = observation::inspect(root, false)?;
-        if path.starts_with(root)
+        if crate::pins::overlap(path, root)
             || existing.fingerprint.is_some_and(|fp| {
                 handle
                     .parents
@@ -432,19 +452,36 @@ fn target_parent(host: &HostContext, path: &Path) -> Result<ParentHandle> {
         }
     }
     if path.components().any(|part| {
-        part.as_os_str()
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .starts_with(".dort-")
+        let name = part.as_os_str().to_string_lossy();
+        name.eq_ignore_ascii_case(".git") || name.to_ascii_lowercase().starts_with(".dort-")
     }) {
         return Err(invalid(
-            "Choose a path outside Dort's private working folders.",
+            "Choose a path outside Git and Dort's private folders.",
         ));
     }
     match fs::statat(&handle.directory, &handle.name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(_) => return Err(invalid("That path already exists. Choose a new file name.")),
         Err(Errno::NOENT) => {}
         Err(error) => return Err(io_error("check copy destination", path, error)),
+    }
+    for repo in local.repositories.values() {
+        let manifest_path = repo.root.join("dort.toml");
+        if observation::inspect(&manifest_path, false)?.kind == observation::Kind::Missing {
+            continue;
+        }
+        let (manifest, _) = observation::read_manifest(&manifest_path)?;
+        let targets = manifest
+            .files
+            .iter()
+            .map(|f| &f.target)
+            .chain(manifest.secrets.iter().map(|s| &s.target));
+        for target in targets {
+            if crate::pins::overlap(path, &host.target_path(target, Some(&repo.root))?) {
+                return Err(invalid(
+                    "Dort manages this path. Choose a separate file for the copy.",
+                ));
+            }
+        }
     }
     Ok(handle)
 }
