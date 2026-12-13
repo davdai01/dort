@@ -954,11 +954,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     ui::design::Tone::Attention,
                 );
             } else if !app.status.as_str().is_empty() && app.form_page().is_none() {
-                ui::chrome_prose(
-                    frame,
-                    bottom_line(&mut body),
-                    app.status.as_str(),
-                    ui::design::Tone::Neutral.style(),
+                let area = bottom_line(&mut body);
+                let text = ui::chrome_text(app.status.as_str());
+                frame.render_widget(
+                    Paragraph::new(ui::chrome_clip(&text, area.width))
+                        .style(ui::design::Tone::Neutral.style()),
+                    area,
                 );
             }
         }

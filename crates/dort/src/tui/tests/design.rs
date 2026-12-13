@@ -881,6 +881,92 @@ fn report_wraps_trusted_glyphs_at_terminal_cell_boundaries() {
     assert_eq!(b[(2, 1)].symbol(), "e\u{301}");
 }
 #[test]
+fn report_wraps_words_across_styles_and_preserves_the_guarded_tail() {
+    use super::input::Hits;
+    use ratatui::{
+        style::Style,
+        text::{Line, Span, Text},
+    };
+    use ui::reader::{Reader, ReviewScroll, ReviewStage};
+
+    let report = Text::from(vec![
+        Line::raw("  Check profiles now"),
+        Line::from(vec![
+            Span::raw("Use "),
+            Span::styled("regis", Style::new().fg(Color::Red)),
+            Span::styled("tration", Style::new().fg(Color::Green)),
+            Span::raw(" today"),
+        ]),
+        Line::raw(""),
+        Line::raw("  /settings/界e\u{301}/tail-long-token"),
+    ]);
+    let mut terminal = Terminal::new(TestBackend::new(12, 4)).unwrap();
+    let hits = Hits::default();
+    let scroll = ReviewScroll::default();
+    let stage = ReviewStage::Changes;
+    let draw = |terminal: &mut Terminal<TestBackend>| {
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                hits.begin(area);
+                Reader::new(&hits).review(frame, area, None, &report, stage, &scroll);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let row = |buffer: &Buffer, y| -> String {
+        (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect()
+    };
+    let first = draw(&mut terminal);
+    assert_eq!(row(&first, 0), "  Check     ");
+    assert_eq!(row(&first, 1), "profiles now");
+    assert_eq!(row(&first, 2), "Use         ");
+    assert_eq!(row(&first, 3), "registration");
+    assert_eq!(first[(4, 3)].fg, Color::Red);
+    assert_eq!(first[(5, 3)].fg, Color::Green);
+    assert_eq!(hits.review_end(stage), Some(5));
+    assert!(!hits.review_tail_drawn(stage));
+
+    scroll.key(&hits, stage, KeyCode::PageDown);
+    assert_eq!(row(&draw(&mut terminal), 0), " today      ");
+    assert!(!hits.review_tail_drawn(stage));
+
+    scroll.key(&hits, stage, KeyCode::End);
+    assert!(!hits.review_tail_drawn(stage));
+    let tail = draw(&mut terminal);
+    assert_eq!(row(&tail, 0), "            ");
+    assert_eq!(row(&tail, 1), "  /settings/");
+    assert_eq!(tail[(0, 2)].symbol(), "界");
+    assert_eq!(
+        (2..12).map(|x| tail[(x, 2)].symbol()).collect::<String>(),
+        "e\u{301}/tail-lon"
+    );
+    assert_eq!(row(&tail, 3), "g-token     ");
+    assert!(hits.review_tail_drawn(stage));
+
+    terminal.backend_mut().resize(10, 4);
+    assert_ne!(draw(&mut terminal), tail);
+    assert!(!hits.review_tail_drawn(stage));
+    scroll.key(&hits, stage, KeyCode::End);
+    let resized = draw(&mut terminal);
+    assert_eq!(row(&resized, 3), "n         ");
+    assert!(hits.review_tail_drawn(stage));
+}
+#[test]
+fn compact_status_marks_cell_truncation_and_keeps_metadata_escaped() {
+    let mut app = App::new(false);
+    app.status = format!("{}界e\u{301}\u{1b}\n界remaining", "a".repeat(34)).into();
+    let compact = render(&app, 48, 14);
+    assert!(compact.contains("界 e\u{301}\\u{1b}\\n..."), "{compact}");
+    assert!(!compact.contains('�'));
+    assert!(!compact.contains('\u{1b}'));
+    assert!(!compact.contains("remaining"));
+    let wide = render(&app, 80, 24);
+    assert!(wide.contains("界 e\u{301}\\u{1b}\\n界 remaining"), "{wide}");
+}
+#[test]
 fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagnosis() {
     use dort_core::journal::Phase;
     for (schema, phase, problem) in [
@@ -923,8 +1009,8 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
             }
             all.push_str(&cells);
             for value in [
-                "Repository ID: ",
-                "Operation ID: ",
+                "Repository ID:",
+                "Operation ID:",
                 "Saved steps: 7",
                 "Integrity:",
                 "Recovery checks current paths",
@@ -934,7 +1020,9 @@ fn recovery_details_keep_full_ids_and_guards_inspectable_without_mutating_diagno
                 assert!(all.contains(value), "full typed detail {value} at {w}x{h}");
             }
             let flat: String = all.chars().filter(|c| !c.is_whitespace()).collect();
-            assert!(flat.contains(&"a".repeat(64)));
+            for label in ["RepositoryID:", "OperationID:"] {
+                assert!(flat.contains(&format!("{label}{}", "a".repeat(64))));
+            }
             assert!(!all.contains('\u{1b}'));
             app.details_scroll = u16::MAX;
             let end = render(&app, w, h);

@@ -319,40 +319,83 @@ pub fn report(
 pub fn text_view(frame: &mut Frame, inner: Rect, body: Text<'static>, offset: u16) {
     text_view_at(frame, inner, &body, usize::from(offset));
 }
-pub fn text_view_at(
-    frame: &mut Frame,
-    inner: Rect,
-    body: &Text<'static>,
-    offset: usize,
-) -> VisibleRows {
-    let width = usize::from(inner.width).max(1);
-    let mut lines = Vec::new();
+fn row_prefix(mut pieces: impl Iterator<Item = (usize, bool)>, width: usize) -> usize {
+    let mut len = 0;
+    let mut used = 0;
+    let mut break_len = 0;
+    let mut break_cells = 0;
+    while let Some((cells, space)) = pieces.next() {
+        if len > 0 && used + cells > width {
+            if !space && break_len != 0 {
+                let mut word_cells = used - break_cells + cells;
+                while word_cells <= width {
+                    match pieces.next() {
+                        Some((cells, false)) => word_cells += cells,
+                        _ => return break_len,
+                    }
+                }
+            }
+            return len;
+        }
+        len += 1;
+        used += cells;
+        if space {
+            break_len = len;
+            break_cells = used;
+        }
+    }
+    len
+}
+
+fn visual_rows<'a>(body: &'a Text<'_>, width: usize) -> Vec<Line<'a>> {
+    let mut rows = Vec::new();
     for line in &body.lines {
         if let [span] = line.spans.as_slice()
             && span.content.bytes().all(|byte| matches!(byte, b' '..=b'~'))
             && !span.content.is_empty()
         {
             let style = body.style.patch(line.style).patch(span.style);
-            lines.extend((0..span.content.len()).step_by(width).map(|start| {
-                let end = (start + width).min(span.content.len());
-                Line::styled(&span.content[start..end], style)
-            }));
+            let mut text = span.content.as_ref();
+            while text.len() > width {
+                let end = row_prefix(text.bytes().map(|byte| (1, byte == b' ')), width);
+                let (row, rest) = text.split_at(end);
+                rows.push(Line::styled(row, style));
+                text = rest;
+            }
+            rows.push(Line::styled(text, style));
             continue;
         }
-        let mut row = Vec::new();
-        let mut used = 0;
-        for grapheme in line.styled_graphemes(body.style) {
-            let span = Span::styled(grapheme.symbol, grapheme.style);
-            let cells = span.width();
-            if used > 0 && used + cells > width {
-                lines.push(Line::from(std::mem::take(&mut row)));
-                used = 0;
+        let graphemes: Vec<_> = line.styled_graphemes(body.style).collect();
+        let mut remaining = graphemes.as_slice();
+        loop {
+            let end = row_prefix(
+                remaining
+                    .iter()
+                    .map(|g| (g.symbol.width(), g.symbol == " ")),
+                width,
+            );
+            let (row, rest) = remaining.split_at(end);
+            rows.push(Line::from(
+                row.iter()
+                    .map(|g| Span::styled(g.symbol, g.style))
+                    .collect::<Vec<_>>(),
+            ));
+            if rest.is_empty() {
+                break;
             }
-            used += cells;
-            row.push(span);
+            remaining = rest;
         }
-        lines.push(Line::from(row));
     }
+    rows
+}
+
+pub fn text_view_at(
+    frame: &mut Frame,
+    inner: Rect,
+    body: &Text<'static>,
+    offset: usize,
+) -> VisibleRows {
+    let lines = visual_rows(body, usize::from(inner.width).max(1));
     let end = lines.len().saturating_sub(usize::from(inner.height));
     let start = offset.min(end);
     frame.render_widget(

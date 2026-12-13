@@ -344,9 +344,9 @@ impl App {
         if data.history_error.is_some() {
             self.status = "Recovery unavailable. Write status unknown. r retries.".into();
         } else if identity.is_some() && position.is_none() {
-            self.status = "The selected operation is gone. Showing the nearest row.".into();
+            self.status = "Operation gone. Showing the nearest row.".into();
         } else {
-            self.status = "Recovery refreshed. Each preview checks current files.".into();
+            self.status = "Recovery refreshed. Previews recheck files.".into();
         }
         self.selected = position
             .unwrap_or(self.selected)
@@ -374,7 +374,7 @@ impl App {
         self.shell.overlay = Some(crate::tui::shell::Overlay::HostValues(Box::new(
             crate::tui::host_values::Page::new(&values),
         )));
-        self.status = "Host values read from this computer. Esc returns to Generated.".into();
+        self.status = "Host values loaded. Esc returns to Generated.".into();
 
         None
     }
@@ -435,8 +435,7 @@ impl App {
                 self.status = "Paths validated. Dry run did not save settings.".into();
             } else {
                 self.tools_view.settings_saved();
-                self.status =
-                    "Tool settings saved on this host. Check installed to refresh status.".into();
+                self.status = "Host settings saved. Run Check installed.".into();
             }
         }
         None
@@ -544,9 +543,9 @@ impl App {
                 .position(|c| &c.entry.path == path)
         });
         if old_path.is_some() && position.is_none() {
-            self.status = "Selected candidate disappeared; showing nearest remaining row.".into();
+            self.status = "Candidate disappeared. Showing nearest row.".into();
         } else {
-            self.status = "Discovery loaded; review each candidate before adoption.".into();
+            self.status = "Discovery loaded; review before adoption.".into();
         }
         self.candidate_selected = position
             .unwrap_or(self.candidate_selected)
@@ -616,7 +615,7 @@ impl App {
                     _ if pending.adoption() => {
                         "Review all mappings; Adopt all approves this exact set once."
                     }
-                    _ => "Review effects before confirming this exact change.",
+                    _ => "Review effects before confirming.",
                 }
                 .into();
                 self.preview = Some(Preview {
