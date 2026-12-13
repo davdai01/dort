@@ -72,7 +72,7 @@ fn short(action: Action) -> &'static str {
         Action::Adopt => "Manual adopt",
         Action::Keep => "Unmanage",
         Action::Remove => "Delete link",
-        Action::Rollback => "Rollback",
+        Action::Rollback => "Undo",
         Action::Resume => "Resume",
         Action::Abandon => "Abandon",
         Action::CheckCurrent => "Check repository",

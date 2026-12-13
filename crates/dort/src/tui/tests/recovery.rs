@@ -48,6 +48,7 @@ pub(super) fn row(
         problem: problem.map(str::to_owned),
         valid_checkpoints: 3,
         summary: operation.map(|operation| Summary {
+            updated: None,
             operation,
             targets: vec![repository.clone()],
             repository,

@@ -144,7 +144,7 @@ impl Activity {
             Task::Init { .. } => "Preview create/attach",
             Task::Files(_) => "Prepare file review",
             Task::Batch(request) => batch_label(request.action()),
-            Task::Rollback(..) => "Preview guarded rollback",
+            Task::Rollback(..) => "Review undo",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Check Git status",
             Task::Versions(_) => "Read pinned versions",
@@ -524,11 +524,8 @@ impl Activity {
                 vec![("New file", preview.target().display().to_string())],
             ),
             Pending::Rollback(preview) => (
-                "Rollback",
-                vec![
-                    ("Repository ID", preview.repository_id.clone()),
-                    ("Operation ID", preview.transaction_id.clone()),
-                ],
+                "Undo operation",
+                vec![("Action", preview.title().to_owned())],
             ),
             Pending::Bootstrap(preview) => (
                 match preview.action {

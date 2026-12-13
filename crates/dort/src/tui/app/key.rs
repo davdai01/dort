@@ -928,9 +928,8 @@ impl App {
                 self.history.search = Default::default();
                 self.history.viewport = Default::default();
                 self.history.region = Region::Queue;
-                self.selected = 0;
+                self.selected = self.visible_history_rows().first().copied().unwrap_or(0);
                 self.details_scroll = 0;
-                self.clamp_history_selection();
                 if ch == 'v' {
                     return Some(Task::Backups);
                 }

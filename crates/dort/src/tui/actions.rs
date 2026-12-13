@@ -633,18 +633,22 @@ impl Pending {
                     ""
                 }
             ),
-            Self::Rollback(preview) => format!(
-                "Roll back operation\nRepository ID: {}\nOperation ID: {}\nHistory head: {}\nPaths:\n{}\n\nThis reverses the recorded changes if they still match. Later edits can block it. Private backups stay.",
-                preview.repository_id,
-                preview.transaction_id,
-                preview.journal_head_sha256,
-                preview
-                    .effects
-                    .iter()
-                    .map(|p| format!("- {p:?}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ),
+            Self::Rollback(preview) => {
+                let mut text = preview.title().to_owned();
+                if preview.changes().is_empty() {
+                    text.push_str("\nNo live files will change.");
+                } else {
+                    text.push_str("\n\nChanges to undo if still in place:\n");
+                    text.push_str(&preview.changes().join("\n"));
+                }
+                if matches!(preview.journal_schema, 5 | 6) {
+                    text.push_str(
+                        "\n\nDort restores the entire previous dort.toml. Installed packages stay.",
+                    );
+                }
+                text.push_str("\nPrivate backups stay.");
+                text
+            }
             Self::Bootstrap(preview) => format!(
                 "{} repository setup\nRepository: {:?}\nRepository ID: {}\nOperation ID: {}\nHistory head: {}\nRepository published: {}\nRegistration published: {}\nEffects:\n- {}\n\nAbandon keeps the published repository, registration and private files.\nResume continues the saved setup; later changes can block it. Finish or abandon it before another create or attach. Existing dotfiles stay in place.",
                 match preview.action {
@@ -1009,7 +1013,7 @@ impl Approved {
             Self::Rollback(approval, tid) => {
                 let lock = WriterLock::acquire(host)?;
                 recovery::execute_with_observer(host, &lock, approval, observer)?;
-                ("Rollback", Some(tid), None)
+                ("Undo operation", Some(tid), None)
             }
             Self::Bootstrap(approval, tid) => {
                 let lock = WriterLock::acquire(host)?;

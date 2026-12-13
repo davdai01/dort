@@ -746,6 +746,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
         .and_then(|b| serde_json::from_slice::<Envelope>(&b).ok())
         .and_then(|e| serde_json::from_str::<HeaderSchema>(&e.payload).ok());
     use crate::recovery::{Operation, Summary};
+    let updated = directory.file.metadata().and_then(|m| m.modified()).ok();
     let (mut row, summary) = match schema.map(|header| header.schema) {
         Some(2) => {
             use crate::lifecycle_journal::Action as Legacy;
@@ -753,6 +754,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
             (
                 row,
                 r.map(|r| Summary {
+                    updated,
                     operation: Operation::Files(match r.header.action {
                         Legacy::Apply => crate::batch::Action::Apply,
                         Legacy::Keep => crate::batch::Action::Keep,
@@ -773,6 +775,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
             (
                 row,
                 r.map(|r| Summary {
+                    updated,
                     operation: Operation::Setup,
                     repository: r.repository().to_owned(),
                     targets: vec![r.repository().to_owned()],
@@ -784,6 +787,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
             (
                 row,
                 r.map(|r| Summary {
+                    updated,
                     operation: Operation::Files(r.header.action),
                     repository: r.header.repository,
                     targets: r
@@ -800,6 +804,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
             (
                 row,
                 r.map(|r| Summary {
+                    updated,
                     operation: Operation::Tool {
                         id: r.header.tool.id,
                         change: r.header.change,
@@ -814,6 +819,7 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
             (
                 row,
                 r.map(|r| Summary {
+                    updated,
                     operation: Operation::Files(crate::batch::Action::Adopt),
                     repository: r.header.repository,
                     targets: vec![r.header.destination.path],

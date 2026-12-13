@@ -158,6 +158,16 @@ fn details(app: &App) -> Text<'static> {
         field("Status", &format!("[{status}]"), tone),
     ];
     if let Some(summary) = &row.summary {
+        if let Some(seconds) = summary
+            .updated
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        {
+            lines.push(field(
+                "Updated",
+                &age(seconds.as_secs() as i64),
+                Tone::Neutral,
+            ));
+        }
         lines.push(field(
             "Repository",
             &summary.repository.display().to_string(),
@@ -260,7 +270,7 @@ fn backup_details(app: &App) -> Text<'static> {
             &row.source().display().to_string(),
             Tone::Neutral,
         ),
-        field("Modified", &age(row), Tone::Neutral),
+        field("Modified", &age(row.modified_unix_seconds()), Tone::Neutral),
         Line::raw("Review a copy to a new path. Existing files stay in place."),
     ];
     if row.kind() == backups::Kind::EncryptedSecret {
@@ -269,12 +279,12 @@ fn backup_details(app: &App) -> Text<'static> {
     Text::from(lines)
 }
 
-fn age(row: &backups::Backup) -> String {
+fn age(modified: i64) -> String {
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |elapsed| elapsed.as_secs() as i64);
-    let seconds = now.saturating_sub(row.modified_unix_seconds());
-    if row.modified_unix_seconds() <= 0 || seconds < 0 {
+    let seconds = now.saturating_sub(modified);
+    if modified <= 0 || seconds < 0 {
         "Unknown".into()
     } else if seconds < 60 {
         "Just now".into()
@@ -282,6 +292,8 @@ fn age(row: &backups::Backup) -> String {
         format!("{} min ago", seconds / 60)
     } else if seconds < 86400 {
         format!("{} hr ago", seconds / 3600)
+    } else if seconds < 172800 {
+        "1 day ago".into()
     } else {
         format!("{} days ago", seconds / 86400)
     }
@@ -555,15 +567,29 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         ui::text_view(frame, inner, Text::raw(empty), 0);
         return;
     }
-    let narrow = list.width < 39;
-    let collection = Collection::new(
-        [
-            Constraint::Length(if narrow { 13 } else { 20 }),
-            Constraint::Min(9),
-            Constraint::Length(if narrow { 0 } else { 11 }),
+    let widths = match (page, list.width) {
+        (Page::History, ..=44) => [
+            Constraint::Length(11),
+            Constraint::Min(6),
+            Constraint::Length(9),
         ],
+        (_, ..=38) => [
+            Constraint::Length(13),
+            Constraint::Min(9),
+            Constraint::Length(0),
+        ],
+        _ => [
+            Constraint::Length(20),
+            Constraint::Min(9),
+            Constraint::Length(11),
+        ],
+    };
+    let collection = Collection::new(
+        widths,
         Header::Heading(if page == Page::Backups {
             ["KIND", "SAVED FROM", "MODIFIED"]
+        } else if page == Page::History {
+            ["ACTION", "TARGET", "UNDO"]
         } else {
             ["ACTION", "TARGET", "STATUS"]
         }),
@@ -577,15 +603,23 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             [
                 row.kind().label().to_owned(),
                 ui::inline(&queue_path(row.context())),
-                age(row),
+                age(row.modified_unix_seconds()),
             ]
         } else {
             let row = &data.expect("loaded recovery").history[i];
-            [
-                kind(row).into(),
-                ui::inline(&target(row)),
-                status(row).0.into(),
-            ]
+            let state = if page == Page::History
+                && row.phase == Some(Phase::Completed)
+                && row.problem.is_none()
+            {
+                match &row.actions.undo {
+                    Eligibility::Available { .. } => "Available",
+                    Eligibility::Unavailable(_) => "Blocked",
+                    Eligibility::NotChecked => "N/A",
+                }
+            } else {
+                status(row).0
+            };
+            [kind(row).into(), ui::inline(&target(row)), state.into()]
         };
         (i, Row::new(cells))
     });

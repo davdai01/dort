@@ -693,14 +693,16 @@ pub(crate) fn rollback_preview(
     host: &HostContext,
     repository: &str,
     tx: &str,
-) -> Result<(String, Vec<PathBuf>)> {
+) -> Result<(String, Vec<crate::recovery::UndoEffect>)> {
     let j = Journal::open(host, repository, tx)?;
     validate_scope(host, &j)?;
     let effects = if matches!(j.record.phase, Phase::Preparing | Phase::RolledBack) {
         vec![]
     } else {
         validate_layout(host, &j)?;
-        vec![j.record.header.manifest.path.clone()]
+        vec![crate::recovery::UndoEffect::manifest(
+            &j.record.header.manifest.path,
+        )]
     };
     Ok((
         journal::digest(journal::encode(&j.record)?.as_bytes()),

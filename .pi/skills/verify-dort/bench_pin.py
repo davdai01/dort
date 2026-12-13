@@ -53,8 +53,12 @@ def run(binary, count, history, out):
                 assert any(target.name.encode() in line and b'Pinned' in line
                            for line in session.screen.text().splitlines())
             out.with_suffix('.managed').write_bytes(session.screen.text())
-            session.press(b'r', b'Recovery / All repositories')
-            session.wait(b'Pinn Completed')
+            session.press(b'r', b'Recovery /')
+            if b'Interruptions' in session.screen.text():
+                session.press(b'h', b'Change pinned')
+                session.wait(b'N/A')
+            else:
+                session.wait(b'Pinn Completed')
             out.with_suffix('.history').write_bytes(session.screen.text())
             session.send(b'q')
             session.finish()

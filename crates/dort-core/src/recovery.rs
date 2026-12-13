@@ -42,6 +42,7 @@ impl Operation {
 
 #[derive(Debug)]
 pub struct Summary {
+    pub updated: Option<std::time::SystemTime>,
     pub operation: Operation,
     pub repository: PathBuf,
     pub targets: Vec<PathBuf>,
@@ -106,14 +107,52 @@ pub fn check_actions(host: &HostContext, rows: &mut [journal::Diagnosis]) {
                     row.actions.undo = Eligibility::Unavailable(error.to_string());
                     continue;
                 }
-                row.actions.undo = effects(preview_row(host, row).map(|p| {
-                    p.effects
-                        .into_iter()
-                        .map(|path| path.display().to_string())
-                        .collect()
-                }));
+                row.actions.undo = effects(preview_row(host, row).map(|p| p.changes));
             }
             None => {}
+        }
+    }
+}
+
+pub(crate) fn changed(path: &std::path::Path, manifest: bool) -> Error {
+    if manifest {
+        Error::Invalid("dort.toml or its saved copy changed. Review the current mapping in Files. Use Backups for a separate copy.".into())
+    } else {
+        Error::Invalid(format!(
+            "{path:?} or its saved copy changed. Check the file before continuing."
+        ))
+    }
+}
+
+pub(crate) struct UndoEffect {
+    path: PathBuf,
+    action: &'static str,
+}
+
+impl UndoEffect {
+    pub(crate) fn manifest(path: &std::path::Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            action: "Restore dort.toml",
+        }
+    }
+
+    pub(crate) fn file(
+        before: &crate::observation::Entry,
+        staged: &crate::observation::Entry,
+    ) -> Self {
+        use crate::observation::Kind;
+        let action = match (&before.kind, &staged.kind) {
+            (Kind::Regular, _) => "Restore file",
+            (Kind::Symlink, _) => "Restore link",
+            (Kind::Missing, Kind::Directory) => "Remove empty folder",
+            (Kind::Missing, Kind::Symlink) => "Remove link",
+            (Kind::Missing, _) => "Remove file",
+            _ => "Restore previous state",
+        };
+        Self {
+            path: before.path.clone(),
+            action,
         }
     }
 }
@@ -128,7 +167,21 @@ pub struct Preview {
     pub effects: Vec<PathBuf>,
     pub journal_head_sha256: String,
     #[serde(skip)]
+    title: String,
+    #[serde(skip)]
+    changes: Vec<String>,
+    #[serde(skip)]
     binding: String,
+}
+
+impl Preview {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn changes(&self) -> &[String] {
+        &self.changes
+    }
 }
 
 pub struct Approval(Preview);
@@ -173,7 +226,28 @@ fn preview_row(host: &HostContext, diagnosis: &journal::Diagnosis) -> Result<Pre
             ));
         }
     };
+    let title = match diagnosis.summary.as_ref().map(|s| &s.operation) {
+        Some(Operation::Tool { id, change }) => {
+            use crate::tools::declaration::Change;
+            match change {
+                None => format!("Remove the declaration for {id}"),
+                Some(Change::Edit) => format!("Restore the previous declaration for {id}"),
+                Some(Change::Remove) => format!("Restore the declaration for {id}"),
+            }
+        }
+        Some(operation) => format!("Undo: {}", operation.label()),
+        None => "Undo operation".into(),
+    };
+    let (effects, changes) = effects
+        .into_iter()
+        .map(|effect| {
+            let description = format!("{}: {:?}", effect.action, effect.path);
+            (effect.path, description)
+        })
+        .unzip();
     let mut report = Preview {
+        title,
+        changes,
         schema: 1,
         preview_only: true,
         repository_id: repository_id.into(),

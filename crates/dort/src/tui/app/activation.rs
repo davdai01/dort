@@ -468,6 +468,7 @@ impl App {
                 }
                 if entering_recovery {
                     self.history.page = crate::tui::recovery::Page::Interruptions;
+                    self.history.search = Default::default();
                     self.history.region = Region::Queue;
                     self.clamp_history_selection();
                     if !self.loading_history

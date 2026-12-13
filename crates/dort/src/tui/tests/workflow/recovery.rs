@@ -191,7 +191,11 @@ fn recovery_lock_failure_needs_new_preview_and_confirmation_not_replayed_approva
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
     let text = &app.preview.as_ref().unwrap().text;
-    assert!(text.contains("History head:") && text.contains("Paths:"));
+    assert!(
+        text.contains("Remove link") && text.contains(".editor"),
+        "{text}"
+    );
+    assert!(!text.contains("History head:"));
     let task = approve(&mut app);
     let lock = WriterLock::acquire(&fixture.host).unwrap();
     run_task(&mut app, &fixture, task);
@@ -334,13 +338,15 @@ fn selected_schema_one_rollback_withdraws_source_into_private_storage() {
     assert_eq!(app.history_selection().unwrap().journal_schema, Some(1));
     let task = key(&mut app, KeyCode::Char('b')).unwrap();
     run_task(&mut app, &fixture, task);
-    assert!(
-        app.preview
-            .as_ref()
-            .unwrap()
-            .text
-            .contains("Roll back operation")
-    );
+    let review = &app.preview.as_ref().unwrap().text;
+    for effect in [
+        "Restore file",
+        "Restore dort.toml",
+        "Remove file",
+        "files/new-settings",
+    ] {
+        assert!(review.contains(effect), "{review}");
+    }
     let task = approve(&mut app);
     run_task(&mut app, &fixture, task);
     assert!(!target.is_symlink());

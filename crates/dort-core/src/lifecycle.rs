@@ -589,8 +589,9 @@ fn applied(j: &Journal, op: &Operation) -> Result<bool> {
             Ok(true)
         }
         Progress::Undone if before => Ok(false),
-        _ => Err(Error::Invalid(
-            "lifecycle guard mismatch (file, stage or parent edited); recovery refused".into(),
+        _ => Err(crate::recovery::changed(
+            &live.path,
+            op.role == Role::Manifest,
         )),
     }
 }
@@ -608,15 +609,19 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
     for w in &h.watches {
         let source = observation::inspect_link_file(&w.source.path, true)?;
         if !same(&w.source, &source, true) {
-            return Err(Error::Invalid(
-                "repository source edited; lifecycle/recovery refused".into(),
-            ));
+            return Err(Error::Invalid(format!(
+                "The repository file {:?} changed. Review it in Files before continuing.",
+                source.path
+            )));
         }
         check_parents(j, &source)?;
         if !wire::changed(h, w) {
             let current = observation::inspect_link_file(&w.destination.path, true)?;
             if !same(&w.destination, &current, true) {
-                return Err(Error::Invalid("unchanged mapping drifted".into()));
+                return Err(Error::Invalid(format!(
+                    "The destination {:?} changed. Review it in Files before continuing.",
+                    current.path
+                )));
             }
             check_parents(j, &current)?;
         }
@@ -624,7 +629,7 @@ fn validate_layout(host: &HostContext, j: &Journal) -> Result<()> {
     if h.action == Action::Apply {
         let manifest = observation::read_manifest(&h.manifest.path)?.1;
         if !same(&h.manifest, &manifest, true) {
-            return Err(Error::Invalid("manifest edited since approval".into()));
+            return Err(crate::recovery::changed(&manifest.path, true));
         }
         check_parents(j, &manifest)?;
     }
@@ -881,7 +886,7 @@ pub(crate) fn rollback_preview(
     host: &HostContext,
     repository_id: &str,
     transaction_id: &str,
-) -> Result<(String, Vec<PathBuf>)> {
+) -> Result<(String, Vec<crate::recovery::UndoEffect>)> {
     let j = Journal::open(host, repository_id, transaction_id)?;
     validate_scope(host, &j)?;
     if !matches!(j.record.phase, Phase::Preparing | Phase::RolledBack) {
@@ -895,7 +900,13 @@ pub(crate) fn rollback_preview(
             .iter()
             .rev()
             .filter(|o| o.progress != Progress::Undone)
-            .map(|o| o.before.path.clone())
+            .map(|o| {
+                if o.role == Role::Manifest {
+                    crate::recovery::UndoEffect::manifest(&o.before.path)
+                } else {
+                    crate::recovery::UndoEffect::file(&o.before, &o.staged)
+                }
+            })
             .collect()
     };
     Ok((

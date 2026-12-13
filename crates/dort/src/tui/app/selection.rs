@@ -122,7 +122,8 @@ impl App {
             .as_ref()
             .filter(|d| d.history_error.is_none())
             .map(|d| {
-                d.history
+                let mut visible: Vec<_> = d
+                    .history
                     .iter()
                     .enumerate()
                     .filter(|(_, row)| {
@@ -130,7 +131,13 @@ impl App {
                             && recovery::matches(&self.history.search, row)
                     })
                     .map(|(i, _)| i)
-                    .collect()
+                    .collect();
+                if self.history.page == Page::History {
+                    visible.sort_by_key(|&i| {
+                        std::cmp::Reverse(d.history[i].summary.as_ref().and_then(|s| s.updated))
+                    });
+                }
+                visible
             })
             .unwrap_or_default()
     }
