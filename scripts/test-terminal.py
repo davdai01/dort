@@ -469,6 +469,63 @@ def guarded_effects(binary):
             print('PASS guarded effects', mode, flush=True)
 
 
+def apply_status(binary):
+    with tempfile.TemporaryDirectory(prefix='dort-apply-status-') as temporary:
+        base = Path(temporary).resolve()
+        for initially_linked in (False, True):
+            home, repo = base / str(initially_linked) / 'h', base / str(initially_linked) / 'r'
+            home.mkdir(parents=True, mode=0o700)
+            (repo / '.git').mkdir(parents=True)
+            source = repo / 'source'
+            source.write_text('disposable settings\n')
+            targets = [home / f'.file-{index}' for index in range(8)]
+            manifest = 'schema=1\n'
+            for index, target in enumerate(targets):
+                manifest += (f"[[files]]\nid='file-{index}'\nsource='source'\n"
+                             f"target='~/{target.name}'\nmode='link'\n")
+                if initially_linked:
+                    target.symlink_to(source)
+            (repo / 'dort.toml').write_text(manifest)
+            identity = hashlib.sha256(os.fsencode(repo)).hexdigest()
+            config = home / '.config/dort'
+            config.mkdir(parents=True, mode=0o700)
+            local = config / 'local.toml'
+            local.write_text(f'schema=1\nactive_repository="{identity}"\n'
+                             f'[repositories."{identity}"]\nroot={json.dumps(str(repo))}\n')
+            local.chmod(0o600)
+            env = {'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config'),
+                   'XDG_STATE_HOME': str(home / '.local/state'), 'PATH': '/no-external-programs',
+                   'TERM': 'xterm-256color', 'LANG': 'C.UTF-8'}
+            expected_changes = 8 if initially_linked else 0
+            with Session([binary, '--repo', str(repo), 'tui'], env, (24, 120)) as session:
+                session.wait(b'loaded.')
+                before = re.search(rb'Needs apply:\s+(\d+)', session.screen.text())
+                assert before and int(before[1]) == 8 - expected_changes
+                print('Before review: Needs apply:', int(before[1]), flush=True)
+                for target in targets:
+                    if initially_linked:
+                        target.unlink()
+                    else:
+                        target.symlink_to(source)
+                session.press(b'a', f'Files to change: {expected_changes}'.encode())
+                session.wait(f'Already up to date: {8 - expected_changes}'.encode())
+                print('Apply review: Files to change:', expected_changes, flush=True)
+                session.send(b'\x1b')
+                session.send(b'o')
+                session.wait(b'Dort / Overview')
+                session.settle()
+                after = re.search(rb'Needs apply:\s+(\d+)', session.screen.text())
+                assert after, session.screen.text()
+                print('After review: Needs apply:', int(after[1]), flush=True)
+                assert int(after[1]) == expected_changes, session.screen.text()
+                session.send(b'q')
+                session.finish()
+            assert all(target.is_symlink() != initially_linked for target in targets)
+            assert source.read_text() == 'disposable settings\n'
+            assert not (home / '.local/state').exists()
+            print('PASS apply review updates file status', flush=True)
+
+
 def run():
     screen = Screen((2, 20))
     screen.feed(b"Git executes\x1b[")
@@ -478,6 +535,7 @@ def run():
     binary = artifact(["build", "-p", "dort"], "binary")
     probe = artifact(["test", "-p", "dort", "--bin", "dort", "--no-run"], "test")
     guarded_effects(binary)
+    apply_status(binary)
     with tempfile.TemporaryDirectory(prefix="dort-terminal-") as temporary:
         base = Path(temporary).resolve()
         home = base / "home"
@@ -1723,5 +1781,7 @@ def run():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--guarded-effects"]:
         guarded_effects(artifact(["build", "-p", "dort"], "binary"))
+    elif sys.argv[1:] == ["--apply-status"]:
+        apply_status(artifact(["build", "-p", "dort"], "binary"))
     else:
         run()

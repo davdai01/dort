@@ -371,3 +371,74 @@ fn correct_apply_is_noop_and_keep_retains_source() {
     );
     assert!(fixture.root.join("source").is_file());
 }
+
+#[test]
+fn apply_review_corrects_stale_file_counts_without_writing() {
+    fn field(screen: &str, label: &str) -> String {
+        screen
+            .lines()
+            .find_map(|line| line.split_once(label))
+            .and_then(|(_, value)| value.split_whitespace().next())
+            .unwrap_or_else(|| panic!("{label:?} missing in:\n{screen}"))
+            .to_owned()
+    }
+    fn overview(app: &mut App) -> (String, String) {
+        key(app, KeyCode::Char('o'));
+        let screen = crate::tui::tests::render(app, 120, 36);
+        (field(&screen, "Linked:"), field(&screen, "Needs apply:"))
+    }
+    for linked_at_load in [false, true] {
+        let fixture = Fixture::new(true);
+        let source = fixture.root.join("source");
+        let target = fixture.host.home.join(".editor");
+        if linked_at_load {
+            std::os::unix::fs::symlink(&source, &target).unwrap();
+        }
+        let mut app = App::new(false);
+        app.repository = Some(fixture.root.clone());
+        run_task(&mut app, &fixture, Task::Refresh);
+        let linked = ("1".to_owned(), "0".to_owned());
+        let pending = ("0".to_owned(), "1".to_owned());
+        let (stale, fresh, state, other, changes) = if linked_at_load {
+            (linked, pending, "Needs apply", "Linked", "1")
+        } else {
+            (pending, linked, "Linked", "Needs apply", "0")
+        };
+        assert_eq!(overview(&mut app), stale);
+
+        if linked_at_load {
+            fs::remove_file(&target).unwrap();
+        } else {
+            std::os::unix::fs::symlink(&source, &target).unwrap();
+        }
+        key(&mut app, KeyCode::Char('f'));
+        let task = key(&mut app, KeyCode::Char('a')).unwrap();
+        assert!(matches!(task, Task::Files(Request::Apply)));
+        run_task(&mut app, &fixture, task);
+        let review = crate::tui::tests::render(&app, 120, 36);
+        assert!(review.contains("Apply file links"), "{review}");
+        assert_eq!(field(&review, "Files to change:"), changes, "{review}");
+        key(&mut app, KeyCode::Esc);
+        assert!(app.preview.is_none());
+
+        assert_eq!(overview(&mut app), fresh);
+        key(&mut app, KeyCode::Char('f'));
+        let files = crate::tui::tests::render(&app, 120, 36);
+        let row = files
+            .lines()
+            .find(|line| line.contains("[ ] .editor"))
+            .unwrap_or_else(|| panic!("{files}"));
+        assert!(row.contains(state) && !row.contains(other), "{files}");
+        let reloaded = actions::load(&fixture.host, Some(&fixture.root)).unwrap();
+        assert_eq!(app.data.as_ref().unwrap().files, reloaded.files);
+        assert_eq!(
+            fs::read_link(&target).ok(),
+            (!linked_at_load).then_some(source)
+        );
+        assert!(
+            dort_core::journal::diagnose(&fixture.host)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

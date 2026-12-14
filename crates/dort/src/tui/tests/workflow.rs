@@ -1962,6 +1962,12 @@ fn pin_and_switch_use_verified_results_without_reloading_the_repository() {
         );
         key(&mut app, KeyCode::Esc);
     }
+    run_task(&mut app, &f, Task::Files(Request::Apply));
+    key(&mut app, KeyCode::Esc);
+    let cached = app.data.as_ref().unwrap();
+    assert_eq!(cached.files, actions::load(&f.host, None).unwrap().files);
+    assert_eq!(cached.managed[0].state, "Linked");
+    assert_eq!(cached.managed[1].state, "Pinned");
 }
 
 #[test]
