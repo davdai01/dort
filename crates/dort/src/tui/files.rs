@@ -270,17 +270,16 @@ impl App {
         if !self.inventory.managed_marks.is_empty() {
             return Some(self.inventory.managed_marks.clone());
         }
-        if self.tab != super::app::Tab::Files || self.files_page != Page::Managed {
-            return None;
+        if self.tab == super::app::Tab::Files && self.files_page == Page::Managed {
+            let row = self.selected_managed_row()?;
+            if row.mode == FileMode::Link
+                && row.outcome.is_some()
+                && self.visible_file_rows().contains(&self.selected)
+            {
+                return Some(std::iter::once(row.id.clone()).collect());
+            }
         }
-        let row = self.selected_managed_row()?;
-        if row.mode != FileMode::Link
-            || row.outcome.is_none()
-            || !self.visible_file_rows().contains(&self.selected)
-        {
-            return None;
-        }
-        Some(std::iter::once(row.id.clone()).collect())
+        None
     }
 
     pub(super) fn template_selected(&self) -> bool {

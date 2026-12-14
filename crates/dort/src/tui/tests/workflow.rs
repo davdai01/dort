@@ -2092,6 +2092,9 @@ fn handoff_takeover_from_blocked_apply_reviews_and_keeps_unselected_links() {
     }
     let mut app = onboarding_app(&f, false);
     super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
+    key(&mut app, KeyCode::Char(' '));
+    assert!(app.inventory.managed_marks.contains("editor"));
+    key(&mut app, KeyCode::Char('o'));
     let task = key(&mut app, KeyCode::Char('a')).unwrap();
     run_task(&mut app, &f, task);
     let screen = super::tests::render(&app, 110, 30);
@@ -2131,6 +2134,7 @@ fn handoff_takeover_from_blocked_apply_reviews_and_keeps_unselected_links() {
         fs::read_link(f.host.home.join(".editor")).unwrap(),
         old.join("source")
     );
+    key(&mut app, KeyCode::Char('f'));
     let task = key(&mut app, KeyCode::Char('L')).unwrap();
     run_task(&mut app, &f, task);
     let task = approve(&mut app);
