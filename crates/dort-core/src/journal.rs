@@ -741,6 +741,9 @@ fn diagnose_one(path: &Path, id: &str, name: &std::ffi::OsStr) -> Diagnosis {
     let Ok(Some(directory)) = PrivateDir::open(&path.join(txid), false) else {
         return invalid(txid, "unsafe transaction directory");
     };
+    if crate::handoff_journal::is_handoff(&directory) {
+        return crate::handoff_journal::diagnose(&directory, id, txid);
+    }
     if crate::pin_journal::is_pin(&directory) {
         return crate::pin_journal::diagnose(&directory, id, txid);
     }

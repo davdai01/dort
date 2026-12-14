@@ -23,3 +23,12 @@ If Dort reports a conflict at the destination, read the reason in the file's det
 - To change a live file's contents, edit the repository source. Live links use those edits immediately. To keep a link at an approved commit instead, see [Update pinned files from Git](sync.md).
 - To change its profiles or required tools, select the row in **Managed** and choose **Edit file mapping**. Saving changes the mapping only. To change a live link's source or destination, unmanage it first, then add the new mapping. If you kept a local file at the intended destination, move it aside before applying the new link or adopt it instead.
 - To stop managing a link, select it in **Managed** and use **F2 More**. **Unmanage** removes the mapping and leaves a regular local copy in place of the link. **Delete link** removes the mapping and link without leaving a local copy. Both keep the repository source. Review the destination before approving.
+
+## Move links between repositories
+
+Use these workflows when an older repository and a newer one list the same Home paths. Both review before writing, keep the repository files, manifest and registration in place, and can be undone from **Recovery**.
+
+- **Unmanage an old repository.** Select the old repository in **Overview**, open **F2 More**, and choose **Unmanage repository**. Review every installed link, including inactive profiles, and any skipped entries with reasons. Dort copies the bytes currently in use to regular Home files. For a pinned link this is the retained pinned version, not newer checkout bytes. Only pins replaced by the copied links are released.
+- **Take over links in a new repository.** Open **Files / Managed** for the new repository, select an active link mapping, or mark the ones you want with `Space`. Choose **Take over links** (`L`). In a blocked **Apply** review, press `L` to review the selected or marked links, or **Esc** to go back and change marks. Check each previous and proposed link, whether the contents match, differ or cannot be compared, any blocked rows, and the exact pins released. Unselected pins and other mappings stay with the old repository. Ordinary **Apply** for the remaining files is unchanged.
+
+Approval is separate from review. Read to the end, press `y` to write, or `Esc` to cancel with nothing changed.

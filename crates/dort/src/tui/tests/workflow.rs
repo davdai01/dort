@@ -2064,3 +2064,138 @@ fn unregistered_manifest_repair_opens_a_draft_and_requires_diff_approval() {
     assert!(!f.host.local_config_path().exists());
     assert!(!f.host.home.join(".editor").exists());
 }
+
+#[test]
+fn handoff_takeover_from_blocked_apply_reviews_and_keeps_unselected_links() {
+    let f = Fixture::new(true);
+    let old = f.root.clone();
+    fs::write(old.join("keep"), "old keep\n").unwrap();
+    fs::write(
+        old.join("dort.toml"),
+        "schema=1\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\n[[files]]\nid='keep'\nsource='keep'\ntarget='~/.keep'\nmode='link'\n",
+    )
+    .unwrap();
+    let new = old.parent().unwrap().join("replacement");
+    fs::create_dir_all(new.join(".git")).unwrap();
+    fs::write(new.join("source"), "new editor\n").unwrap();
+    fs::write(new.join("keep"), "new keep\n").unwrap();
+    fs::write(
+        new.join("dort.toml"),
+        "schema=1\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\n[[files]]\nid='keep'\nsource='keep'\ntarget='~/.keep'\nmode='link'\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(old.join("source"), f.host.home.join(".editor")).unwrap();
+    std::os::unix::fs::symlink(old.join("keep"), f.host.home.join(".keep")).unwrap();
+    {
+        let lock = WriterLock::acquire(&f.host).unwrap();
+        RepositoryRegistry::register(&f.host, &lock, &new).unwrap();
+    }
+    let mut app = onboarding_app(&f, false);
+    super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
+    key(&mut app, KeyCode::Char(' '));
+    assert!(app.inventory.managed_marks.contains("editor"));
+    key(&mut app, KeyCode::Char('o'));
+    let task = key(&mut app, KeyCode::Char('a')).unwrap();
+    run_task(&mut app, &f, task);
+    let screen = super::tests::render(&app, 110, 30);
+    assert!(screen.contains("Apply file links") && screen.contains("Blocked files: 2"));
+    assert!(super::tests::has_action(&app, "Take over links"));
+    let task = app
+        .key(
+            KeyEvent::new(KeyCode::Char('L'), KeyModifiers::NONE),
+            110,
+            30,
+        )
+        .expect("L from blocked Apply opens the handover review");
+    run_task(&mut app, &f, task);
+    let preview = app.preview.as_ref().unwrap();
+    for label in [
+        "Take over links",
+        "Released pins: None",
+        "Previous link:",
+        "Proposed link:",
+        "Comparison: Different contents",
+        "Release pin: None",
+    ] {
+        assert!(preview.text.contains(label), "{label}\n{}", preview.text);
+    }
+    assert!(preview.text.contains("editor:") && !preview.text.contains("keep:"));
+    assert_eq!(
+        fs::read_link(f.host.home.join(".editor")).unwrap(),
+        old.join("source")
+    );
+    assert_eq!(
+        fs::read_link(f.host.home.join(".keep")).unwrap(),
+        old.join("keep")
+    );
+    assert!(key(&mut app, KeyCode::Esc).is_none());
+    assert!(app.preview.is_none());
+    assert_eq!(
+        fs::read_link(f.host.home.join(".editor")).unwrap(),
+        old.join("source")
+    );
+    key(&mut app, KeyCode::Char('f'));
+    let task = key(&mut app, KeyCode::Char('L')).unwrap();
+    run_task(&mut app, &f, task);
+    let task = approve(&mut app);
+    run_task(&mut app, &f, task);
+    assert_eq!(
+        fs::read_link(f.host.home.join(".editor")).unwrap(),
+        new.join("source")
+    );
+    assert_eq!(
+        fs::read_link(f.host.home.join(".keep")).unwrap(),
+        old.join("keep")
+    );
+}
+
+#[test]
+fn overview_more_unmanage_repository_reviews_skips_and_copies_inactive_link() {
+    let f = Fixture::new(true);
+    fs::write(f.root.join("inactive"), "inactive settings\n").unwrap();
+    fs::write(
+        f.root.join("dort.toml"),
+        "schema=1\n[profiles]\navailable=['dev']\n[[files]]\nid='editor'\nsource='source'\ntarget='~/.editor'\nmode='link'\n[[files]]\nid='inactive'\nsource='inactive'\ntarget='~/.inactive'\nmode='link'\nprofiles=['dev']\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(f.root.join("inactive"), f.host.home.join(".inactive")).unwrap();
+    let mut app = onboarding_app(&f, false);
+    assert!(key(&mut app, KeyCode::F(2)).is_none());
+    let menu = app.more.as_ref().expect("More is open");
+    assert!(
+        menu.items
+            .iter()
+            .any(|item| { item.action.label == "Unmanage repository" && item.reason.is_none() })
+    );
+    assert!(key(&mut app, KeyCode::Esc).is_none());
+    let task = app
+        .activate(super::shell::Action::UnmanageRepository)
+        .expect("Overview More action prepares the handoff review");
+    run_task(&mut app, &f, task);
+    let preview = app
+        .preview
+        .as_ref()
+        .unwrap_or_else(|| panic!("no preview: {:?}", app.error));
+    for label in [
+        "Unmanage repository",
+        "Verified links: 1",
+        "Skipped entries: 1",
+        "Copy installed file to a regular file",
+        "Blocker: No installed Home link.",
+    ] {
+        assert!(preview.text.contains(label), "{label}\n{}", preview.text);
+    }
+    assert!(f.host.home.join(".inactive").is_symlink());
+    let task = approve(&mut app);
+    run_task(&mut app, &f, task);
+    assert!(f.host.home.join(".inactive").is_file());
+    assert_eq!(
+        fs::read(f.host.home.join(".inactive")).unwrap(),
+        b"inactive settings\n"
+    );
+    assert_eq!(
+        fs::read(f.root.join("inactive")).unwrap(),
+        b"inactive settings\n"
+    );
+    assert!(!f.host.home.join(".editor").exists());
+}

@@ -1,5 +1,8 @@
 //! File reviews built from typed plans.
-use dort_core::planner::{Effect, Outcome, Plan, Request, UnmanageMode};
+use dort_core::{
+    handoff::{self, Comparison, Preview as HandoffPreview, Row as HandoffRow},
+    planner::{Effect, Outcome, Plan, Request, UnmanageMode},
+};
 use std::fmt::Write;
 
 pub(super) fn file_action(request: &Request) -> &'static str {
@@ -160,6 +163,127 @@ fn describe_effect(text: &mut String, effect: &Effect) {
         ),
         Effect::RemoveDestination { target } => writeln!(text, "  Remove link: {target:?}"),
     };
+}
+
+fn path_or_unavailable(path: Option<&std::path::Path>) -> String {
+    path.map_or_else(|| "Unavailable".into(), |path| path.display().to_string())
+}
+
+fn comparison_label(comparison: Option<&Comparison>) -> &'static str {
+    match comparison {
+        Some(Comparison::Same) => "Same contents",
+        Some(Comparison::Different) => "Different contents",
+        Some(Comparison::Unavailable) => "Unavailable (previous file could not be read)",
+        None => "Not compared",
+    }
+}
+
+fn handoff_row(text: &mut String, action: handoff::Action, row: &HandoffRow) {
+    let _ = writeln!(text, "{}:", row.id);
+    let _ = writeln!(
+        text,
+        "  Home link: {}",
+        path_or_unavailable(row.target.as_deref())
+    );
+    match action {
+        handoff::Action::Unmanage => {
+            let _ = writeln!(
+                text,
+                "  Installed link: {}",
+                path_or_unavailable(row.previous.as_deref())
+            );
+            let _ = writeln!(
+                text,
+                "  Previous repository: {}",
+                path_or_unavailable(row.owner.as_deref())
+            );
+            if row.blocker.is_none() {
+                if let Some(commit) = &row.release {
+                    let _ = writeln!(
+                        text,
+                        "  Action: Copy retained pinned version to a regular file"
+                    );
+                    let _ = writeln!(text, "  Release pin: {}", commit.as_str());
+                } else {
+                    let _ = writeln!(text, "  Action: Copy installed file to a regular file");
+                }
+            }
+        }
+        handoff::Action::TakeOver => {
+            let _ = writeln!(
+                text,
+                "  Previous link: {}",
+                path_or_unavailable(row.previous.as_deref())
+            );
+            let _ = writeln!(
+                text,
+                "  Proposed link: {}",
+                path_or_unavailable(row.proposed.as_deref())
+            );
+            let _ = writeln!(
+                text,
+                "  Previous repository: {}",
+                path_or_unavailable(row.owner.as_deref())
+            );
+            if row.blocker.is_none() {
+                let _ = writeln!(text, "  Action: Link to new repository");
+            }
+            let _ = writeln!(
+                text,
+                "  Comparison: {}",
+                comparison_label(row.comparison.as_ref())
+            );
+            match &row.release {
+                Some(commit) => {
+                    let _ = writeln!(text, "  Release pin: {}", commit.as_str());
+                }
+                None => {
+                    let _ = writeln!(text, "  Release pin: None");
+                }
+            }
+        }
+    }
+    if let Some(blocker) = &row.blocker {
+        let _ = writeln!(text, "  Blocker: {blocker}");
+    }
+    text.push('\n');
+}
+
+pub(super) fn handoff_report(preview: &HandoffPreview) -> String {
+    let rows = preview.rows();
+    let verified = rows.iter().filter(|row| row.blocker.is_none()).count();
+    let skipped = rows.len().saturating_sub(verified);
+    let releases = rows
+        .iter()
+        .filter_map(|row| {
+            row.release
+                .as_ref()
+                .map(|commit| format!("{} at {}", row.id, commit.as_str()))
+        })
+        .collect::<Vec<_>>();
+    let mut text = format!(
+        "{}\nVerified links: {verified}\nSkipped entries: {skipped}\nReleased pins: {}\n",
+        preview.action().label(),
+        if releases.is_empty() {
+            "None".to_owned()
+        } else {
+            releases.join(", ")
+        }
+    );
+    if !preview.blockers().is_empty() {
+        text.push_str("\nNeeds attention:\n");
+        for blocker in preview.blockers() {
+            let _ = writeln!(text, "Blocker: {blocker}");
+        }
+    }
+    if !rows.is_empty() {
+        text.push_str("\nLinks:\n");
+        for row in rows {
+            handoff_row(&mut text, preview.action(), row);
+        }
+    }
+    text.push_str("The repository files, manifest, registration and history stay in place.\n");
+    text
 }
 
 pub fn effects_report(report: &str) -> String {

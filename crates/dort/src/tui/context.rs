@@ -62,6 +62,7 @@ pub fn entries(app: &App) -> Vec<Entry> {
                 ToggleMark,
             ],
             vec![
+                TakeOverLinks,
                 Remove,
                 KeepId,
                 RemoveId,

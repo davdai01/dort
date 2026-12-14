@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub enum Operation {
     Files(crate::batch::Action),
     Setup,
+    Handoff(crate::handoff::Action),
     Tool {
         id: String,
         change: Option<crate::tools::declaration::Change>,
@@ -24,6 +25,7 @@ impl Operation {
             Self::Files(Action::Apply) => "Apply files",
             Self::Files(Action::Keep) => "Stop managing (keep files)",
             Self::Files(Action::Remove) => "Stop managing (remove files)",
+            Self::Handoff(action) => action.label(),
             Self::Setup => "Set up repository",
             Self::Tool {
                 change: Some(Change::Edit),
@@ -84,8 +86,21 @@ pub fn check_actions(host: &HostContext, rows: &mut [journal::Diagnosis]) {
         }
     }
     let mut pin_guard = None;
+    let handoff_guard = rows
+        .iter()
+        .find(|r| r.journal_schema == Some(crate::handoff_journal::SCHEMA) && r.blocks_writes())
+        .map(|r| (r.repository_id.clone(), r.transaction_id.clone()));
     for row in rows {
         if row.problem.is_some() || row.phase == Some(journal::Phase::RolledBack) {
+            continue;
+        }
+        if let Some((repository, transaction)) = &handoff_guard
+            && (row.journal_schema != Some(crate::handoff_journal::SCHEMA)
+                || row.repository_id != *repository
+                || row.transaction_id != *transaction)
+        {
+            row.actions.undo =
+                Eligibility::Unavailable("Finish the interrupted repository handoff first.".into());
             continue;
         }
         match row.summary.as_ref().map(|s| &s.operation) {
@@ -134,6 +149,13 @@ impl UndoEffect {
         Self {
             path: path.to_owned(),
             action: "Restore dort.toml",
+        }
+    }
+
+    pub(crate) fn pins(path: &std::path::Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            action: "Restore released pins",
         }
     }
 
@@ -195,14 +217,25 @@ impl Approval {
 }
 
 pub fn preview(host: &HostContext, repository_id: &str, transaction_id: &str) -> Result<Preview> {
-    let diagnosis = journal::diagnose(host)?
-        .into_iter()
+    let history = journal::diagnose(host)?;
+    let diagnosis = history
+        .iter()
         .find(|d| d.repository_id == repository_id && d.transaction_id == transaction_id)
         .ok_or_else(|| Error::Invalid("unknown transaction".into()))?;
+    if let Some(blocking) = history.iter().find(|row| {
+        row.journal_schema == Some(crate::handoff_journal::SCHEMA) && row.blocks_writes()
+    }) && (diagnosis.journal_schema != Some(crate::handoff_journal::SCHEMA)
+        || diagnosis.repository_id != blocking.repository_id
+        || diagnosis.transaction_id != blocking.transaction_id)
+    {
+        return Err(Error::Invalid(
+            "Finish the interrupted repository handoff first.".into(),
+        ));
+    }
     if diagnosis.problem.is_none() && diagnosis.journal_schema != Some(7) {
         crate::pin_journal::guard_pending(host)?;
     }
-    preview_row(host, &diagnosis)
+    preview_row(host, diagnosis)
 }
 
 fn preview_row(host: &HostContext, diagnosis: &journal::Diagnosis) -> Result<Preview> {
@@ -218,6 +251,9 @@ fn preview_row(host: &HostContext, diagnosis: &journal::Diagnosis) -> Result<Pre
         1 => adoption::rollback_preview(host, repository_id, transaction_id)?,
         2 => lifecycle::rollback_preview(host, repository_id, transaction_id)?,
         4 => crate::batch_execution::rollback_preview(host, repository_id, transaction_id)?,
+        crate::handoff_journal::SCHEMA => {
+            crate::handoff_journal::rollback_preview(host, repository_id, transaction_id)?
+        }
         7 => crate::pin_journal::rollback_preview(host, repository_id, transaction_id)?,
         5 | 6 => crate::tools::declaration::rollback_preview(host, repository_id, transaction_id)?,
         _ => {
@@ -296,6 +332,12 @@ pub fn execute_with_observer(
         4 => crate::batch::rollback(
             host,
             lock,
+            &fresh.repository_id,
+            &fresh.transaction_id,
+            observer,
+        ),
+        crate::handoff_journal::SCHEMA => crate::handoff_journal::rollback(
+            host,
             &fresh.repository_id,
             &fresh.transaction_id,
             observer,

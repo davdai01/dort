@@ -495,7 +495,7 @@ pub struct Plan {
     pub warnings: Vec<String>,
 }
 
-fn regular(entry: &Entry, label: &str, user_id: u32, blockers: &mut Vec<String>) {
+pub(crate) fn regular(entry: &Entry, label: &str, user_id: u32, blockers: &mut Vec<String>) {
     if entry.kind != Kind::Regular {
         blockers.push(format!(
             "{label} must be a regular file (found {:?})",

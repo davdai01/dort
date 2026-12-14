@@ -100,7 +100,7 @@ fn owned_directory(path: &Path) -> Result<PrivateDir> {
     PrivateDir::open(path, false)?.ok_or_else(|| invalid("Missing private pin operation folder"))
 }
 
-fn observe(path: &Path, record_file: bool) -> Result<Entry> {
+pub(crate) fn observe(path: &Path, record_file: bool) -> Result<Entry> {
     let mut entry = observation::inspect(path, false)?.stable_parents();
     if record_file && entry.kind == Kind::Regular {
         let dir = owned_directory(path.parent().unwrap())?;
@@ -199,6 +199,51 @@ pub(crate) fn diagnose(
         actions: Default::default(),
         problem: result.err().map(|err| err.to_string()),
     }
+}
+
+pub(crate) struct LiveSwitch {
+    pub id: String,
+    pub after: Entry,
+    pub source: PathBuf,
+}
+
+pub(crate) fn switched_links(
+    host: &HostContext,
+    repository_id: &str,
+    repository: &Path,
+    transaction_id: &str,
+) -> Result<Vec<LiveSwitch>> {
+    if !journal::valid_id(transaction_id) {
+        return Ok(Vec::new());
+    }
+    let directory =
+        owned_directory(&journal::transactions(host, repository_id)?.join(transaction_id))?;
+    let (record, _, phase) = load(&directory, repository_id, transaction_id)?;
+    if phase != Phase::Completed || record.repository != repository {
+        return Ok(Vec::new());
+    }
+    validate_record(host, &directory, &record)?;
+    let Transition::SwitchToLive { source } = &record.transition else {
+        return Ok(Vec::new());
+    };
+    let links = record
+        .steps
+        .iter()
+        .filter_map(|step| {
+            let id = step.id.clone()?;
+            let after = Entry {
+                path: step.before.path.clone(),
+                parents: step.before.parents.clone(),
+                ..step.stage.clone()
+            };
+            Some(LiveSwitch {
+                id,
+                after,
+                source: source.path.clone(),
+            })
+        })
+        .collect();
+    Ok(links)
 }
 
 pub(crate) fn has_completion_marker(host: &HostContext, id: &str) -> Result<bool> {
@@ -513,32 +558,39 @@ fn exchange(directory: &PrivateDir, step: &Step, index: usize, undo: bool) -> Re
     } else {
         RenameFlags::EXCHANGE
     };
-    let result = if undo && step.before.kind == Kind::Missing {
-        fs::renameat_with(
-            &live.directory,
-            &live.name,
-            &staged.directory,
-            &staged.name,
-            flags,
-        )
-    } else {
-        fs::renameat_with(
-            &staged.directory,
-            &staged.name,
-            &live.directory,
-            &live.name,
-            flags,
-        )
-    };
-    result.map_err(|e| io_error("exchange pin link or record", &step.before.path, e))?;
-    live.directory
-        .sync_all()
-        .map_err(|e| io_error("sync pin target folder", &step.before.path, e))?;
-    directory.sync()?;
+    exchange_entries(
+        directory,
+        &step.before.path,
+        &live,
+        &staged,
+        flags,
+        undo && step.before.kind == Kind::Missing,
+    )?;
     if applied_entry(directory, step, index)?.is_some() == undo {
         return Err(invalid("Pin operation did not reach its reviewed state"));
     }
     Ok(())
+}
+
+pub(crate) fn exchange_entries(
+    directory: &PrivateDir,
+    path: &Path,
+    live: &observation::ParentHandle,
+    staged: &observation::ParentHandle,
+    flags: RenameFlags,
+    withdraw: bool,
+) -> Result<()> {
+    let (from, to) = if withdraw {
+        (live, staged)
+    } else {
+        (staged, live)
+    };
+    fs::renameat_with(&from.directory, &from.name, &to.directory, &to.name, flags)
+        .map_err(|e| io_error("exchange link or record", path, e))?;
+    live.directory
+        .sync_all()
+        .map_err(|e| io_error("sync target folder", path, e))?;
+    directory.sync()
 }
 
 fn check_after_sources(host: &HostContext, record: &Record) -> Result<()> {

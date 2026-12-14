@@ -649,6 +649,19 @@ impl App {
             {
                 return Some(Task::Files(Request::Apply));
             }
+            Action::UnmanageRepository => {
+                return Some(Task::ReviewHandoff(
+                    crate::tui::actions::HandoffRequest::UnmanageRepository,
+                ));
+            }
+            Action::TakeOverLinks => {
+                let ids = self.handoff_ids()?;
+                self.preview = None;
+                self.hits.invalidate_review();
+                return Some(Task::ReviewHandoff(
+                    crate::tui::actions::HandoffRequest::TakeOverLinks { ids },
+                ));
+            }
             Action::Keep | Action::Remove
                 if self.tab == Tab::Files && self.files_page == FilesPage::Managed =>
             {

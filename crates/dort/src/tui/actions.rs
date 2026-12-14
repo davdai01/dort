@@ -12,7 +12,7 @@ use dort_core::{
         UpdateLocation, UpdateOutcome, pending_conversion, pending_update,
         recover_reviewed_conversion, recover_reviewed_update,
     },
-    journal,
+    handoff, journal,
     local::LocalConfig,
     model::FileMode,
     planner::{self, Plan, Request, UnmanageMode},
@@ -553,6 +553,7 @@ fn recovery_notice<T>(result: Result<Option<T>>) -> Option<std::result::Result<T
 
 pub enum Pending {
     Sync(sync::Preview),
+    Handoff(Box<handoff::Preview>),
     Secret(crate::services::secrets::Prepared),
     AddSecret(PathBuf, Box<dort_core::manifest_edit::Preview>),
     DeleteSecret(Box<dort_core::secrets::removal::Preview>),
@@ -584,6 +585,7 @@ impl Pending {
     pub fn report(&self) -> Result<String> {
         Ok(match self {
             Self::Sync(preview) => preview.human(),
+            Self::Handoff(preview) => super::review::handoff_report(preview),
             Self::Secret(prepared) => crate::services::secrets::review(prepared),
             Self::AddSecret(_, preview) => preview.human(),
             Self::DeleteSecret(preview) => crate::services::presentation::safe(&preview.human()),
@@ -668,6 +670,7 @@ impl Pending {
     pub fn confirmation_label(&self) -> &'static str {
         match self {
             Self::Sync(preview) => preview.label(),
+            Self::Handoff(preview) => preview.action().label(),
             Self::Secret(prepared) => prepared.label(),
             Self::AddSecret(..) => "Save name and path",
             Self::DeleteSecret(_) => "Delete secret",
@@ -734,6 +737,7 @@ impl Pending {
     pub fn blocked(&self) -> bool {
         match self {
             Self::Sync(preview) => preview.blocked(),
+            Self::Handoff(preview) => !preview.can_approve(),
             Self::Files(plan) => plan.has_blockers(),
             Self::Batch(plan) => plan.has_blockers(),
             Self::Environment(p) => p.blocked(),
@@ -746,6 +750,8 @@ impl Pending {
     pub fn approve(self, removal: Option<&str>) -> Result<Approved> {
         match self {
             Self::Sync(preview) => preview.approve().map(Approved::Sync),
+            Self::Handoff(preview) => handoff::Approval::from_preview(*preview)
+                .map(|approval| Approved::Handoff(Box::new(approval))),
             Self::Secret(prepared) => Ok(Approved::Secret(prepared.approve())),
             Self::AddSecret(root, preview) => {
                 let id = preview
@@ -824,6 +830,7 @@ impl Pending {
 
 pub enum Approved {
     Sync(sync::Approval),
+    Handoff(Box<handoff::Approval>),
     Secret(crate::services::secrets::Approval),
     AddSecret(PathBuf, String, Box<dort_core::manifest_edit::Approval>),
     DeleteSecret(PathBuf, Box<dort_core::secrets::removal::Approval>),
@@ -885,6 +892,12 @@ impl Approved {
                     (operation, Some(id), None)
                 }
             },
+            Self::Handoff(approval) => {
+                let lock = WriterLock::acquire(host)?;
+                let operation = approval.action().label();
+                let transaction = handoff::execute_with_observer(host, &lock, *approval, observer)?;
+                (operation, Some(transaction), None)
+            }
             Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
             Self::AddSecret(root, id, approval) => {
                 approval.execute(host)?;
@@ -1036,6 +1049,22 @@ pub struct Diagnostics {
     pub history: std::result::Result<(usize, usize), String>,
 }
 
+#[derive(Clone)]
+pub enum HandoffRequest {
+    UnmanageRepository,
+    TakeOverLinks {
+        ids: std::collections::BTreeSet<String>,
+    },
+}
+impl HandoffRequest {
+    pub fn review_label(&self) -> &'static str {
+        match self {
+            Self::UnmanageRepository => "Review unmanage repository",
+            Self::TakeOverLinks { .. } => "Review take over links",
+        }
+    }
+}
+
 pub enum Task {
     Secrets(super::secrets::Request),
     ReviewSecretSetup(PathBuf, super::secrets::Setup),
@@ -1130,6 +1159,7 @@ pub enum Task {
     Files(Request),
     Batch(dort_core::batch::Request),
     Rollback(String, String),
+    ReviewHandoff(HandoffRequest),
     Bootstrap(String, String, bootstrap::RecoveryAction),
     Clone {
         source: String,
@@ -1706,6 +1736,29 @@ pub fn perform_scoped_with_install_progress(
         }
         Task::Rollback(r, t) => {
             recovery::preview(host, &r, &t).map(|p| Output::Preview(Pending::Rollback(p)))
+        }
+        Task::ReviewHandoff(request) => {
+            let local = LocalConfig::load(host)?;
+            let root = local.select_repository(repository.as_deref())?;
+            let id = local
+                .repositories
+                .iter()
+                .find(|(_, record)| {
+                    record.root == root
+                        || std::fs::canonicalize(&record.root).is_ok_and(|path| path == root)
+                })
+                .map(|(id, _)| id.clone())
+                .ok_or_else(|| Error::Invalid("Choose a registered repository.".into()))?;
+            let request = match request {
+                HandoffRequest::UnmanageRepository => handoff::Request::Unmanage { repository: id },
+                HandoffRequest::TakeOverLinks { ids } => handoff::Request::TakeOver {
+                    repository: id,
+                    profiles: vec![],
+                    ids,
+                },
+            };
+            handoff::preview(host, request)
+                .map(|preview| Output::Preview(Pending::Handoff(Box::new(preview))))
         }
         Task::Bootstrap(r, t, action) => bootstrap::recovery_preview(host, &r, &t, action)
             .map(|p| Output::Preview(Pending::Bootstrap(p))),

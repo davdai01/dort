@@ -28,6 +28,7 @@ pub fn shortcut(action: Action) -> &'static str {
         Action::Inspect => "Enter",
         Action::BatchAdopt => "A",
         Action::ApplyMarked => "A",
+        Action::TakeOverLinks => "L",
         Action::PinMarked => "P",
         Action::KeepMarked => "U",
         Action::RemoveMarked => "D",
@@ -652,6 +653,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
     };
     let title = match &preview.pending {
         Pending::Files(plan) => super::review::file_action(&plan.inputs.request),
+        Pending::Handoff(preview) => preview.action().label(),
         _ => "Proposed changes",
     };
     ui::reader::Reader::new(&app.hits)
@@ -696,6 +698,16 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
             Action::EnvironmentPlan.label(),
             "w",
             Target::Action(Action::EnvironmentPlan),
+        );
+    }
+    if app.preview.as_ref().is_some_and(
+        |review| matches!(&review.pending, Pending::Files(plan) if plan.has_blockers()),
+    ) && app.action_reason(Action::TakeOverLinks).is_none()
+    {
+        app.presented(
+            Action::TakeOverLinks.label(),
+            "L",
+            Target::Action(Action::TakeOverLinks),
         );
     }
     if !(app.tab == Tab::Overview && environment && super::navigation::local_available(app)) {
@@ -811,6 +823,17 @@ fn scope_header(app: &App, width: u16) -> Option<(String, Option<String>)> {
             Pending::FullCheck(check) => {
                 let (path, profiles) = check.scope();
                 ("Manifest", path, profiles)
+            }
+            Pending::Handoff(_) => {
+                let data = app.data.as_ref();
+                let path = data
+                    .and_then(|data| data.repository.as_deref())
+                    .unwrap_or_else(|| std::path::Path::new("Unavailable"));
+                let profiles = data.map_or(&[][..], |data| data.profiles.as_slice());
+                return Some((
+                    format!("Repo: {}", short_path(path)),
+                    Some(profile_label(profiles.iter().map(String::as_str).collect())),
+                ));
             }
             _ => return None,
         };
