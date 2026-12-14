@@ -172,6 +172,7 @@ fn operation_type(schema: Option<u32>) -> &'static str {
         Some(4) => "file batch",
         Some(5 | 6) => "tool declaration",
         Some(7) => "pinned version change",
+        Some(8) => "repository handoff",
         _ => "unknown",
     }
 }

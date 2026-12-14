@@ -98,6 +98,10 @@ impl Approval {
         }
         Ok(Self(preview))
     }
+
+    pub fn action(&self) -> Action {
+        self.0.action()
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
