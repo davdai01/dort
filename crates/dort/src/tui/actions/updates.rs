@@ -6,7 +6,7 @@ use dort_core::{
     model::{FileMode, ManagedFile},
     observation::Entry,
     pins::CommitOid,
-    planner::Outcome,
+    planner::{Outcome, Plan},
     profiles, sync,
     tools::declaration,
 };
@@ -237,6 +237,22 @@ impl Data {
         }
         self.file_declarations = declarations;
         self.finish_files(write.history);
+        true
+    }
+
+    pub fn reconcile_files(&mut self, plan: &Plan) -> bool {
+        if !self.matches_write(&plan.inputs.manifest, &plan.inputs.local_config) {
+            return false;
+        }
+        for (file, input) in plan.files.iter().zip(&plan.inputs.files) {
+            if input.pinned.is_some() || input.mapping.mode != FileMode::Link {
+                continue;
+            }
+            if let Some(index) = self.managed.iter().position(|row| row.id == file.id) {
+                (self.managed[index], self.files[index].1) = super::observed_row(file, input);
+            }
+        }
+        self.recount();
         true
     }
 }
