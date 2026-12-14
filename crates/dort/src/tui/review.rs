@@ -286,6 +286,38 @@ pub(super) fn handoff_report(preview: &HandoffPreview) -> String {
     text
 }
 
+pub(super) fn apply_takeover_report(
+    handoff: &HandoffPreview,
+    apply: Option<&dort_core::batch::Plan>,
+) -> String {
+    let mut text = String::from("Force take over and apply\n");
+    text.push_str(&handoff_report(handoff));
+    match apply {
+        Some(plan) => {
+            text.push_str("\nThen apply these remaining files:\n");
+            for item in &plan.items {
+                for file in &item.files {
+                    if !matches!(file.outcome, Outcome::Change) {
+                        continue;
+                    }
+                    let _ = writeln!(text, "{}:", file.id);
+                    if file.destructive {
+                        text.push_str(
+                            "  Warning: Replace the local file with a link after backing it up.\n",
+                        );
+                    }
+                    for effect in &file.effects {
+                        describe_effect(&mut text, effect);
+                    }
+                }
+            }
+        }
+        None => text.push_str("\nNo remaining file changes after takeover.\n"),
+    }
+    text.push_str("\nOne approval takes over these links first, then applies the remaining files as a separate operation. Recovery can undo each operation.\n");
+    text
+}
+
 pub fn effects_report(report: &str) -> String {
     let mut lines = report.lines();
     let mut ordered = String::new();

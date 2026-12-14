@@ -146,6 +146,7 @@ impl Activity {
             Task::Batch(request) => batch_label(request.action()),
             Task::Rollback(..) => "Review undo",
             Task::ReviewHandoff(request) => request.review_label(),
+            Task::ReviewApplyTakeover { .. } => "Force take over and apply",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Check Git status",
             Task::Versions(_) => "Read pinned versions",
@@ -177,6 +178,7 @@ impl Activity {
                 match approved {
                     Approved::Sync(_) => "Pinned version change",
                     Approved::Handoff(_) => "Repository handoff",
+                    Approved::ApplyTakeover { .. } => "Force take over and apply",
                     Approved::Secret(_) => "Write secret",
                     Approved::AddSecret(..) => "Save secret settings",
                     Approved::DeleteSecret(..) => "Delete secret",
@@ -328,10 +330,21 @@ impl Activity {
                         "Scope",
                         "All verified installed links and active pins".into(),
                     )),
-                    super::actions::HandoffRequest::TakeOverLinks { ids } => scope.push((
-                        "Mapping IDs",
-                        ids.iter().cloned().collect::<Vec<_>>().join(", "),
-                    )),
+                }
+            }
+            Task::ReviewApplyTakeover {
+                repository,
+                blocked,
+                remaining,
+                ..
+            } => {
+                scope.push(("Repository", repository.display().to_string()));
+                scope.push((
+                    "Take over links",
+                    blocked.iter().cloned().collect::<Vec<_>>().join(", "),
+                ));
+                if !remaining.is_empty() {
+                    scope.push(("Then apply", remaining.join(", ")));
                 }
             }
             _ => {
@@ -425,6 +438,45 @@ impl Activity {
                 ));
                 (preview.action().label(), scope)
             }
+            Pending::ApplyTakeover(preview) => (
+                "Force take over and apply",
+                vec![
+                    (
+                        "Take over links",
+                        preview
+                            .handoff
+                            .rows()
+                            .iter()
+                            .map(|row| row.id.clone())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                    (
+                        "Then apply",
+                        preview
+                            .apply
+                            .as_ref()
+                            .map(|plan| {
+                                plan.items
+                                    .iter()
+                                    .flat_map(|item| {
+                                        item.files
+                                            .iter()
+                                            .filter(|file| {
+                                                matches!(
+                                                    file.outcome,
+                                                    dort_core::planner::Outcome::Change
+                                                )
+                                            })
+                                            .map(|file| file.id.clone())
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            })
+                            .unwrap_or_else(|| "None".into()),
+                    ),
+                ],
+            ),
             Pending::Secret(prepared) => (prepared.label(), vec![]),
             Pending::AddSecret(..) | Pending::DeleteSecret(_) => {
                 (pending.confirmation_label(), vec![])

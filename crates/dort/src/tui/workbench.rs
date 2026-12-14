@@ -654,6 +654,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
     let title = match &preview.pending {
         Pending::Files(plan) => super::review::file_action(&plan.inputs.request),
         Pending::Handoff(preview) => preview.action().label(),
+        Pending::ApplyTakeover(_) => "Force take over and apply",
         _ => "Proposed changes",
     };
     ui::reader::Reader::new(&app.hits)
@@ -700,10 +701,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
             Target::Action(Action::EnvironmentPlan),
         );
     }
-    if app.preview.as_ref().is_some_and(
-        |review| matches!(&review.pending, Pending::Files(plan) if plan.has_blockers()),
-    ) && app.action_reason(Action::TakeOverLinks).is_none()
-    {
+    if app.apply_takeover_available() && app.action_reason(Action::TakeOverLinks).is_none() {
         app.presented(
             Action::TakeOverLinks.label(),
             "L",
@@ -824,7 +822,7 @@ fn scope_header(app: &App, width: u16) -> Option<(String, Option<String>)> {
                 let (path, profiles) = check.scope();
                 ("Manifest", path, profiles)
             }
-            Pending::Handoff(_) => {
+            Pending::Handoff(_) | Pending::ApplyTakeover(_) => {
                 let data = app.data.as_ref();
                 let path = data
                     .and_then(|data| data.repository.as_deref())

@@ -551,9 +551,15 @@ fn recovery_notice<T>(result: Result<Option<T>>) -> Option<std::result::Result<T
         .map(|result| result.map_err(|error| diagnostic(&error)))
 }
 
+pub struct ApplyTakeoverPreview {
+    pub handoff: handoff::Preview,
+    pub apply: Option<dort_core::batch::Plan>,
+}
+
 pub enum Pending {
     Sync(sync::Preview),
     Handoff(Box<handoff::Preview>),
+    ApplyTakeover(Box<ApplyTakeoverPreview>),
     Secret(crate::services::secrets::Prepared),
     AddSecret(PathBuf, Box<dort_core::manifest_edit::Preview>),
     DeleteSecret(Box<dort_core::secrets::removal::Preview>),
@@ -586,6 +592,9 @@ impl Pending {
         Ok(match self {
             Self::Sync(preview) => preview.human(),
             Self::Handoff(preview) => super::review::handoff_report(preview),
+            Self::ApplyTakeover(preview) => {
+                super::review::apply_takeover_report(&preview.handoff, preview.apply.as_ref())
+            }
             Self::Secret(prepared) => crate::services::secrets::review(prepared),
             Self::AddSecret(_, preview) => preview.human(),
             Self::DeleteSecret(preview) => crate::services::presentation::safe(&preview.human()),
@@ -671,6 +680,7 @@ impl Pending {
         match self {
             Self::Sync(preview) => preview.label(),
             Self::Handoff(preview) => preview.action().label(),
+            Self::ApplyTakeover(_) => "Force take over and apply",
             Self::Secret(prepared) => prepared.label(),
             Self::AddSecret(..) => "Save name and path",
             Self::DeleteSecret(_) => "Delete secret",
@@ -738,6 +748,13 @@ impl Pending {
         match self {
             Self::Sync(preview) => preview.blocked(),
             Self::Handoff(preview) => !preview.can_approve(),
+            Self::ApplyTakeover(preview) => {
+                !preview.handoff.can_approve()
+                    || preview
+                        .apply
+                        .as_ref()
+                        .is_some_and(|plan| plan.has_blockers())
+            }
             Self::Files(plan) => plan.has_blockers(),
             Self::Batch(plan) => plan.has_blockers(),
             Self::Environment(p) => p.blocked(),
@@ -752,6 +769,18 @@ impl Pending {
             Self::Sync(preview) => preview.approve().map(Approved::Sync),
             Self::Handoff(preview) => handoff::Approval::from_preview(*preview)
                 .map(|approval| Approved::Handoff(Box::new(approval))),
+            Self::ApplyTakeover(preview) => {
+                let ApplyTakeoverPreview { handoff, apply } = *preview;
+                let apply = apply
+                    .map(dort_core::batch::Approval::from_plan)
+                    .transpose()?
+                    .map(Box::new);
+                let handoff = handoff::Approval::from_preview(handoff)?;
+                Ok(Approved::ApplyTakeover {
+                    handoff: Box::new(handoff),
+                    apply,
+                })
+            }
             Self::Secret(prepared) => Ok(Approved::Secret(prepared.approve())),
             Self::AddSecret(root, preview) => {
                 let id = preview
@@ -831,6 +860,10 @@ impl Pending {
 pub enum Approved {
     Sync(sync::Approval),
     Handoff(Box<handoff::Approval>),
+    ApplyTakeover {
+        handoff: Box<handoff::Approval>,
+        apply: Option<Box<dort_core::batch::Approval>>,
+    },
     Secret(crate::services::secrets::Approval),
     AddSecret(PathBuf, String, Box<dort_core::manifest_edit::Approval>),
     DeleteSecret(PathBuf, Box<dort_core::secrets::removal::Approval>),
@@ -871,7 +904,7 @@ impl Approved {
     pub fn execute(
         self,
         host: &HostContext,
-        observer: impl FnMut(&Event) -> Result<()>,
+        mut observer: impl FnMut(&Event) -> Result<()>,
     ) -> Result<Output> {
         let mut update = Update::Reload;
         let (operation, transaction_id, repository) = match self {
@@ -897,6 +930,31 @@ impl Approved {
                 let operation = approval.action().label();
                 let transaction = handoff::execute_with_observer(host, &lock, *approval, observer)?;
                 (operation, Some(transaction), None)
+            }
+            Self::ApplyTakeover { handoff, apply } => {
+                let lock = WriterLock::acquire(host)?;
+                let transaction =
+                    handoff::execute_with_observer(host, &lock, *handoff, &mut observer)?;
+                let applied = apply
+                    .map(|approval| {
+                        dort_core::batch::execute_with_metadata(
+                            host,
+                            &lock,
+                            *approval,
+                            &mut observer,
+                        )
+                    })
+                    .transpose()?
+                    .flatten();
+                return Ok(Output::Completed(Completion {
+                    operation: "Force take over and apply",
+                    update: Update::Reload,
+                    transaction_id: applied
+                        .as_ref()
+                        .map(|write| write.transaction_id.clone())
+                        .or(Some(transaction)),
+                    repository: None,
+                }));
             }
             Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
             Self::AddSecret(root, id, approval) => {
@@ -1052,15 +1110,11 @@ pub struct Diagnostics {
 #[derive(Clone)]
 pub enum HandoffRequest {
     UnmanageRepository,
-    TakeOverLinks {
-        ids: std::collections::BTreeSet<String>,
-    },
 }
 impl HandoffRequest {
     pub fn review_label(&self) -> &'static str {
         match self {
             Self::UnmanageRepository => "Review unmanage repository",
-            Self::TakeOverLinks { .. } => "Review take over links",
         }
     }
 }
@@ -1160,6 +1214,12 @@ pub enum Task {
     Batch(dort_core::batch::Request),
     Rollback(String, String),
     ReviewHandoff(HandoffRequest),
+    ReviewApplyTakeover {
+        repository: PathBuf,
+        profiles: Vec<String>,
+        blocked: std::collections::BTreeSet<String>,
+        remaining: Vec<String>,
+    },
     Bootstrap(String, String, bootstrap::RecoveryAction),
     Clone {
         source: String,
@@ -1751,14 +1811,60 @@ pub fn perform_scoped_with_install_progress(
                 .ok_or_else(|| Error::Invalid("Choose a registered repository.".into()))?;
             let request = match request {
                 HandoffRequest::UnmanageRepository => handoff::Request::Unmanage { repository: id },
-                HandoffRequest::TakeOverLinks { ids } => handoff::Request::TakeOver {
-                    repository: id,
-                    profiles: vec![],
-                    ids,
-                },
             };
             handoff::preview(host, request)
                 .map(|preview| Output::Preview(Pending::Handoff(Box::new(preview))))
+        }
+        Task::ReviewApplyTakeover {
+            repository,
+            profiles,
+            blocked,
+            remaining,
+        } => {
+            let local = LocalConfig::load(host)?;
+            let id = local
+                .repositories
+                .iter()
+                .find(|(_, record)| {
+                    record.root == repository
+                        || std::fs::canonicalize(&record.root).is_ok_and(|path| path == repository)
+                })
+                .map(|(id, _)| id.clone())
+                .ok_or_else(|| Error::Invalid("Choose a registered repository.".into()))?;
+            let handoff = handoff::preview(
+                host,
+                handoff::Request::TakeOver {
+                    repository: id,
+                    profiles: profiles.clone(),
+                    ids: blocked,
+                },
+            )?;
+            if !handoff.can_approve() {
+                return Err(Error::Invalid(
+                    "Some blocked links cannot be taken over. Resolve the other blockers and review Apply again."
+                        .into(),
+                ));
+            }
+            let apply = if remaining.is_empty() {
+                None
+            } else {
+                let snapshot = dort_core::batch::observe(
+                    host,
+                    &repository,
+                    &profiles,
+                    dort_core::batch::Request::Apply(remaining),
+                )?;
+                let plan = dort_core::batch::plan(snapshot);
+                if plan.has_blockers() {
+                    return Err(Error::Invalid(
+                        "Other Apply blockers remain. Resolve them before forcing takeover.".into(),
+                    ));
+                }
+                Some(plan)
+            };
+            Ok(Output::Preview(Pending::ApplyTakeover(Box::new(
+                ApplyTakeoverPreview { handoff, apply },
+            ))))
         }
         Task::Bootstrap(r, t, action) => bootstrap::recovery_preview(host, &r, &t, action)
             .map(|p| Output::Preview(Pending::Bootstrap(p))),
