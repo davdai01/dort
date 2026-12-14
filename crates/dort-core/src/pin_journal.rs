@@ -201,6 +201,51 @@ pub(crate) fn diagnose(
     }
 }
 
+pub(crate) struct LiveSwitch {
+    pub id: String,
+    pub after: Entry,
+    pub source: PathBuf,
+}
+
+pub(crate) fn switched_links(
+    host: &HostContext,
+    repository_id: &str,
+    repository: &Path,
+    transaction_id: &str,
+) -> Result<Vec<LiveSwitch>> {
+    if !journal::valid_id(transaction_id) {
+        return Ok(Vec::new());
+    }
+    let directory =
+        owned_directory(&journal::transactions(host, repository_id)?.join(transaction_id))?;
+    let (record, _, phase) = load(&directory, repository_id, transaction_id)?;
+    if phase != Phase::Completed || record.repository != repository {
+        return Ok(Vec::new());
+    }
+    validate_record(host, &directory, &record)?;
+    let Transition::SwitchToLive { source } = &record.transition else {
+        return Ok(Vec::new());
+    };
+    let links = record
+        .steps
+        .iter()
+        .filter_map(|step| {
+            let id = step.id.clone()?;
+            let after = Entry {
+                path: step.before.path.clone(),
+                parents: step.before.parents.clone(),
+                ..step.stage.clone()
+            };
+            Some(LiveSwitch {
+                id,
+                after,
+                source: source.path.clone(),
+            })
+        })
+        .collect();
+    Ok(links)
+}
+
 pub(crate) fn has_completion_marker(host: &HostContext, id: &str) -> Result<bool> {
     let path = journal::transactions(host, id)?;
     if observation::inspect(&path, false)?.kind == Kind::Missing {

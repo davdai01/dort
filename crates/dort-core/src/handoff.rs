@@ -1,4 +1,3 @@
-//! Explicit transfers of installed Home links between a checkout and another owner.
 use crate::{
     Error, Manifest, Result,
     adoption::{self, Event},
@@ -117,6 +116,10 @@ pub(crate) enum Ownership {
     Mapping(ManagedFile),
     History {
         mapping: ManagedFile,
+        transaction: String,
+    },
+    PinHistory {
+        id: String,
         transaction: String,
     },
     Pin(String),
@@ -242,6 +245,53 @@ pub(crate) fn history_matches(
         }))
 }
 
+struct Completed {
+    transaction: String,
+    schema: u32,
+}
+
+struct HistoricalLink {
+    id: String,
+    mapping: Option<ManagedFile>,
+    after: Entry,
+    source: PathBuf,
+}
+
+fn historical_links(
+    host: &HostContext,
+    repo: &Repository,
+    completed: &Completed,
+) -> Result<Vec<HistoricalLink>> {
+    if completed.schema == crate::pin_journal::SCHEMA {
+        return Ok(crate::pin_journal::switched_links(
+            host,
+            &repo.id,
+            &repo.path,
+            &completed.transaction,
+        )?
+        .into_iter()
+        .map(|link| HistoricalLink {
+            id: link.id,
+            mapping: None,
+            after: link.after,
+            source: link.source,
+        })
+        .collect());
+    }
+    if completed.schema != 4 {
+        return Ok(Vec::new());
+    }
+    Ok(history_links(host, repo, &completed.transaction)?
+        .into_iter()
+        .map(|(mapping, after)| HistoricalLink {
+            id: mapping.id.clone(),
+            source: after.link_target.clone().unwrap_or_default(),
+            mapping: Some(mapping),
+            after,
+        })
+        .collect())
+}
+
 fn history_links(
     host: &HostContext,
     repo: &Repository,
@@ -289,13 +339,13 @@ fn history_links(
     Ok(links)
 }
 
-struct Old<'a> {
+struct Old {
     repo: Repository,
     manifest: Option<(Manifest, Entry)>,
-    completed: Vec<&'a str>,
+    completed: Vec<Completed>,
 }
 
-impl Old<'_> {
+impl Old {
     fn authorities(
         &self,
         host: &HostContext,
@@ -311,26 +361,28 @@ impl Old<'_> {
                     claims.push(Ownership::Mapping(mapping.clone()));
                 }
             }
-        } else if link
-            .link_target
-            .as_ref()
-            .is_some_and(|p| p.starts_with(&self.repo.path))
-        {
-            for tx in &self.completed {
-                for (mapping, after) in history_links(host, &self.repo, tx)? {
-                    if after.path == target
-                        && adoption::same(&after, link, true)
-                        && observation::same_parent_identity_and_access(
-                            &after.parents,
-                            &link.parents,
-                        )
-                    {
-                        claims.push(Ownership::History {
+        }
+        for completed in &self.completed {
+            for history in historical_links(host, &self.repo, completed)? {
+                if history.after.path == target
+                    && adoption::same(&history.after, link, history.mapping.is_some())
+                    && observation::same_parent_identity_and_access(
+                        &history.after.parents,
+                        &link.parents,
+                    )
+                    && pins::owned_link(link, &history.source)
+                {
+                    claims.push(match history.mapping {
+                        Some(mapping) => Ownership::History {
                             mapping,
-                            transaction: (*tx).into(),
-                        });
-                        return Ok(claims);
-                    }
+                            transaction: completed.transaction.clone(),
+                        },
+                        None => Ownership::PinHistory {
+                            id: history.id,
+                            transaction: completed.transaction.clone(),
+                        },
+                    });
+                    return Ok(claims);
                 }
             }
         }
@@ -396,7 +448,7 @@ impl Scope<'_> {
 
     fn authority(
         &self,
-        olds: &[Old<'_>],
+        olds: &[Old],
         link: &Entry,
         selected: Option<&str>,
     ) -> Result<(Repository, Ownership, Entry, Option<CommitOid>)> {
@@ -437,6 +489,7 @@ impl Scope<'_> {
                     Ownership::Mapping(m) | Ownership::History { mapping: m, .. } => {
                         selected.is_none_or(|id| m.id == id)
                     }
+                    Ownership::PinHistory { id, .. } => selected.is_none_or(|chosen| id == chosen),
                     Ownership::Pin(_) => false,
                 });
             if let Some(proof) = authority {
@@ -461,16 +514,25 @@ impl Scope<'_> {
     }
 }
 
-fn completed<'a>(history: &'a [Diagnosis], id: &str) -> Vec<&'a str> {
+fn completed(history: &[Diagnosis], id: &str) -> Vec<Completed> {
     history
         .iter()
         .filter(|row| {
             row.repository_id == id
-                && row.journal_schema == Some(4)
+                && matches!(row.journal_schema, Some(4 | crate::pin_journal::SCHEMA))
                 && row.phase == Some(Phase::Completed)
         })
-        .map(|row| row.transaction_id.as_str())
+        .map(|row| Completed {
+            transaction: row.transaction_id.clone(),
+            schema: row.journal_schema.unwrap_or(0),
+        })
         .collect()
+}
+
+struct Candidate {
+    target: Option<PathBuf>,
+    mapping: Option<ManagedFile>,
+    historical: bool,
 }
 
 pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
@@ -511,7 +573,7 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
             completed: completed(&history, repo_id),
         })
         .collect();
-    let mut candidates = BTreeMap::<String, (Option<PathBuf>, Option<&ManagedFile>)>::new();
+    let mut candidates = BTreeMap::<String, Candidate>::new();
     let mut blockers = Vec::new();
     let mut profile_rows = Vec::new();
     if let Some((profiles, ids)) = new_selection {
@@ -532,7 +594,14 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
             let path = mapping
                 .map(|m| host.target_path(&m.target, Some(&selected_repo.path)))
                 .transpose()?;
-            candidates.insert(id.clone(), (path, mapping));
+            candidates.insert(
+                id.clone(),
+                Candidate {
+                    target: path,
+                    mapping: mapping.cloned(),
+                    historical: false,
+                },
+            );
         }
     } else {
         if let Some((manifest, _)) = chosen {
@@ -540,30 +609,47 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
                 let path = host
                     .target_path(&mapping.target, Some(&selected_repo.path))
                     .ok();
-                candidates.insert(mapping.id.clone(), (path, Some(mapping)));
+                candidates.insert(
+                    mapping.id.clone(),
+                    Candidate {
+                        target: path,
+                        mapping: Some(mapping.clone()),
+                        historical: false,
+                    },
+                );
             }
             for secret in &manifest.secrets {
                 candidates.insert(
                     secret.id.clone(),
-                    (
-                        host.target_path(&secret.target, Some(&selected_repo.path))
+                    Candidate {
+                        target: host
+                            .target_path(&secret.target, Some(&selected_repo.path))
                             .ok(),
-                        None,
-                    ),
+                        mapping: None,
+                        historical: false,
+                    },
                 );
             }
-        } else {
-            for tx in &olds[0].completed {
-                for (mapping, after) in history_links(host, &selected_repo, tx)? {
-                    candidates
-                        .entry(mapping.id)
-                        .or_insert((Some(after.path), None));
-                }
+        }
+        for completed in &olds[0].completed {
+            for link in historical_links(host, &selected_repo, completed)? {
+                candidates.entry(link.id).or_insert(Candidate {
+                    target: Some(link.after.path),
+                    mapping: link.mapping,
+                    historical: true,
+                });
             }
         }
         if let Some(group) = scope.inventory.group(Some(id)) {
             for (pin_id, pin) in &group.pins {
-                candidates.insert(pin_id.clone(), (Some(pin.target.clone()), None));
+                candidates.insert(
+                    pin_id.clone(),
+                    Candidate {
+                        target: Some(pin.target.clone()),
+                        mapping: None,
+                        historical: false,
+                    },
+                );
             }
         }
     }
@@ -571,10 +657,18 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
     let mut edits = Vec::new();
     let mut owners = BTreeMap::new();
     let mut edit_targets: Vec<PathBuf> = Vec::new();
-    for (id, (target, mapping)) in candidates {
+    for (
+        id,
+        Candidate {
+            target,
+            mapping,
+            historical,
+        },
+    ) in candidates
+    {
         let mut row = Row {
             id,
-            target,
+            target: target.clone(),
             previous: None,
             proposed: None,
             owner: None,
@@ -583,12 +677,13 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
             blocker: None,
         };
         let result: Result<Edit> = (|| {
-            let target = row
-                .target
+            let target = target
                 .as_ref()
                 .ok_or_else(|| invalid("No active mapping with a valid Home path."))?;
             let new_source = if new_selection.is_some() {
-                let mapping = mapping.ok_or_else(|| invalid("Select an active file mapping."))?;
+                let mapping = mapping
+                    .as_ref()
+                    .ok_or_else(|| invalid("Select an active file mapping."))?;
                 let path = mapping_source(host, &selected_repo.path, mapping, target)?;
                 row.proposed = Some(path.clone());
                 if !mapping.requires.is_empty() {
@@ -601,11 +696,12 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
                 if entry.kind != Kind::Regular {
                     return Err(invalid("Checkout source is missing."));
                 }
-                Some((mapping, entry))
+                Some((mapping.clone(), entry))
             } else {
-                if mapping.is_some_and(|m| m.mode != FileMode::Link)
+                if mapping.as_ref().is_some_and(|m| m.mode != FileMode::Link)
                     || chosen.is_some()
                         && mapping.is_none()
+                        && !historical
                         && scope.inventory.reservation(target).is_none()
                 {
                     return Err(invalid("Secret and generated files are left as they are."));
@@ -629,7 +725,7 @@ pub fn preview(host: &HostContext, request: Request) -> Result<Preview> {
                     Comparison::Different
                 });
                 Replacement::Link {
-                    mapping: Box::new(mapping.clone()),
+                    mapping: Box::new(mapping),
                     source: Box::new(source),
                 }
             } else {

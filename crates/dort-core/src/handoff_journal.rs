@@ -258,6 +258,25 @@ fn validate(host: &HostContext, path: &Path, r: &Record) -> Result<()> {
                 }
                 retained
             }
+            Ownership::PinHistory { id, transaction } => {
+                let link =
+                    crate::pin_journal::switched_links(host, &r.old.id, &r.old.path, transaction)?
+                        .into_iter()
+                        .find(|link| {
+                            link.id == *id
+                                && link.after.path == target
+                                && adoption::same(&link.after, before, false)
+                                && observation::same_parent_identity_and_access(
+                                    &link.after.parents,
+                                    &before.parents,
+                                )
+                        })
+                        .ok_or_else(|| {
+                            invalid("The installed link is no longer backed by verified history.")
+                        })?;
+                handoff::guard_source_path(&link.source, &protected)?;
+                link.source
+            }
             Ownership::Mapping(mapping) | Ownership::History { mapping, .. } => {
                 let path = handoff::mapping_source(host, &r.old.path, mapping, target)?;
                 handoff::guard_source_path(&path, &protected)?;
@@ -336,7 +355,7 @@ fn validate(host: &HostContext, path: &Path, r: &Record) -> Result<()> {
 fn observe(path: &Path, record: bool) -> Result<Entry> {
     crate::pin_journal::observe(path, record).and_then(|e| {
         if !record && e.kind == Kind::Regular {
-            observation::inspect(path, true).map(Entry::stable_parents)
+            observation::inspect_link_file(path, true).map(Entry::stable_parents)
         } else {
             Ok(e)
         }
@@ -406,6 +425,47 @@ fn layout_prefix(r: &Record) -> Result<(usize, Vec<(Entry, Entry)>)> {
             count += 1;
         }
         facts.push((live, stage));
+    }
+    Ok((count, facts))
+}
+
+fn rollback_prefix(r: &Record) -> Result<(usize, Vec<(Entry, Entry)>)> {
+    let mut count = 0;
+    let mut facts = Vec::new();
+    let mut unplaced_seen = false;
+    for (p, pin) in r.placements() {
+        let live = observe(&p.before.path, pin)?;
+        let stage = observe(&p.staged.path, pin)?;
+        if !observation::same_parent_identity_and_access(&p.staged.parents, &stage.parents) {
+            return Err(invalid(format!(
+                "Saved handoff entry changed for {}.",
+                p.before.path.display()
+            )));
+        }
+        let placed =
+            adoption::same(&p.staged, &live, false) && adoption::same(&p.before, &stage, false);
+        let unplaced =
+            adoption::same(&p.before, &live, false) && adoption::same(&p.staged, &stage, false);
+        if placed {
+            if unplaced_seen {
+                return Err(invalid("Handoff changes are out of order."));
+            }
+            if !observation::same_parent_identity_and_access(&p.before.parents, &live.parents) {
+                return Err(invalid(format!(
+                    "Folder changed for {}.",
+                    p.before.path.display()
+                )));
+            }
+            count += 1;
+            facts.push((live, stage));
+        } else if unplaced || adoption::same(&p.staged, &stage, false) {
+            unplaced_seen = true;
+        } else {
+            return Err(invalid(format!(
+                "{} or its saved entry changed. Dort will not replace it.",
+                live.path.display()
+            )));
+        }
     }
     Ok((count, facts))
 }
@@ -632,8 +692,10 @@ pub(crate) fn rollback_preview(
     tx: &str,
 ) -> Result<(String, Vec<UndoEffect>)> {
     let (_, record, digest, phase) = recovery_open(host, id, tx)?;
-    let (count, facts) = layout_prefix(&record)?;
-    if phase == Phase::RolledBack || phase == Phase::Completed && count != facts.len() {
+    let (count, facts) = rollback_prefix(&record)?;
+    if phase == Phase::RolledBack
+        || phase == Phase::Completed && count != record.placements().count()
+    {
         return Err(invalid("Handoff placement has changed."));
     }
     let effects = record
@@ -663,8 +725,10 @@ pub(crate) fn rollback(
     mut observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     let (dir, record, digest, phase) = recovery_open(host, id, tx)?;
-    let (count, facts) = layout_prefix(&record)?;
-    if phase == Phase::RolledBack || phase == Phase::Completed && count != facts.len() {
+    let (count, _) = rollback_prefix(&record)?;
+    if phase == Phase::RolledBack
+        || phase == Phase::Completed && count != record.placements().count()
+    {
         return Err(invalid("Handoff placement has changed."));
     }
     dir.replace(UNDO, &digest)?;
@@ -677,10 +741,10 @@ pub(crate) fn rollback(
             sequence: i,
         })?;
     }
-    if layout_prefix(&record)?.0 != 0 {
+    if rollback_prefix(&record)?.0 != 0 {
         return Err(invalid("Handoff rollback did not finish."));
     }
-    for (p, _) in record.placements() {
+    for (p, _) in record.placements().take(count) {
         let handle = observation::checked_parent(&p.before.path)?;
         if !observation::same_parent_identity_and_access(&handle.parents, &p.before.parents) {
             return Err(invalid("Handoff folder changed."));

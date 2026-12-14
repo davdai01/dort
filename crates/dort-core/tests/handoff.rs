@@ -253,6 +253,152 @@ fn rejects_stale_approval_foreign_links_and_protected_targets() {
 }
 
 #[test]
+fn unmanage_copies_ambiguous_ordinary_text_without_rejecting_it() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    fs::write(f.old.join("live"), "api_key = ordinary docs\n").unwrap();
+    let review = handoff::preview(host, f.unmanage()).unwrap();
+    assert!(review.can_approve(), "{:?}", review.blockers());
+    let lock = WriterLock::acquire(host).unwrap();
+    handoff::execute(host, &lock, Approval::from_preview(review).unwrap()).unwrap();
+    assert_eq!(
+        fs::read(f.target("live")).unwrap(),
+        b"api_key = ordinary docs\n"
+    );
+}
+
+#[test]
+fn unmanage_reports_and_copies_an_installed_link_removed_from_the_manifest() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    fs::write(
+        f.old.join("dort.toml"),
+        "schema=1\n[profiles]\navailable=['dev']\n[[files]]\nid='live'\nsource='live'\ntarget='~/.live'\nmode='link'\n[[files]]\nid='pin'\nsource='pin'\ntarget='~/.pin'\nmode='link'\n[[files]]\nid='keep'\nsource='keep'\ntarget='~/.keep'\nmode='link'\n",
+    )
+    .unwrap();
+    let review = handoff::preview(host, f.unmanage()).unwrap();
+    assert!(
+        review.can_approve(),
+        "{:?} {:?}",
+        review.blockers(),
+        review.rows()
+    );
+    assert!(review.rows().iter().any(|row| row.id == "inactive"));
+    let lock = WriterLock::acquire(host).unwrap();
+    handoff::execute(host, &lock, Approval::from_preview(review).unwrap()).unwrap();
+    assert!(f.target("inactive").is_file());
+    assert_eq!(fs::read(f.target("inactive")).unwrap(), b"original\n");
+}
+
+#[test]
+fn takeover_accepts_completed_switch_to_live_history_without_old_checkout() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    sync::Preview::switch_to_live(host, &f.old, "pin")
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+    fs::rename(&f.old, f.old.with_extension("unavailable")).unwrap();
+    let review = handoff::preview(host, f.take(&["pin"])).unwrap();
+    assert!(
+        review.can_approve(),
+        "{:?} {:?}",
+        review.blockers(),
+        review.rows()
+    );
+    let lock = WriterLock::acquire(host).unwrap();
+    handoff::execute(host, &lock, Approval::from_preview(review).unwrap()).unwrap();
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), f.new.join("pin"));
+}
+
+#[test]
+fn completed_handoff_cannot_be_undone_while_a_newer_handoff_is_pending() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let third = f.home.repository("third");
+    fs::write(third.join("live"), "third live\n").unwrap();
+    fs::write(
+        third.join("dort.toml"),
+        "schema=1\n[profiles]\navailable=['dev']\n[[files]]\nid='live'\nsource='live'\ntarget='~/.live'\nmode='link'\n",
+    )
+    .unwrap();
+    let lock = WriterLock::acquire(host).unwrap();
+    let third_id = RepositoryRegistry::register(host, &lock, &third).unwrap();
+    let first = handoff::execute(host, &lock, f.approve(f.take(&["live"]))).unwrap();
+    let second_request = Request::TakeOver {
+        repository: third_id.clone(),
+        profiles: vec![],
+        ids: ["live".to_string()].into_iter().collect(),
+    };
+    let second = handoff::preview(host, second_request.clone()).unwrap();
+    assert!(second.can_approve(), "{:?}", second.blockers());
+    let mut interrupted = String::new();
+    let result = handoff::execute_with_observer(
+        host,
+        &lock,
+        Approval::from_preview(second).unwrap(),
+        |event| {
+            interrupted.clone_from(&event.transaction_id);
+            if event.boundary == Boundary::Mutation && event.sequence == 0 {
+                Err(Error::Invalid("interrupt after moving live".into()))
+            } else {
+                Ok(())
+            }
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), third.join("live"));
+    assert!(recovery::preview(host, &f.old_id, &first).is_err());
+    let mut rows = journal::diagnose(host).unwrap();
+    recovery::check_actions(host, &mut rows);
+    let earlier = rows.iter().find(|row| row.transaction_id == first).unwrap();
+    assert!(matches!(
+        earlier.actions.undo,
+        recovery::Eligibility::Unavailable(_)
+    ));
+    let pending = recovery::preview(host, &f.new_id, &interrupted).unwrap();
+    recovery::execute(
+        host,
+        &lock,
+        recovery::Approval::from_preview(pending).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.new.join("live"));
+    assert!(recovery::preview(host, &f.old_id, &first).is_ok());
+}
+
+#[test]
+fn partial_handoff_undo_ignores_changes_to_unplaced_targets() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let lock = WriterLock::acquire(host).unwrap();
+    let mut interrupted = String::new();
+    let result =
+        handoff::execute_with_observer(host, &lock, f.approve(f.take(&["live", "pin"])), |event| {
+            interrupted.clone_from(&event.transaction_id);
+            if event.boundary == Boundary::Mutation && event.sequence == 0 {
+                Err(Error::Invalid("interrupt after moving live".into()))
+            } else {
+                Ok(())
+            }
+        });
+    assert!(result.is_err());
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.new.join("live"));
+    fs::remove_file(f.target("pin")).unwrap();
+    fs::write(f.target("pin"), "later local file\n").unwrap();
+    let pending = recovery::preview(host, &f.old_id, &interrupted).unwrap();
+    recovery::execute(
+        host,
+        &lock,
+        recovery::Approval::from_preview(pending).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.old.join("live"));
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"later local file\n");
+}
+
+#[test]
 fn interruption_blocks_writes_and_undo_resumes_without_overwriting_later_changes() {
     let f = Fixture::new();
     let host = &f.home.host;

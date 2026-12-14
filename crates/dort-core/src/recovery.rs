@@ -88,12 +88,17 @@ pub fn check_actions(host: &HostContext, rows: &mut [journal::Diagnosis]) {
     let mut pin_guard = None;
     let handoff_guard = rows
         .iter()
-        .any(|r| r.journal_schema == Some(crate::handoff_journal::SCHEMA) && r.blocks_writes());
+        .find(|r| r.journal_schema == Some(crate::handoff_journal::SCHEMA) && r.blocks_writes())
+        .map(|r| (r.repository_id.clone(), r.transaction_id.clone()));
     for row in rows {
         if row.problem.is_some() || row.phase == Some(journal::Phase::RolledBack) {
             continue;
         }
-        if handoff_guard && row.journal_schema != Some(crate::handoff_journal::SCHEMA) {
+        if let Some((repository, transaction)) = &handoff_guard
+            && (row.journal_schema != Some(crate::handoff_journal::SCHEMA)
+                || row.repository_id != *repository
+                || row.transaction_id != *transaction)
+        {
             row.actions.undo =
                 Eligibility::Unavailable("Finish the interrupted repository handoff first.".into());
             continue;
@@ -217,10 +222,11 @@ pub fn preview(host: &HostContext, repository_id: &str, transaction_id: &str) ->
         .iter()
         .find(|d| d.repository_id == repository_id && d.transaction_id == transaction_id)
         .ok_or_else(|| Error::Invalid("unknown transaction".into()))?;
-    if diagnosis.journal_schema != Some(crate::handoff_journal::SCHEMA)
-        && history.iter().any(|row| {
-            row.journal_schema == Some(crate::handoff_journal::SCHEMA) && row.blocks_writes()
-        })
+    if let Some(blocking) = history.iter().find(|row| {
+        row.journal_schema == Some(crate::handoff_journal::SCHEMA) && row.blocks_writes()
+    }) && (diagnosis.journal_schema != Some(crate::handoff_journal::SCHEMA)
+        || diagnosis.repository_id != blocking.repository_id
+        || diagnosis.transaction_id != blocking.transaction_id)
     {
         return Err(Error::Invalid(
             "Finish the interrupted repository handoff first.".into(),
