@@ -145,6 +145,7 @@ impl Activity {
             Task::Files(_) => "Prepare file review",
             Task::Batch(request) => batch_label(request.action()),
             Task::Rollback(..) => "Review undo",
+            Task::ReviewHandoff(request) => request.review_label(),
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Check Git status",
             Task::Versions(_) => "Read pinned versions",
@@ -175,6 +176,7 @@ impl Activity {
                 }
                 match approved {
                     Approved::Sync(_) => "Pinned version change",
+                    Approved::Handoff(_) => "Repository handoff",
                     Approved::Secret(_) => "Write secret",
                     Approved::AddSecret(..) => "Save secret settings",
                     Approved::DeleteSecret(..) => "Delete secret",
@@ -313,6 +315,25 @@ impl Activity {
                 scope.push(("Repository ID", repository.clone()));
                 scope.push(("Operation ID", transaction.clone()));
             }
+            Task::ReviewHandoff(request) => {
+                if let Some(root) = app
+                    .repository
+                    .as_ref()
+                    .or_else(|| app.data.as_ref().and_then(|data| data.repository.as_ref()))
+                {
+                    scope.push(("Repository", root.display().to_string()));
+                }
+                match request {
+                    super::actions::HandoffRequest::UnmanageRepository => scope.push((
+                        "Scope",
+                        "All verified installed links and active pins".into(),
+                    )),
+                    super::actions::HandoffRequest::TakeOverLinks { ids } => scope.push((
+                        "Mapping IDs",
+                        ids.iter().cloned().collect::<Vec<_>>().join(", "),
+                    )),
+                }
+            }
             _ => {
                 let root = match task {
                     Task::Init { root, .. } => Some(root),
@@ -369,6 +390,41 @@ impl Activity {
     pub fn for_pending(pending: &Pending) -> Self {
         let (operation, scope) = match pending {
             Pending::Sync(preview) => (preview.label(), vec![]),
+            Pending::Handoff(preview) => {
+                let verified = preview
+                    .rows()
+                    .iter()
+                    .filter(|row| row.blocker.is_none())
+                    .collect::<Vec<_>>();
+                let skipped = preview.rows().len().saturating_sub(verified.len());
+                let ids = verified
+                    .iter()
+                    .map(|row| row.id.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let releases = verified
+                    .iter()
+                    .filter_map(|row| {
+                        row.release
+                            .as_ref()
+                            .map(|commit| format!("{} at {}", row.id, commit.as_str()))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut scope = vec![("Links", if ids.is_empty() { "None".into() } else { ids })];
+                if skipped > 0 {
+                    scope.push(("Skipped entries", skipped.to_string()));
+                }
+                scope.push((
+                    "Released pins",
+                    if releases.is_empty() {
+                        "None".into()
+                    } else {
+                        releases
+                    },
+                ));
+                (preview.action().label(), scope)
+            }
             Pending::Secret(prepared) => (prepared.label(), vec![]),
             Pending::AddSecret(..) | Pending::DeleteSecret(_) => {
                 (pending.confirmation_label(), vec![])

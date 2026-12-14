@@ -61,6 +61,13 @@ fn session_actions(app: &App) -> Vec<ui::ActionButton> {
         key: "",
         target: Target::Action(Action::Configure(kind)),
     }));
+    if app.tab == Tab::Overview {
+        actions.push(ui::ActionButton {
+            label: Action::UnmanageRepository.label(),
+            key: "",
+            target: Target::Action(Action::UnmanageRepository),
+        });
+    }
     if app.tab == Tab::Git && !app.git_view.follows_files {
         actions.push(ui::ActionButton {
             label: "Follow selected repository",

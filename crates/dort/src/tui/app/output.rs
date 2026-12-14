@@ -630,6 +630,10 @@ impl App {
                     Some(crate::tui::task_surfaces::Activity::for_pending(&pending));
                 self.status = match &pending {
                     Pending::Sync(preview) if preview.blocked() => "No unused copies to remove.",
+                    Pending::Handoff(preview) if !preview.can_approve() => {
+                        "Blocked. Resolve the listed reasons and review again."
+                    }
+                    Pending::Handoff(_) => "Review the links and released pins before confirming.",
                     _ if pending.requires_plain_text_confirmation() => {
                         "Possible secret. Review before copying into the repository as plain text."
                     }

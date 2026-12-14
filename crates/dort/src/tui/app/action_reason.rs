@@ -234,6 +234,25 @@ impl App {
             {
                 Some("Choose a repository first.")
             }
+            Action::UnmanageRepository if !self.registered_repository() => {
+                Some("Choose a registered repository.")
+            }
+            Action::TakeOverLinks if !self.registered_repository() => {
+                Some("Choose a registered repository.")
+            }
+            Action::TakeOverLinks
+                if self.tab != Tab::Files || self.files_page != FilesPage::Managed =>
+            {
+                Some("Open Files / Managed.")
+            }
+            Action::TakeOverLinks
+                if self.inventory.managed_marks.len() > dort_core::batch::MAX_FILES =>
+            {
+                Some("A batch can hold 32 files. Clear some marks.")
+            }
+            Action::TakeOverLinks if self.handoff_ids().is_none() => {
+                Some("Mark or select an active link mapping in Files / Managed.")
+            }
             Action::Keep | Action::Remove
                 if self.tab != Tab::Files
                     || self.files_page != FilesPage::Managed

@@ -266,6 +266,23 @@ impl App {
         self.mapping_at(super::tree::selected(self)?.raw?)
     }
 
+    pub(super) fn handoff_ids(&self) -> Option<std::collections::BTreeSet<String>> {
+        if !self.inventory.managed_marks.is_empty() {
+            return Some(self.inventory.managed_marks.clone());
+        }
+        if self.tab != super::app::Tab::Files || self.files_page != Page::Managed {
+            return None;
+        }
+        let row = self.selected_managed_row()?;
+        if row.mode != FileMode::Link
+            || row.outcome.is_none()
+            || !self.visible_file_rows().contains(&self.selected)
+        {
+            return None;
+        }
+        Some(std::iter::once(row.id.clone()).collect())
+    }
+
     pub(super) fn template_selected(&self) -> bool {
         self.files_page == Page::Generated && self.selected_mapping().is_some()
     }
