@@ -1,0 +1,298 @@
+mod support;
+
+use dort_core::{
+    Error,
+    adoption::Boundary,
+    batch,
+    handoff::{self, Approval, Comparison, Request},
+    journal::{self, Phase},
+    local::{LocalConfig, RepositoryRegistry},
+    recovery,
+    state::WriterLock,
+    sync,
+};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct Fixture {
+    home: support::TestHome,
+    old: PathBuf,
+    new: PathBuf,
+    old_id: String,
+    new_id: String,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let home = support::TestHome::new();
+        let old = home.repository("previous");
+        let new = home.repository("replacement");
+        for (repo, contents) in [(&old, "original\n"), (&new, "incoming\n")] {
+            let mut manifest = String::from("schema=1\n[profiles]\navailable=['dev']\n");
+            for id in ["live", "pin", "keep", "inactive"] {
+                fs::write(repo.join(id), contents).unwrap();
+                manifest += &format!(
+                    "\n[[files]]\nid='{id}'\nsource='{id}'\ntarget='~/.{id}'\nmode='link'\n"
+                );
+                if id == "inactive" {
+                    manifest += "profiles=['dev']\n";
+                }
+            }
+            fs::write(repo.join("dort.toml"), manifest).unwrap();
+        }
+        let lock = WriterLock::acquire(&home.host).unwrap();
+        let old_id = RepositoryRegistry::register(&home.host, &lock, &old).unwrap();
+        let new_id = RepositoryRegistry::register(&home.host, &lock, &new).unwrap();
+        let snapshot = batch::observe(
+            &home.host,
+            &old,
+            &["dev".into()],
+            batch::Request::Apply(["live", "pin", "keep", "inactive"].map(String::from).into()),
+        )
+        .unwrap();
+        batch::execute(
+            &home.host,
+            &lock,
+            batch::Approval::from_plan(batch::plan(snapshot)).unwrap(),
+            |_| Ok(()),
+        )
+        .unwrap();
+        drop(lock);
+        let f = Self {
+            home,
+            old,
+            new,
+            old_id,
+            new_id,
+        };
+        f.git(&["init", "--initial-branch=main"]);
+        f.git(&["add", "--all"]);
+        f.git(&["commit", "-m", "fixture"]);
+        sync::Preview::pin_marked(
+            &f.home.host,
+            &f.old,
+            Path::new("/usr/bin/git"),
+            vec!["pin".into(), "keep".into()],
+        )
+        .unwrap()
+        .approve()
+        .execute()
+        .unwrap();
+        f
+    }
+    fn git(&self, args: &[&str]) {
+        let result = Command::new("/usr/bin/git")
+            .current_dir(&self.old)
+            .env_clear()
+            .env("HOME", &self.home.host.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgSign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    fn target(&self, id: &str) -> PathBuf {
+        self.home.host.home.join(format!(".{id}"))
+    }
+    fn take(&self, ids: &[&str]) -> Request {
+        Request::TakeOver {
+            repository: self.new_id.clone(),
+            profiles: vec![],
+            ids: ids.iter().map(|id| (*id).into()).collect(),
+        }
+    }
+    fn unmanage(&self) -> Request {
+        Request::Unmanage {
+            repository: self.old_id.clone(),
+        }
+    }
+    fn approve(&self, request: Request) -> Approval {
+        let preview = handoff::preview(&self.home.host, request).unwrap();
+        assert!(
+            preview.can_approve(),
+            "{:?} {:?}",
+            preview.blockers(),
+            preview.rows()
+        );
+        Approval::from_preview(preview).unwrap()
+    }
+    fn rollback(&self, tx: &str, lock: &WriterLock) {
+        let preview = recovery::preview(&self.home.host, &self.old_id, tx).unwrap();
+        recovery::execute(
+            &self.home.host,
+            lock,
+            recovery::Approval::from_preview(preview).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn unmanage_copies_active_pinned_bytes_and_inactive_links_and_can_undo_without_checkout() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let formerly_pinned = fs::read_link(f.target("pin")).unwrap();
+    fs::write(f.old.join("pin"), "newer checkout\n").unwrap();
+    fs::set_permissions(f.old.join("inactive"), fs::Permissions::from_mode(0o751)).unwrap();
+    let old_manifest = fs::read(f.old.join("dort.toml")).unwrap();
+    let lock = WriterLock::acquire(host).unwrap();
+    let tx = handoff::execute(host, &lock, f.approve(f.unmanage())).unwrap();
+    assert!(!f.target("pin").is_symlink());
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"original\n");
+    assert_eq!(fs::metadata(f.target("pin")).unwrap().mode() & 0o777, 0o600);
+    assert!(!f.target("inactive").is_symlink());
+    assert_eq!(
+        fs::metadata(f.target("inactive")).unwrap().mode() & 0o777,
+        0o751
+    );
+    assert_eq!(fs::read(f.old.join("dort.toml")).unwrap(), old_manifest);
+    assert_eq!(fs::read(f.old.join("pin")).unwrap(), b"newer checkout\n");
+    assert!(
+        LocalConfig::load(host)
+            .unwrap()
+            .repositories
+            .contains_key(&f.old_id)
+    );
+    let cleanup = sync::CleanupPreview::prepare(host, &f.old).unwrap();
+    assert!(
+        cleanup
+            .review()
+            .keep
+            .iter()
+            .any(|row| formerly_pinned.starts_with(&row.path))
+    );
+    fs::rename(&f.old, f.old.with_extension("unavailable")).unwrap();
+    f.rollback(&tx, &lock);
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), formerly_pinned);
+    assert_eq!(fs::read(f.target("pin")).unwrap(), b"original\n");
+    assert_eq!(
+        fs::read_link(f.target("inactive")).unwrap(),
+        f.old.join("inactive")
+    );
+}
+
+#[test]
+fn takeover_uses_exact_prior_live_and_pin_evidence_with_missing_checkout() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let kept = fs::read_link(f.target("keep")).unwrap();
+    let previous_pin = fs::read_link(f.target("pin")).unwrap();
+    fs::rename(&f.old, f.old.with_extension("unavailable")).unwrap();
+    let seek = f.take(&["live", "pin"]);
+    let review = handoff::preview(host, seek.clone()).unwrap();
+    assert_eq!(review.rows()[0].comparison, Some(Comparison::Unavailable));
+    assert_eq!(review.rows()[1].comparison, Some(Comparison::Different));
+    assert!(review.rows()[1].release.is_some());
+    drop(review);
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.old.join("live"));
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), previous_pin);
+    let lock = WriterLock::acquire(host).unwrap();
+    let tx = handoff::execute(host, &lock, f.approve(seek)).unwrap();
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.new.join("live"));
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), f.new.join("pin"));
+    assert_eq!(fs::read_link(f.target("keep")).unwrap(), kept);
+    f.rollback(&tx, &lock);
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.old.join("live"));
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), previous_pin);
+    assert_eq!(fs::read_link(f.target("keep")).unwrap(), kept);
+}
+
+#[test]
+fn rejects_stale_approval_foreign_links_and_protected_targets() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let approval = f.approve(f.take(&["live", "pin"]));
+    fs::write(f.new.join("pin"), "changed after review\n").unwrap();
+    let lock = WriterLock::acquire(host).unwrap();
+    assert!(handoff::execute(host, &lock, approval).is_err());
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.old.join("live"));
+    fs::remove_file(f.target("live")).unwrap();
+    symlink(f.old.join("unmapped"), f.target("live")).unwrap();
+    let review = handoff::preview(host, f.take(&["live"])).unwrap();
+    assert!(
+        review.rows()[0]
+            .blocker
+            .as_deref()
+            .unwrap()
+            .contains("No verified repository")
+    );
+    assert!(Approval::from_preview(review).is_err());
+    let scope = f.home.repository("protection");
+    RepositoryRegistry::register(host, &lock, &scope).unwrap();
+    fs::write(
+        scope.join("dort.toml"),
+        "schema=1\n[[files]]\nid='private'\nmode='secret'\nsource='private'\ntarget='~/.pin'\n",
+    )
+    .unwrap();
+    let review = handoff::preview(host, f.take(&["pin"])).unwrap();
+    assert!(
+        review.rows()[0]
+            .blocker
+            .as_deref()
+            .unwrap()
+            .contains("protected")
+    );
+    assert!(Approval::from_preview(review).is_err());
+}
+
+#[test]
+fn interruption_blocks_writes_and_undo_resumes_without_overwriting_later_changes() {
+    let f = Fixture::new();
+    let host = &f.home.host;
+    let lock = WriterLock::acquire(host).unwrap();
+    let old_pin = fs::read_link(f.target("pin")).unwrap();
+    let approval = f.approve(f.take(&["live", "pin"]));
+    let mut tx = String::new();
+    let result = handoff::execute_with_observer(host, &lock, approval, |event| {
+        tx.clone_from(&event.transaction_id);
+        if event.boundary == Boundary::Mutation && event.sequence == 2 {
+            Err(Error::Invalid("interrupt after releasing pins".into()))
+        } else {
+            Ok(())
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), f.new.join("pin"));
+    assert!(matches!(
+        handoff::preview(host, f.unmanage()),
+        Err(Error::RecoveryRequired(_))
+    ));
+    let review = recovery::preview(host, &f.old_id, &tx).unwrap();
+    let failure = recovery::execute_with_observer(
+        host,
+        &lock,
+        recovery::Approval::from_preview(review).unwrap(),
+        |_| Err(Error::Invalid("interrupt rollback".into())),
+    );
+    assert!(failure.is_err());
+    assert!(
+        journal::diagnose(host)
+            .unwrap()
+            .iter()
+            .any(|row| row.transaction_id == tx && row.phase == Some(Phase::RollingBack))
+    );
+    f.rollback(&tx, &lock);
+    assert_eq!(fs::read_link(f.target("pin")).unwrap(), old_pin);
+    assert_eq!(fs::read_link(f.target("live")).unwrap(), f.old.join("live"));
+    let tx = handoff::execute(host, &lock, f.approve(f.unmanage())).unwrap();
+    fs::write(f.target("live"), "later edit\n").unwrap();
+    assert!(recovery::preview(host, &f.old_id, &tx).is_err());
+    assert_eq!(fs::read(f.target("live")).unwrap(), b"later edit\n");
+}

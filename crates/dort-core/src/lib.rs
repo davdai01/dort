@@ -15,6 +15,8 @@ pub mod discovery_ignore;
 pub mod error;
 pub mod generated;
 pub mod git;
+pub mod handoff;
+mod handoff_journal;
 pub mod journal;
 pub mod lifecycle;
 mod lifecycle_journal;

@@ -187,10 +187,21 @@ impl CleanupPreview {
         };
         let previous = versions.most_recent_usable().map(|row| row.commit.clone());
         let active = versions.active;
-        let protected: BTreeSet<_> = active.iter().chain(previous.iter()).cloned().collect();
+        let handoffs = crate::handoff_journal::retain_pins(host, &scope.id)?;
+        let protected: BTreeSet<_> = active
+            .iter()
+            .chain(previous.iter())
+            .cloned()
+            .chain(handoffs.iter().map(|group| group.active.clone()))
+            .collect();
         let known: BTreeMap<_, BTreeMap<_, _>> = {
             let mut known: BTreeMap<CommitOid, BTreeMap<String, &Blob>> = BTreeMap::new();
-            for group in history.iter().map(|record| &record.group).chain(current) {
+            for group in history
+                .iter()
+                .map(|record| &record.group)
+                .chain(current)
+                .chain(&handoffs)
+            {
                 let blobs = known.entry(group.active.clone()).or_default();
                 for pin in group.pins.values() {
                     let name = pins::retained_name(&pin.blob);
