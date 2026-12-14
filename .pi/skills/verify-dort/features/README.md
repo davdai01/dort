@@ -21,6 +21,7 @@ A service change usually reaches the CLI and TUI. State which surface you proved
 | [Checks: manifest and diagnostics](checks.md) | `c` Checks | `dort manifest check`, `dort doctor` |
 | [Git: status, diff and pinned sync](git.md) | `g` Git | `dort git status`, `dort git incoming` |
 | [Recovery and history](recovery.md) | `r` Recovery | `dort history`, `dort recovery list` |
+| [Repository handoff](handoff.md) | Overview `F2 More` → Unmanage repository; Files → Take over links (`L`) | — |
 
 ## Common setup
 
