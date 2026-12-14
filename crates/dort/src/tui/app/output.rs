@@ -619,6 +619,11 @@ impl App {
     }
 
     pub(super) fn accept_preview(&mut self, pending: Pending) -> Option<Task> {
+        if let Pending::Files(plan) = &pending
+            && matches!(plan.inputs.request, dort_core::planner::Request::Apply)
+        {
+            self.update_inventory(|data| data.reconcile_files(plan));
+        }
         match pending.report() {
             Ok(text) => {
                 let text = if pending.review_len().is_some() {

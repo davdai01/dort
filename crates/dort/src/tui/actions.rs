@@ -393,39 +393,9 @@ fn changed_status(
                 ));
             }
             for (file, input) in plan.files.iter().zip(&plan.inputs.files) {
-                managed.push(ManagedRow {
-                    outcome: Some(file.outcome.clone()),
-                    id: file.id.clone(),
-                    mode: input.mapping.mode,
-                    source: input.source_path.clone(),
-                    target: input.target_path.clone(),
-                    source_kind: entry_kind(input.source.as_ref()),
-                    target_kind: entry_kind(input.destination.as_ref()),
-                    state: if input.mapping.mode == dort_core::model::FileMode::Template {
-                        "Template"
-                    } else {
-                        match file.outcome {
-                            planner::Outcome::NoOp => "Linked",
-                            planner::Outcome::Change => "Needs apply",
-                            planner::Outcome::Blocked => "Blocked",
-                        }
-                    },
-                    blockers: file.blockers.clone(),
-                    pinned: input.pinned.clone(),
-                });
-                files.push((
-                    file.id.clone(),
-                    format!(
-                        "{} [{:?}]\nSource: {:?} [{:?}]\nTarget: {:?} [{:?}]\n{}",
-                        file.id,
-                        file.outcome,
-                        input.source_path,
-                        input.source.as_ref().map(|e| &e.kind),
-                        input.target_path,
-                        input.destination.as_ref().map(|e| &e.kind),
-                        file.blockers.join("\n")
-                    ),
-                ));
+                let (row, detail) = observed_row(file, input);
+                managed.push(row);
+                files.push((file.id.clone(), detail));
             }
         }
     }
@@ -488,6 +458,40 @@ fn changed_status(
         error: files_error,
         summary,
     }
+}
+
+fn observed_row(file: &planner::FilePlan, input: &planner::FileSnapshot) -> (ManagedRow, String) {
+    let row = ManagedRow {
+        outcome: Some(file.outcome.clone()),
+        id: file.id.clone(),
+        mode: input.mapping.mode,
+        source: input.source_path.clone(),
+        target: input.target_path.clone(),
+        source_kind: entry_kind(input.source.as_ref()),
+        target_kind: entry_kind(input.destination.as_ref()),
+        state: if input.mapping.mode == FileMode::Template {
+            "Template"
+        } else {
+            match file.outcome {
+                planner::Outcome::NoOp => "Linked",
+                planner::Outcome::Change => "Needs apply",
+                planner::Outcome::Blocked => "Blocked",
+            }
+        },
+        blockers: file.blockers.clone(),
+        pinned: input.pinned.clone(),
+    };
+    let detail = format!(
+        "{} [{:?}]\nSource: {:?} [{:?}]\nTarget: {:?} [{:?}]\n{}",
+        file.id,
+        file.outcome,
+        input.source_path,
+        input.source.as_ref().map(|e| &e.kind),
+        input.target_path,
+        input.destination.as_ref().map(|e| &e.kind),
+        file.blockers.join("\n")
+    );
+    (row, detail)
 }
 
 fn append_unobserved(

@@ -62,6 +62,8 @@ For a nested destination, adopt a file such as `$HOME/.config/example/theme.conf
 
 ## Review changes
 
+Run `python3 scripts/test-terminal.py --apply-status` to check that **Needs apply** matches a fresh Apply review after file links change.
+
 Seed `.tmux.conf` in the disposable HOME. Open the ignore review and cancel:
 
 ```sh
