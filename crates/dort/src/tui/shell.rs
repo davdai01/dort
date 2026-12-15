@@ -250,7 +250,7 @@ impl Action {
             Self::EditGenerated => "Edit generated file",
             Self::DeleteGenerated => "Delete generated file",
             Self::ApplyMarked => "Apply marked mappings (selected batch)",
-            Self::TakeOverLinks => "Take over links",
+            Self::TakeOverLinks => "Force take over and apply",
             Self::UnmanageRepository => "Unmanage repository",
             Self::PinMarked => "Pin marked files",
             Self::KeepMarked => "Keep marked mappings (combined batch)",

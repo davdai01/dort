@@ -7,6 +7,13 @@ use dort_core::bootstrap::RecoveryAction;
 use dort_core::planner::{Request, UnmanageMode};
 use std::path::PathBuf;
 
+type ApplyTakeoverContext = (
+    PathBuf,
+    Vec<String>,
+    std::collections::BTreeSet<String>,
+    Vec<String>,
+);
+
 impl App {
     pub(super) fn intent(&mut self, intent: Intent) -> Option<Task> {
         if matches!(&intent, Intent::Submit(_)) {
@@ -229,6 +236,65 @@ impl App {
             }
         }
     }
+    pub(in crate::tui) fn apply_takeover_context(&self) -> Option<ApplyTakeoverContext> {
+        let pending = &self.preview.as_ref()?.pending;
+        match pending {
+            Pending::Files(plan) if matches!(plan.inputs.request, Request::Apply) => {
+                let blocked = plan
+                    .files
+                    .iter()
+                    .filter(|file| matches!(file.outcome, dort_core::planner::Outcome::Blocked))
+                    .map(|file| file.id.clone())
+                    .collect();
+                let remaining = plan
+                    .files
+                    .iter()
+                    .filter(|file| matches!(file.outcome, dort_core::planner::Outcome::Change))
+                    .map(|file| file.id.clone())
+                    .collect();
+                let blocked: std::collections::BTreeSet<_> = blocked;
+                (!blocked.is_empty()).then(|| {
+                    (
+                        plan.inputs.repository.clone(),
+                        plan.inputs.temporary_profiles.clone(),
+                        blocked,
+                        remaining,
+                    )
+                })
+            }
+            Pending::Batch(plan)
+                if plan.inputs.action == dort_core::batch::Action::Apply
+                    && plan.blockers.is_empty() =>
+            {
+                let first = plan.items.first()?;
+                let mut blocked = std::collections::BTreeSet::new();
+                let mut remaining = Vec::new();
+                for item in &plan.items {
+                    for file in &item.files {
+                        if matches!(file.outcome, dort_core::planner::Outcome::Blocked) {
+                            blocked.insert(file.id.clone());
+                        } else if matches!(file.outcome, dort_core::planner::Outcome::Change) {
+                            remaining.push(file.id.clone());
+                        }
+                    }
+                }
+                (!blocked.is_empty()).then(|| {
+                    (
+                        first.inputs.repository.clone(),
+                        first.inputs.temporary_profiles.clone(),
+                        blocked,
+                        remaining,
+                    )
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(in crate::tui) fn apply_takeover_available(&self) -> bool {
+        self.apply_takeover_context().is_some()
+    }
+
     pub(in crate::tui) fn activate(&mut self, action: Action) -> Option<Task> {
         if action == Action::Help {
             self.open_help();
@@ -655,12 +721,15 @@ impl App {
                 ));
             }
             Action::TakeOverLinks => {
-                let ids = self.handoff_ids()?;
+                let (repository, profiles, blocked, remaining) = self.apply_takeover_context()?;
                 self.preview = None;
                 self.hits.invalidate_review();
-                return Some(Task::ReviewHandoff(
-                    crate::tui::actions::HandoffRequest::TakeOverLinks { ids },
-                ));
+                return Some(Task::ReviewApplyTakeover {
+                    repository,
+                    profiles,
+                    blocked,
+                    remaining,
+                });
             }
             Action::Keep | Action::Remove
                 if self.tab == Tab::Files && self.files_page == FilesPage::Managed =>

@@ -378,9 +378,8 @@ impl App {
         if self.preview_approval().accepts(key) {
             return self.approve_preview();
         }
-        if self.preview.as_ref().is_some_and(
-            |preview| matches!(&preview.pending, Pending::Files(plan) if plan.has_blockers()),
-        ) && key.code == KeyCode::Char('L')
+        if self.apply_takeover_available()
+            && key.code == KeyCode::Char('L')
             && !key
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)

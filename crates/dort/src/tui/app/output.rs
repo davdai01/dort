@@ -634,6 +634,9 @@ impl App {
                         "Blocked. Resolve the listed reasons and review again."
                     }
                     Pending::Handoff(_) => "Review the links and released pins before confirming.",
+                    Pending::ApplyTakeover(_) => {
+                        "Review the takeover and remaining file changes before confirming."
+                    }
                     _ if pending.requires_plain_text_confirmation() => {
                         "Possible secret. Review before copying into the repository as plain text."
                     }

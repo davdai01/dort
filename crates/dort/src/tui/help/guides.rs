@@ -66,7 +66,7 @@ impl Topic {
                     "Change what Dort manages" => "Add file mapping or Edit file mapping saves a declaration for later apply. Unmanage leaves a regular copy at the destination. Delete link removes the link at the destination. Both keep the repository source.",
                     "Pin a link" => "Select an installed live link and choose Pin version (p). In Git, choose Check incoming (i) to review updates. To restore a missing pinned link, choose Repair pin (p).",
                     "Switch to live" => "Select a pinned link and choose Switch to live (s). Review the checkout source before approving. Future edits to that source appear at the Home path.",
-                    "Take over links from an older repository" => "Select or mark active link mappings in this repository and choose Take over links (L). From a blocked Apply review, press L to switch to this review. Read each previous and proposed link, the comparison, blocked rows and released pins. Unselected pins stay with the old repository. Esc cancels before approval.",
+                    "Take over links from an older repository" => "Open Apply or Apply marked. When links from another repository block the review, choose Force take over and apply (L). Review each previous and proposed link, the comparison, released pins and any remaining file changes. One approval takes over the links first, then applies the remaining files. Esc cancels before approval.",
                     "Unmanage an entire old repository" => "Select the old repository in Overview, open F2 More and choose Unmanage repository. Review every installed link and skipped entry before approving.",
                 )
             }
@@ -532,7 +532,7 @@ impl Topic {
                     "See every effect" => "If you see a summary, choose Full effects (F3) to see each change. Press End to reach the last effect. Close Help to finish reading the review.",
                     "Finish reading" => REVIEW_TAIL,
                     "Keep your draft" => "Go back with Esc to revise the inputs. Approving the review is a separate step.",
-                    "Repository handoff" => "Unmanage repository lists copied Home files and released pins. Take over links lists previous and proposed links, contents comparison, blocked rows and exact released pins.",
+                    "Repository handoff" => "Unmanage repository lists copied Home files and released pins. Force take over and apply lists previous and proposed links, contents comparison, exact released pins and remaining Apply changes.",
                 )
             }
             Self::Environment => {

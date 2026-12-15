@@ -2065,8 +2065,7 @@ fn unregistered_manifest_repair_opens_a_draft_and_requires_diff_approval() {
     assert!(!f.host.home.join(".editor").exists());
 }
 
-#[test]
-fn handoff_takeover_from_blocked_apply_reviews_and_keeps_unselected_links() {
+fn handoff_fixture(keep_linked: bool) -> (Fixture, PathBuf, PathBuf) {
     let f = Fixture::new(true);
     let old = f.root.clone();
     fs::write(old.join("keep"), "old keep\n").unwrap();
@@ -2085,58 +2084,92 @@ fn handoff_takeover_from_blocked_apply_reviews_and_keeps_unselected_links() {
     )
     .unwrap();
     std::os::unix::fs::symlink(old.join("source"), f.host.home.join(".editor")).unwrap();
-    std::os::unix::fs::symlink(old.join("keep"), f.host.home.join(".keep")).unwrap();
+    if keep_linked {
+        std::os::unix::fs::symlink(old.join("keep"), f.host.home.join(".keep")).unwrap();
+    }
     {
         let lock = WriterLock::acquire(&f.host).unwrap();
         RepositoryRegistry::register(&f.host, &lock, &new).unwrap();
     }
+    (f, old, new)
+}
+
+#[test]
+fn blocked_apply_forces_takeover_and_applies_remaining_files_in_one_review() {
+    let (f, old, new) = handoff_fixture(false);
     let mut app = onboarding_app(&f, false);
     super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
-    key(&mut app, KeyCode::Char(' '));
-    assert!(app.inventory.managed_marks.contains("editor"));
+    assert!(!super::tests::has_action(&app, "Take over links"));
+    assert!(!super::tests::has_action(&app, "Force take over and apply"));
     key(&mut app, KeyCode::Char('o'));
     let task = key(&mut app, KeyCode::Char('a')).unwrap();
     run_task(&mut app, &f, task);
     let screen = super::tests::render(&app, 110, 30);
-    assert!(screen.contains("Apply file links") && screen.contains("Blocked files: 2"));
-    assert!(super::tests::has_action(&app, "Take over links"));
+    assert!(screen.contains("Apply file links") && screen.contains("Blocked files: 1"));
+    assert!(super::tests::has_action(&app, "Force take over and apply"));
     let task = app
         .key(
             KeyEvent::new(KeyCode::Char('L'), KeyModifiers::NONE),
             110,
             30,
         )
-        .expect("L from blocked Apply opens the handover review");
+        .expect("F from blocked Apply opens the combined review");
     run_task(&mut app, &f, task);
     let preview = app.preview.as_ref().unwrap();
     for label in [
-        "Take over links",
+        "Force take over and apply",
         "Released pins: None",
         "Previous link:",
         "Proposed link:",
         "Comparison: Different contents",
-        "Release pin: None",
+        "Then apply these remaining files:",
+        "Link:",
     ] {
         assert!(preview.text.contains(label), "{label}\n{}", preview.text);
     }
-    assert!(preview.text.contains("editor:") && !preview.text.contains("keep:"));
+    assert!(preview.text.contains("editor:") && preview.text.contains("keep:"));
     assert_eq!(
         fs::read_link(f.host.home.join(".editor")).unwrap(),
         old.join("source")
     );
-    assert_eq!(
-        fs::read_link(f.host.home.join(".keep")).unwrap(),
-        old.join("keep")
-    );
+    assert!(!f.host.home.join(".keep").exists());
     assert!(key(&mut app, KeyCode::Esc).is_none());
     assert!(app.preview.is_none());
     assert_eq!(
         fs::read_link(f.host.home.join(".editor")).unwrap(),
         old.join("source")
     );
-    key(&mut app, KeyCode::Char('f'));
+    let task = key(&mut app, KeyCode::Char('a')).unwrap();
+    run_task(&mut app, &f, task);
     let task = key(&mut app, KeyCode::Char('L')).unwrap();
     run_task(&mut app, &f, task);
+    let task = approve(&mut app);
+    run_task(&mut app, &f, task);
+    assert_eq!(
+        fs::read_link(f.host.home.join(".editor")).unwrap(),
+        new.join("source")
+    );
+    assert_eq!(
+        fs::read_link(f.host.home.join(".keep")).unwrap(),
+        new.join("keep")
+    );
+}
+
+#[test]
+fn apply_marked_forces_takeover_for_selected_blocked_rows_only() {
+    let (f, old, new) = handoff_fixture(true);
+    let mut app = onboarding_app(&f, false);
+    super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
+    key(&mut app, KeyCode::Char(' '));
+    assert!(app.inventory.managed_marks.contains("editor"));
+    let task = key(&mut app, KeyCode::Char('A')).unwrap();
+    run_task(&mut app, &f, task);
+    let screen = super::tests::render(&app, 110, 30);
+    assert!(screen.contains("Force take over and apply"));
+    let task = key(&mut app, KeyCode::Char('L')).unwrap();
+    run_task(&mut app, &f, task);
+    let preview = app.preview.as_ref().unwrap();
+    assert!(preview.text.contains("editor:") && !preview.text.contains("keep:"));
     let task = approve(&mut app);
     run_task(&mut app, &f, task);
     assert_eq!(
