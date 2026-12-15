@@ -40,17 +40,26 @@ fn stage_directory(j: &Journal) -> Result<PrivateDirectorySnapshot> {
 fn notify(
     j: &Journal,
     boundary: Boundary,
+    action: &'static str,
+    progress: Option<adoption::StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     observer(&Event {
         transaction_id: j.record.header.transaction_id.clone(),
         boundary,
         sequence: j.record.sequence,
+        action,
+        progress,
     })
 }
-fn checkpoint(j: &mut Journal, observer: &mut impl FnMut(&Event) -> Result<()>) -> Result<()> {
+fn checkpoint(
+    j: &mut Journal,
+    action: &'static str,
+    progress: Option<adoption::StepProgress>,
+    observer: &mut impl FnMut(&Event) -> Result<()>,
+) -> Result<()> {
     j.save()?;
-    notify(j, Boundary::Checkpoint, observer)
+    notify(j, Boundary::Checkpoint, action, progress, observer)
 }
 fn stage_file(j: &Journal, id: usize, bytes: &[u8], fp: &Fingerprint) -> Result<()> {
     let name = stage_name(id);
@@ -331,7 +340,13 @@ pub fn execute_with_metadata(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut j = Journal::begin(host, h)?;
-    notify(&j, Boundary::Checkpoint, &mut observer)?;
+    notify(
+        &j,
+        Boundary::Checkpoint,
+        "Preparing transaction record",
+        None,
+        &mut observer,
+    )?;
     for (backup, bytes) in j.record.header.backups.iter().zip(&backup_bytes) {
         j.directory.create(&backup.name, bytes)?;
     }
@@ -483,15 +498,26 @@ pub fn execute_with_metadata(
         });
     }
     j.record.phase = Phase::Running;
-    checkpoint(&mut j, &mut observer)?;
+    checkpoint(&mut j, "Saving operation plan", None, &mut observer)?;
     validate_scope(host, &j)?;
-    for id in 0..j.record.operations.len() {
+    let total = j.record.operations.len();
+    for id in 0..total {
+        let progress = Some(adoption::StepProgress {
+            position: id + 1,
+            total,
+        });
         validate_layout(host, &j)?;
         j.record.operations[id].progress = Progress::Intent;
-        checkpoint(&mut j, &mut observer)?;
+        checkpoint(&mut j, "Recording change intent", progress, &mut observer)?;
         validate_layout(host, &j)?;
         mutate(&j, id, false)?;
-        notify(&j, Boundary::Mutation, &mut observer)?;
+        notify(
+            &j,
+            Boundary::Mutation,
+            "Applying change",
+            progress,
+            &mut observer,
+        )?;
         let op = &j.record.operations[id];
         let after = inspect(&op.before.path, op.role)?;
         let ok = if op.mutation == Mutation::Withdraw {
@@ -504,13 +530,13 @@ pub fn execute_with_metadata(
         }
         j.record.operations[id].after = Some(after);
         j.record.operations[id].progress = Progress::Done;
-        checkpoint(&mut j, &mut observer)?;
+        checkpoint(&mut j, "Recording change result", progress, &mut observer)?;
     }
     j.record.phase = Phase::Verifying;
-    checkpoint(&mut j, &mut observer)?;
+    checkpoint(&mut j, "Verifying changes", None, &mut observer)?;
     validate_layout(host, &j)?;
     j.record.phase = Phase::Completed;
-    checkpoint(&mut j, &mut observer)?;
+    checkpoint(&mut j, "Saving completed operation", None, &mut observer)?;
     let record = j.record;
     let h = record.header;
     journal::record_completed(
@@ -933,17 +959,22 @@ pub fn rollback(
     }
     if j.record.phase == Phase::Preparing {
         j.record.phase = Phase::RolledBack;
-        return checkpoint(&mut j, &mut observer);
+        return checkpoint(&mut j, "Saving rollback result", None, &mut observer);
     }
     validate_layout(host, &j)?;
     if j.record.phase != Phase::RollingBack {
         j.record.phase = Phase::RollingBack;
-        checkpoint(&mut j, &mut observer)?;
+        checkpoint(&mut j, "Preparing rollback", None, &mut observer)?;
     }
-    for id in (0..j.record.operations.len()).rev() {
+    let total = j.record.operations.len();
+    for id in (0..total).rev() {
         if j.record.operations[id].progress == Progress::Undone {
             continue;
         }
+        let progress = Some(adoption::StepProgress {
+            position: total - id,
+            total,
+        });
         validate_layout(host, &j)?;
         let was_applied = {
             let stages = stage_directory(&j)?;
@@ -952,16 +983,22 @@ pub fn rollback(
             was_applied
         };
         j.record.operations[id].progress = Progress::UndoIntent;
-        checkpoint(&mut j, &mut observer)?;
+        checkpoint(&mut j, "Recording undo intent", progress, &mut observer)?;
         validate_layout(host, &j)?;
         if was_applied {
             mutate(&j, id, true)?;
-            notify(&j, Boundary::Mutation, &mut observer)?;
+            notify(
+                &j,
+                Boundary::Mutation,
+                "Undoing change",
+                progress,
+                &mut observer,
+            )?;
         }
         j.record.operations[id].progress = Progress::Undone;
-        checkpoint(&mut j, &mut observer)?;
+        checkpoint(&mut j, "Recording undo result", progress, &mut observer)?;
     }
     validate_layout(host, &j)?;
     j.record.phase = Phase::RolledBack;
-    checkpoint(&mut j, &mut observer)
+    checkpoint(&mut j, "Saving rollback result", None, &mut observer)
 }

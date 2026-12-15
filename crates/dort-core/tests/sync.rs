@@ -943,7 +943,7 @@ fn switch_only_releases_one_pin_and_apply_uses_live_source() {
         .unwrap()
         .approve()
         .unwrap()
-        .execute(host, |_| Ok(()))
+        .execute(host, |_| Ok(()), |_| Ok(()))
         .unwrap();
     assert!(run.complete(), "{}", run.human());
     check_links();

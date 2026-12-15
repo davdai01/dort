@@ -52,6 +52,8 @@ enum ResultNext {
 pub(super) struct ResultState {
     pub(super) message: Option<String>,
     pub(super) receipt: Option<super::task_surfaces::Receipt>,
+    pub(super) activity: Option<super::task_surfaces::Activity>,
+    pub(super) activity_failed: bool,
     pub(super) visible: bool,
     next: Option<ResultNext>,
 }

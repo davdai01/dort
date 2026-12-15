@@ -548,7 +548,7 @@ impl Topic {
                 )
             }
             Self::Task => {
-                guide!("Work in progress", "Read the current step and wait for its result. Dort reports completed steps when it knows them. There is no estimated percentage.";
+                guide!("Work in progress", "Read the streamed action log and wait for its result. Dort lists each step as it runs and shows a progress bar when the total is known. There is no estimated time.";
                     "If you need to exit" => "An approved write runs to completion. An exit request waits for the active worker. Read the result before trying the operation again.",
                 )
             }

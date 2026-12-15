@@ -905,6 +905,7 @@ impl Approved {
         self,
         host: &HostContext,
         mut observer: impl FnMut(&Event) -> Result<()>,
+        step_observer: impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
     ) -> Result<Output> {
         let mut update = Update::Reload;
         let (operation, transaction_id, repository) = match self {
@@ -992,7 +993,11 @@ impl Approved {
                     .execute(host)
                     .map(|outcome| Output::ComposeFinished(Box::new(outcome)));
             }
-            Self::Environment(p) => return p.execute(host, observer).map(Output::EnvironmentRun),
+            Self::Environment(p) => {
+                return p
+                    .execute(host, observer, step_observer)
+                    .map(Output::EnvironmentRun);
+            }
             Self::FullCheck(p) => return p.execute(host),
             Self::EnvironmentAbandon(p) => return p.execute(host).map(Output::EnvironmentRun),
             Self::ToolDeclaration(a) => {
@@ -1341,7 +1346,15 @@ pub fn perform_scoped(
     requested: &[String],
     observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<Output> {
-    perform_scoped_with_install_progress(task, host, repository, requested, observer, |_| {})
+    perform_scoped_with_install_progress(
+        task,
+        host,
+        repository,
+        requested,
+        observer,
+        |_, _| {},
+        |_| Ok(()),
+    )
 }
 pub fn perform_scoped_with_install_progress(
     task: Task,
@@ -1349,7 +1362,8 @@ pub fn perform_scoped_with_install_progress(
     repository: Option<PathBuf>,
     requested: &[String],
     observer: impl FnMut(&Event) -> Result<()>,
-    installation_observer: impl FnMut(dort_core::tools::install::Event),
+    installation_observer: impl FnMut(&str, dort_core::tools::install::Event),
+    step_observer: impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
 ) -> Result<Output> {
     match task {
         Task::Secrets(super::secrets::Request::Open) => {
@@ -1868,6 +1882,6 @@ pub fn perform_scoped_with_install_progress(
         }
         Task::Bootstrap(r, t, action) => bootstrap::recovery_preview(host, &r, &t, action)
             .map(|p| Output::Preview(Pending::Bootstrap(p))),
-        Task::Execute(approval) => approval.execute(host, observer),
+        Task::Execute(approval) => approval.execute(host, observer, step_observer),
     }
 }

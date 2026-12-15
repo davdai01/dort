@@ -2,14 +2,19 @@
 use super::{
     actions::{Completion, Data, Output, Task},
     app::{App, Tab},
-    task_surfaces::{Activity, Progress},
+    task_surfaces::{Activity, EventKey, LogEntry},
     tests::render,
 };
-use crate::tui::appearance::BLOCKER;
+use crate::tui::appearance::{BLOCKER, HEADING, INK, SUCCESS};
+use dort_core::{
+    adoption::{Boundary, Event, StepProgress},
+    environment::{Item, StepEvent},
+};
 use ratatui::{
     Terminal,
     backend::TestBackend,
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    style::Modifier,
 };
 fn key(app: &mut App, code: KeyCode) -> Option<Task> {
     app.key(KeyEvent::new(code, KeyModifiers::NONE), 48, 14)
@@ -61,12 +66,20 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
     let mut app = App::new(false);
     app.repository = Some("/synthetic/immutable-root/long-segment/scope-end".into());
     begin(&mut app, &Task::Refresh, true);
-    app.activity.as_mut().unwrap().progress = Some(Progress {
-        installation: false,
+    let event = Event {
         transaction_id: "b".repeat(64),
-        boundary: "Saving recovery information",
+        boundary: Boundary::Checkpoint,
         sequence: 17,
-    });
+        action: "Saving recovery information",
+        progress: Some(StepProgress {
+            position: 17,
+            total: 20,
+        }),
+    };
+    app.activity
+        .as_mut()
+        .unwrap()
+        .record(LogEntry::from_event(&event));
     let first = render(&app, 48, 14);
     assert!(first.contains("Refresh repository") && first.contains("Quit after finish"));
     assert!(!first.contains("[Active]") && !first.contains("Reading"));
@@ -262,15 +275,27 @@ fn git_activity_copies_only_public_independent_scope_and_progress_uses_actual_ev
     );
     begin(&mut app, &task, false);
     app.git_view.root = Some("/synthetic/later-view-root".into());
-    let event = dort_core::adoption::Event {
+    let event = Event {
         transaction_id: "0123456789abcdef".repeat(4),
-        boundary: dort_core::adoption::Boundary::Mutation,
+        boundary: Boundary::Mutation,
         sequence: 23,
+        action: "Recording change result",
+        progress: Some(StepProgress {
+            position: 2,
+            total: 3,
+        }),
     };
-    let progress = Progress::from_event(&event);
-    assert_eq!(progress.transaction_id, event.transaction_id);
-    assert_eq!(progress.sequence, 23);
-    assert_eq!(progress.boundary, "Making changes");
+    let entry = LogEntry::from_event(&event);
+    assert_eq!(entry.label, "Recording change result");
+    assert_eq!(entry.progress, event.progress);
+    assert_eq!(
+        entry.key,
+        EventKey::Transaction {
+            transaction_id: event.transaction_id.clone(),
+            sequence: 23,
+            boundary: Boundary::Mutation,
+        }
+    );
     let cells = task_cells(&mut app, false);
     assert!(cells.contains("/synthetic/git-scope"));
     assert!(!cells.contains("files-scope") && !cells.contains("later-view-root"));
@@ -317,4 +342,510 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
         assert!(!app.result.visible && app.result.receipt.is_some());
         assert!(render(&app, 48, 14).contains("TARGET"));
     }
+}
+
+#[test]
+fn streamed_events_show_ordered_log_active_last_and_progress_bar() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    begin(&mut app, &Task::Refresh, true);
+    let transaction = "c".repeat(64);
+    let events = [
+        Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Checkpoint,
+            sequence: 0,
+            action: "Preparing transaction record",
+            progress: None,
+        },
+        Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Checkpoint,
+            sequence: 1,
+            action: "Recording change intent",
+            progress: Some(StepProgress {
+                position: 1,
+                total: 3,
+            }),
+        },
+        Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Mutation,
+            sequence: 1,
+            action: "Applying change",
+            progress: Some(StepProgress {
+                position: 2,
+                total: 3,
+            }),
+        },
+    ];
+    for event in &events {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(event));
+    }
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Step 2 of 3"), "{screen}");
+    assert!(screen.contains("█") && screen.contains("░"), "{screen}");
+    assert!(screen.contains("Operation ID") && screen.contains(&transaction));
+    let first = screen.find("Preparing transaction record").unwrap();
+    let second = screen.find("Recording change intent").unwrap();
+    let third = screen.find("Applying change").unwrap();
+    assert!(first < second && second < third, "{screen}");
+    assert!(
+        screen.contains("✓ Preparing transaction record"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("✓ Recording change intent · 1 of 3"),
+        "{screen}"
+    );
+    assert!(screen.contains("▸ Applying change · 2 of 3"), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Applying change", HEADING, Modifier::BOLD);
+    super::design_tests::assert_style(
+        &buffer,
+        "Preparing transaction record",
+        INK,
+        Modifier::empty(),
+    );
+}
+
+#[test]
+fn install_events_show_full_checklist_with_pending_steps_and_bar_cells() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    for event in [
+        dort_core::tools::install::Event::FreshValidation,
+        dort_core::tools::install::Event::FreshInspection,
+    ] {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_install("tool", event));
+    }
+    let screen = render(&app, 100, 40);
+    for label in [
+        "Checking the selected tools",
+        "Checking package managers",
+        "Saving install record",
+        "Installing package · 10-minute limit",
+        "Checking package and command details",
+        "Saving result",
+    ] {
+        assert!(screen.contains(label), "missing {label}: {screen}");
+    }
+    assert!(screen.contains("Step 2 of 6"), "{screen}");
+    assert!(
+        screen.contains("✓ Checking the selected tools · 1 of 6"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("▸ Checking package managers · 2 of 6"),
+        "{screen}"
+    );
+    for (position, label) in [
+        (3, "Saving install record"),
+        (4, "Installing package · 10-minute limit"),
+        (5, "Checking package and command details"),
+        (6, "Saving result"),
+    ] {
+        assert!(
+            screen.contains(&format!("· {label} · {position} of 6")),
+            "{screen}"
+        );
+    }
+    assert!(screen.contains("█") && screen.contains("░"), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(
+        &buffer,
+        "Checking package managers",
+        HEADING,
+        Modifier::BOLD,
+    );
+    super::design_tests::assert_style(&buffer, "Saving result", INK, Modifier::empty());
+}
+
+#[test]
+fn multi_tool_install_checklist_keeps_each_tool_and_marks_states_in_order() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    for event in [
+        dort_core::tools::install::Event::FreshValidation,
+        dort_core::tools::install::Event::FreshInspection,
+        dort_core::tools::install::Event::IntentDurable,
+        dort_core::tools::install::Event::Installing,
+        dort_core::tools::install::Event::PostInspection,
+        dort_core::tools::install::Event::OutcomeDurable,
+    ] {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_install("alpha", event));
+    }
+    for event in [
+        dort_core::tools::install::Event::FreshValidation,
+        dort_core::tools::install::Event::FreshInspection,
+    ] {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_install("beta", event));
+    }
+    let cells = task_cells(&mut app, false);
+    let alpha = cells.find("alpha").expect("alpha heading");
+    let beta = cells.find("beta").expect("beta heading");
+    let alpha_last = cells
+        .find("✓ Saving result · 6 of 6")
+        .expect("alpha final step done");
+    let beta_active = cells
+        .find("▸ Checking package managers · 2 of 6")
+        .expect("beta active step");
+    let beta_pending = cells
+        .find("· Saving install record · 3 of 6")
+        .expect("beta pending step");
+    assert!(alpha < alpha_last, "{cells}");
+    assert!(alpha_last < beta, "{cells}");
+    assert!(beta < beta_active, "{cells}");
+    assert!(beta_active < beta_pending, "{cells}");
+    assert_eq!(
+        cells
+            .matches("✓ Checking the selected tools · 1 of 6")
+            .count(),
+        2,
+        "{cells}"
+    );
+    assert!(
+        cells.contains("✓ Checking package managers · 2 of 6")
+            && cells.contains("✓ Installing package · 10-minute limit · 4 of 6"),
+        "{cells}"
+    );
+}
+
+#[test]
+fn message_result_keeps_full_log_with_done_and_failed_symbols() {
+    for complete in [true, false] {
+        let mut app = App::new(false);
+        let mut activity = Activity::for_task(&Task::Refresh, &app);
+        activity.operation = "Run environment";
+        let transaction = "f".repeat(64);
+        let events = [
+            Event {
+                transaction_id: transaction.clone(),
+                boundary: Boundary::Checkpoint,
+                sequence: 0,
+                action: "Recording change intent",
+                progress: Some(StepProgress {
+                    position: 1,
+                    total: 2,
+                }),
+            },
+            Event {
+                transaction_id: transaction,
+                boundary: Boundary::Mutation,
+                sequence: 1,
+                action: "Applying change",
+                progress: Some(StepProgress {
+                    position: 2,
+                    total: 2,
+                }),
+            },
+        ];
+        for event in &events {
+            activity.record(LogEntry::from_event(event));
+        }
+        app.activity = Some(activity);
+        app.start(true);
+        let run: dort_core::environment::Run = serde_json::from_value(serde_json::json!({
+            "id": "run-id",
+            "input": "stamp",
+            "steps": [{
+                "item": {"kind": "tool", "id": "demo"},
+                "approved": "approved",
+                "progress": if complete {
+                    serde_json::json!({"state": "confirmed", "proof": "proof"})
+                } else {
+                    serde_json::json!({"state": "uncertain", "check": "check"})
+                },
+            }],
+            "problem": if complete { serde_json::Value::Null } else { serde_json::json!("Install failed") },
+        }))
+        .unwrap();
+        assert!(app.complete(Ok(Output::EnvironmentRun(run))).is_none());
+        assert_eq!(app.result.activity_failed, !complete);
+        let screen = render(&app, 100, 40);
+        assert!(screen.contains("Results"), "{screen}");
+        assert!(
+            screen.contains(if complete {
+                "demo: Confirmed"
+            } else {
+                "demo: Uncertain"
+            }),
+            "{screen}"
+        );
+        assert!(screen.contains("Actions"), "{screen}");
+        assert!(
+            screen.contains("✓ Recording change intent · 1 of 2"),
+            "{screen}"
+        );
+        if complete {
+            assert!(screen.contains("✓ Applying change · 2 of 2"), "{screen}");
+            assert!(!screen.contains("× Applying change"), "{screen}");
+        } else {
+            assert!(screen.contains("× Applying change · 2 of 2"), "{screen}");
+            assert!(!screen.contains("✓ Applying change"), "{screen}");
+        }
+    }
+}
+
+#[test]
+fn message_result_without_activity_clears_stale_log() {
+    let mut app = App::new(false);
+    let mut activity = Activity::for_task(&Task::Refresh, &app);
+    let event = Event {
+        transaction_id: "1".repeat(64),
+        boundary: Boundary::Checkpoint,
+        sequence: 0,
+        action: "Recording change intent",
+        progress: Some(StepProgress {
+            position: 1,
+            total: 2,
+        }),
+    };
+    activity.record(LogEntry::from_event(&event));
+    app.result.activity = Some(activity);
+    app.result.activity_failed = true;
+    assert!(app.complete(Ok(Output::EnvironmentRecord(None))).is_none());
+    assert!(app.result.activity.is_none() && !app.result.activity_failed);
+    let screen = render(&app, 100, 40);
+    assert!(
+        screen.contains("No environment run for this repository."),
+        "{screen}"
+    );
+    assert!(!screen.contains("Actions"), "{screen}");
+}
+
+#[test]
+fn tools_install_results_keeps_full_log_with_state_symbols() {
+    for succeeded in [true, false] {
+        let mut app = App::new(false);
+        app.tab = Tab::Tools;
+        let mut activity = Activity::for_task(&Task::Refresh, &app);
+        activity.operation = "Install missing tools";
+        let transaction = "a".repeat(64);
+        let events = [
+            Event {
+                transaction_id: transaction.clone(),
+                boundary: Boundary::Checkpoint,
+                sequence: 0,
+                action: "Installing package",
+                progress: Some(StepProgress {
+                    position: 1,
+                    total: 2,
+                }),
+            },
+            Event {
+                transaction_id: transaction,
+                boundary: Boundary::Mutation,
+                sequence: 1,
+                action: "Saving result",
+                progress: Some(StepProgress {
+                    position: 2,
+                    total: 2,
+                }),
+            },
+        ];
+        for event in &events {
+            activity.record(LogEntry::from_event(event));
+        }
+        app.activity = Some(activity);
+        app.start(true);
+        let installed = crate::services::declared_tools::Installed {
+            results: if succeeded {
+                vec![]
+            } else {
+                vec![crate::services::declared_tools::InstallResult {
+                    tool: "a".into(),
+                    report: None,
+                    error: Some("Install failed".into()),
+                }]
+            },
+            not_started: vec![],
+        };
+        assert!(
+            app.complete(Ok(Output::ToolsMissingInstalled(installed)))
+                .is_none()
+        );
+        let screen = render(&app, 100, 40);
+        assert!(screen.contains("Install results"), "{screen}");
+        assert!(screen.contains("Actions"), "{screen}");
+        assert!(screen.contains("✓ Installing package · 1 of 2"), "{screen}");
+        if succeeded {
+            assert!(screen.contains("✓ Saving result · 2 of 2"), "{screen}");
+        } else {
+            assert!(screen.contains("× Saving result · 2 of 2"), "{screen}");
+        }
+        let actions = screen.find("Actions").unwrap();
+        let final_line = screen
+            .find("Check installed again before another install.")
+            .unwrap();
+        assert!(actions < final_line, "{screen}");
+    }
+}
+
+#[test]
+fn completed_receipt_keeps_full_log_with_done_symbols() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    let transaction = "d".repeat(64);
+    for (sequence, action) in ["Recording change intent", "Applying change"]
+        .into_iter()
+        .enumerate()
+    {
+        let event = Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Checkpoint,
+            sequence,
+            action,
+            progress: Some(StepProgress {
+                position: sequence + 1,
+                total: 2,
+            }),
+        };
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(&event));
+    }
+    app.complete(Ok(Output::Completed(Completion {
+        update: crate::tui::actions::Update::Reload,
+        operation: "File operation",
+        transaction_id: Some(transaction.clone()),
+        repository: None,
+    })));
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Operation ID") && screen.contains(&transaction));
+    assert!(
+        screen.contains("✓ Recording change intent · 1 of 2"),
+        "{screen}"
+    );
+    assert!(screen.contains("✓ Applying change · 2 of 2"), "{screen}");
+    assert!(!screen.contains("▸ Applying change"), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    let check = buffer
+        .content
+        .iter()
+        .find(|cell| cell.symbol() == "✓")
+        .expect("done check symbol");
+    assert_eq!(check.fg, SUCCESS);
+    assert_eq!(check.modifier, Modifier::empty());
+}
+
+#[test]
+fn failed_operation_keeps_full_log_with_last_entry_failed() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    let transaction = "e".repeat(64);
+    let events = [
+        Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Checkpoint,
+            sequence: 0,
+            action: "Recording change intent",
+            progress: Some(StepProgress {
+                position: 1,
+                total: 2,
+            }),
+        },
+        Event {
+            transaction_id: transaction,
+            boundary: Boundary::Mutation,
+            sequence: 1,
+            action: "Applying change",
+            progress: Some(StepProgress {
+                position: 2,
+                total: 2,
+            }),
+        },
+    ];
+    for event in &events {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(event));
+    }
+    app.complete(Err("lock or guard refusal".into()));
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Refresh repository"), "{screen}");
+    assert!(
+        screen.contains("Some changes may have been made"),
+        "{screen}"
+    );
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(
+        screen.contains("✓ Recording change intent · 1 of 2"),
+        "{screen}"
+    );
+    assert!(screen.contains("× Applying change · 2 of 2"), "{screen}");
+    assert!(!screen.contains("▸ Applying change"), "{screen}");
+    assert!(
+        screen.contains("Open Recovery before trying another write."),
+        "{screen}"
+    );
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Applying change", BLOCKER, Modifier::BOLD);
+}
+
+#[test]
+fn environment_step_events_render_item_labels_and_step_count() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    let steps = [
+        StepEvent {
+            item: Item::Tool("ripgrep".into()),
+            position: 1,
+            total: 2,
+        },
+        StepEvent {
+            item: Item::File("editor-config".into()),
+            position: 2,
+            total: 2,
+        },
+    ];
+    for step in &steps {
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_step(step));
+    }
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Step 2 of 2"), "{screen}");
+    assert!(
+        screen.contains("✓ Install or confirm tool ripgrep · 1 of 2"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("▸ Apply file change editor-config · 2 of 2"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn fast_operation_with_empty_log_shows_no_actions_section() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, false);
+    assert!(!render(&app, 100, 40).contains("Actions"));
+    app.complete(Ok(Output::Completed(Completion {
+        update: crate::tui::actions::Update::Reload,
+        operation: "File operation",
+        transaction_id: None,
+        repository: None,
+    })));
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Everything is up to date."), "{screen}");
+    assert!(!screen.contains("Actions"), "{screen}");
 }

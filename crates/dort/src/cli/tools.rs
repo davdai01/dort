@@ -167,7 +167,7 @@ pub(super) fn declared_tools(
             let deferred = preview.deferred.len();
             let approval = preview.approve()?;
             let lock = WriterLock::acquire(host)?;
-            let installed = approval.execute(host, &lock, |_| {});
+            let installed = approval.execute(host, &lock, |_, _| {});
             exit = if !installed.succeeded() {
                 1
             } else if deferred > 0

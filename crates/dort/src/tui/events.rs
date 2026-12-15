@@ -1,5 +1,6 @@
 //! Input/render loop with one owned worker. Quit joins it.
 use super::actions::{self, Output, Task};
+use super::task_surfaces::LogEntry;
 use dort_core::context::HostContext;
 use std::{
     path::PathBuf,
@@ -9,7 +10,7 @@ use std::{
 
 pub struct Worker {
     handle: Option<JoinHandle<dort_core::Result<Output>>>,
-    progress: Receiver<super::task_surfaces::Progress>,
+    events: Receiver<LogEntry>,
 }
 impl Worker {
     pub fn start(
@@ -17,7 +18,7 @@ impl Worker {
         host: HostContext,
         repository: Option<PathBuf>,
     ) -> std::io::Result<Self> {
-        let (sender, progress) = mpsc::sync_channel(32);
+        let (sender, events) = mpsc::channel();
         let handle = thread::Builder::new()
             .name("dort-tui-service".into())
             .spawn(move || {
@@ -27,23 +28,25 @@ impl Worker {
                     repository,
                     &[],
                     |event| {
-                        // Dropped/coalesced display updates never interrupt approved work.
-                        let _ = sender.try_send(super::task_surfaces::Progress::from_event(event));
+                        let _ = sender.send(LogEntry::from_event(event));
                         Ok(())
                     },
+                    |tool, event| {
+                        let _ = sender.send(LogEntry::from_install(tool, event));
+                    },
                     |event| {
-                        let _ =
-                            sender.try_send(super::task_surfaces::Progress::from_install(event));
+                        let _ = sender.send(LogEntry::from_step(event));
+                        Ok(())
                     },
                 )
             })?;
         Ok(Self {
             handle: Some(handle),
-            progress,
+            events,
         })
     }
-    pub fn progress(&self) -> Option<super::task_surfaces::Progress> {
-        self.progress.try_iter().last()
+    pub fn drain(&self) -> Vec<LogEntry> {
+        self.events.try_iter().collect()
     }
     pub fn finished(&self) -> bool {
         self.handle.as_ref().is_some_and(|h| h.is_finished())
@@ -64,21 +67,21 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::tui::app::{App, Tab};
+    use crate::tui::task_surfaces::{EventKey, LogEntry};
+    use dort_core::adoption::StepProgress;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     #[test]
     fn active_worker_keeps_input_responsive_and_is_joined_on_error_cleanup() {
         let (release, wait) = mpsc::channel();
         let (done, completed) = mpsc::channel();
-        let (progress_sender, progress) = mpsc::sync_channel(1);
+        let (progress_sender, events) = mpsc::channel();
         let worker = Worker {
             handle: Some(thread::spawn(move || {
                 progress_sender
-                    .send(super::super::task_surfaces::Progress {
-                        installation: false,
-                        transaction_id: "test-transaction".into(),
-                        boundary: "Durable checkpoint",
-                        sequence: 1,
-                    })
+                    .send(LogEntry::from_install(
+                        "test-tool",
+                        dort_core::tools::install::Event::FreshValidation,
+                    ))
                     .unwrap();
                 wait.recv().unwrap();
                 done.send(()).unwrap();
@@ -89,7 +92,7 @@ mod tests {
                     repository: None,
                 }))
             })),
-            progress,
+            events,
         };
         let mut app = App::new(false);
         app.start(true);
@@ -112,5 +115,25 @@ mod tests {
         completed.recv().unwrap();
         assert!(navigation_paused);
         assert!(joined_exit_requested && was_waiting && cleanup_waited);
+    }
+    #[test]
+    fn worker_drains_all_queued_events_in_order() {
+        let (sender, events) = mpsc::channel();
+        let worker = Worker {
+            handle: None,
+            events,
+        };
+        let entries = (1..=3)
+            .map(|position| LogEntry {
+                key: EventKey::EnvironmentStep(position),
+                label: format!("Step {position}"),
+                progress: Some(StepProgress { position, total: 3 }),
+            })
+            .collect::<Vec<_>>();
+        for entry in &entries {
+            sender.send(entry.clone()).unwrap();
+        }
+        assert_eq!(worker.drain(), entries);
+        assert!(worker.drain().is_empty());
     }
 }

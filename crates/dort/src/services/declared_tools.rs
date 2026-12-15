@@ -769,7 +769,7 @@ impl InstallApproval {
         self,
         host: &HostContext,
         lock: &WriterLock,
-        mut progress: impl FnMut(install::Event),
+        mut progress: impl FnMut(&str, install::Event),
     ) -> Installed {
         let source_check = read_manifest(&self.manifest).and_then(|(_, entry)| {
             if self.source == Source::capture(host, &entry)? {
@@ -798,7 +798,7 @@ impl InstallApproval {
         }
         let mut results = Vec::new();
         for (tool, approval) in pending.by_ref() {
-            let result = install::execute(host, lock, approval, &mut progress);
+            let result = install::execute(host, lock, approval, |event| progress(&tool, event));
             let success = result.as_ref().is_ok_and(installation::succeeded);
             results.push(match result {
                 Ok(report) => InstallResult {

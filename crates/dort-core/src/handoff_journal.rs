@@ -646,6 +646,8 @@ pub(crate) fn execute(
         transaction_id: tx.clone(),
         boundary: Boundary::Checkpoint,
         sequence: 0,
+        action: "Preparing handoff",
+        progress: None,
     })?;
     validate(host, &dir.path, &record)?;
     let (_, facts) = layout_prefix(&record)?;
@@ -656,12 +658,18 @@ pub(crate) fn execute(
     }
     check_sources(&reviewed_sources)?;
     check_sources(&proposed)?;
+    let total = record.placements().count();
     for (i, (p, pin)) in record.placements().enumerate() {
         exchange(&dir, p, pin, false)?;
         observer(&Event {
             transaction_id: tx.clone(),
             boundary: Boundary::Mutation,
             sequence: i,
+            action: "Applying handoff",
+            progress: Some(adoption::StepProgress {
+                position: i + 1,
+                total,
+            }),
         })?;
     }
     if layout_prefix(&record)?.0 != record.placements().count() {
@@ -732,6 +740,7 @@ pub(crate) fn rollback(
         return Err(invalid("Handoff placement has changed."));
     }
     dir.replace(UNDO, &digest)?;
+    let total = record.placements().count();
     let remaining: Vec<_> = record.placements().enumerate().take(count).collect();
     for (i, (p, pin)) in remaining.into_iter().rev() {
         exchange(&dir, p, pin, true)?;
@@ -739,6 +748,11 @@ pub(crate) fn rollback(
             transaction_id: tx.into(),
             boundary: Boundary::Mutation,
             sequence: i,
+            action: "Restoring handoff",
+            progress: Some(adoption::StepProgress {
+                position: count - i,
+                total,
+            }),
         })?;
     }
     if rollback_prefix(&record)?.0 != 0 {

@@ -16,6 +16,8 @@ impl App {
             other => (other, None),
         };
         let blocked = recovery.is_some();
+        self.result.activity = None;
+        self.result.activity_failed = false;
         self.hits.invalidate_review();
         let writing = self.is_writing();
         let activity = self.activity.take();
@@ -40,7 +42,7 @@ impl App {
             Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked),
             Ok(Output::ToolsMissingPreview(preview)) => self.accept_tools_missing_preview(preview),
             Ok(Output::ToolsMissingInstalled(installed)) => {
-                self.accept_tools_missing_installed(installed)
+                self.accept_tools_missing_installed(installed, activity)
             }
             Err(error) => self.accept_failure(error, activity, recovery, writing),
             Ok(
@@ -190,7 +192,7 @@ impl App {
                 self.accept_environment_checked(preview, checked)
             }
             Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run),
-            Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run),
+            Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run, activity),
             Ok(Output::RepairDraft(draft)) => self.accept_repair_draft(*draft),
             Ok(Output::CloneNeedsRepair { repository, reason }) => {
                 self.accept_clone_needs_repair(repository, reason)
@@ -330,9 +332,11 @@ impl App {
     pub(super) fn accept_tools_missing_installed(
         &mut self,
         installed: crate::services::declared_tools::Installed,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.write_warning |= !installed.succeeded();
         self.tools_view.declared.installed = Some(installed);
+        self.tools_view.declared.activity = activity;
         self.tools_view.declared.stale = true;
         self.tools_view.declared.result_open = self.tab == Tab::Tools;
         self.details_scroll = 0;

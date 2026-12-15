@@ -1,5 +1,6 @@
 //! Declared tools, approved automatic checks and serial missing-package reviews.
 use super::input::Hits;
+use super::task_surfaces::{Activity, RenderState, append_actions};
 use super::{actions::Task, app::App, components as ui, input::Target, shell::Action};
 use crate::services::declared_tools as workflow;
 use ratatui::{
@@ -20,6 +21,7 @@ pub struct State {
     pub standalone_result: Option<workflow::Checked>,
     pub install_preview: Option<workflow::InstallPreview>,
     pub installed: Option<workflow::Installed>,
+    pub activity: Option<Activity>,
     pub result_open: bool,
     pub stale: bool,
     pub reader: ReviewScroll,
@@ -52,6 +54,7 @@ impl State {
     pub fn accept_checked(&mut self, checked: workflow::Checked) {
         self.checked = Some(Arc::new(checked));
         self.installed = None;
+        self.activity = None;
         self.stale = false;
     }
     pub fn environment_check(&self) -> Option<Arc<dort_core::environment::Check>> {
@@ -65,6 +68,7 @@ impl State {
         self.checked = None;
         self.standalone_result = None;
         self.installed = None;
+        self.activity = None;
         self.result_open = false;
         self.stale = false;
     }
@@ -605,6 +609,15 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
             &installed.not_started.join(", "),
         ));
     }
+    let _ = append_actions(
+        &mut lines,
+        state.activity.as_ref(),
+        if installed.succeeded() {
+            RenderState::Completed
+        } else {
+            RenderState::Failed
+        },
+    );
     lines.push(Line::raw("Check installed again before another install."));
     ui::reader::Reader::new(&app.hits)
         .with_wheel(super::input::Wheel::Tools)

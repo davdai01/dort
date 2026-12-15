@@ -1,5 +1,6 @@
 use super::{App, Form, Overlay, PathBuf, Pending, ResultNext, Task};
 use crate::services::declared_tools;
+use crate::tui::task_surfaces::Activity;
 use dort_core::{environment, profiles};
 
 impl App {
@@ -91,10 +92,13 @@ impl App {
     pub(super) fn accept_environment_run(
         &mut self,
         run: dort_core::environment::Run,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.result.next = None;
         self.result.message = Some(run.human());
+        self.result.activity = activity;
+        self.result.activity_failed = !run.complete() && !run.abandoned();
         self.result.visible = true;
         self.details_scroll = 0;
         self.status = if run.abandoned() {
