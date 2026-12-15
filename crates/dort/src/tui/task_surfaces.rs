@@ -38,6 +38,10 @@ pub enum EventKey {
         boundary: Boundary,
     },
     EnvironmentStep(usize),
+    Work {
+        label: String,
+        position: usize,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
@@ -91,6 +95,16 @@ impl LogEntry {
                 position: event.position,
                 total: event.total,
             }),
+        }
+    }
+    pub fn from_work(label: &str, progress: Option<StepProgress>) -> Self {
+        Self {
+            key: EventKey::Work {
+                label: label.to_owned(),
+                position: progress.map_or(0, |progress| progress.position),
+            },
+            label: label.to_owned(),
+            progress,
         }
     }
 }
@@ -740,6 +754,12 @@ fn progress_bar(position: usize, total: usize, available: usize) -> Line<'static
         Span::styled(ui::glyphs::BAR_EMPTY.repeat(width - filled), ui::muted()),
     ])
 }
+fn starting_line(symbol: &str, label: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{symbol} "), ui::accent()),
+        Span::styled(ui::inline(label), ui::accent()),
+    ])
+}
 fn action_line(label: &str, progress: Option<StepProgress>, state: EntryState) -> Line<'static> {
     let (symbol, symbol_style, label_style) = match state {
         EntryState::Done => (ui::glyphs::COMPLETE, ui::success(), ui::muted()),
@@ -1076,7 +1096,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(ui::metadata("Operation ID", id));
         }
         scope(&mut lines, activity);
-        append_actions(&mut lines, activity, RenderState::Running);
+        if activity.is_none_or(|activity| activity.log.is_empty()) {
+            if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+                lines.push(Line::raw(""));
+            }
+            lines.push(ui::reader::section("Actions"));
+            lines.push(starting_line(
+                app.motion.symbol(app.appearance.ascii()),
+                "Getting ready",
+            ));
+        } else {
+            append_actions(&mut lines, activity, RenderState::Running);
+        }
         let title = format!(
             "{} {}",
             app.motion.symbol(app.appearance.ascii()),

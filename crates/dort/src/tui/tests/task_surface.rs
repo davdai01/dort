@@ -841,20 +841,52 @@ fn busy_operation_with_empty_log_shows_actions_and_getting_ready() {
     let screen = render(&app, 100, 40);
     assert!(screen.contains("Actions"), "{screen}");
     assert!(screen.contains("Getting ready"), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Getting ready", HEADING, Modifier::BOLD);
 }
 
 #[test]
-fn fast_operation_with_empty_log_shows_no_actions_section() {
+fn finished_or_failed_operation_with_empty_log_shows_no_actions_section() {
+    for completed in [true, false] {
+        let mut app = App::new(false);
+        begin(&mut app, &Task::Refresh, false);
+        app.complete(if completed {
+            Ok(Output::Completed(Completion {
+                update: crate::tui::actions::Update::Reload,
+                operation: "File operation",
+                transaction_id: None,
+                repository: None,
+            }))
+        } else {
+            Err("sanitized failure".into())
+        });
+        let screen = render(&app, 100, 40);
+        if completed {
+            assert!(screen.contains("Everything is up to date."), "{screen}");
+        }
+        assert!(!screen.contains("Actions"), "{screen}");
+    }
+}
+
+#[test]
+fn work_entries_render_label_progress_bar_and_states() {
     let mut app = App::new(false);
-    begin(&mut app, &Task::Refresh, false);
-    assert!(!render(&app, 100, 40).contains("Actions"));
-    app.complete(Ok(Output::Completed(Completion {
-        update: crate::tui::actions::Update::Reload,
-        operation: "File operation",
-        transaction_id: None,
-        repository: None,
-    })));
+    begin(&mut app, &Task::Refresh, true);
+    for (label, position) in [("Checking Homebrew", 1), ("Reading npm packages", 2)] {
+        app.activity.as_mut().unwrap().record(LogEntry::from_work(
+            label,
+            Some(StepProgress { position, total: 3 }),
+        ));
+    }
     let screen = render(&app, 100, 40);
-    assert!(screen.contains("Everything is up to date."), "{screen}");
-    assert!(!screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Step 2 of 3"), "{screen}");
+    assert!(screen.contains("█") && screen.contains("░"), "{screen}");
+    assert!(screen.contains("✓ Checking Homebrew · 1 of 3"), "{screen}");
+    assert!(
+        screen.contains("▸ Reading npm packages · 2 of 3"),
+        "{screen}"
+    );
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Reading npm packages", HEADING, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "Checking Homebrew", INK, Modifier::empty());
 }

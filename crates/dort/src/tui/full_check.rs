@@ -69,7 +69,18 @@ impl Preview {
 
 impl Approval {
     pub fn execute(self, host: &HostContext) -> Result<Output> {
-        let checked = self.tools.check(host)?;
+        self.execute_with_progress(host, |_, _| {})
+    }
+    pub fn execute_with_progress(
+        self,
+        host: &HostContext,
+        mut work_observer: impl FnMut(&str, Option<(usize, usize)>),
+    ) -> Result<Output> {
+        let checked = self
+            .tools
+            .check_with_progress(host, |label, position, total| {
+                work_observer(label, Some((position, total)));
+            })?;
         match self.destination {
             Destination::Manifest(mut report, standalone) => {
                 report

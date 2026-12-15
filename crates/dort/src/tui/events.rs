@@ -1,7 +1,7 @@
 //! Input/render loop with one owned worker. Quit joins it.
 use super::actions::{self, Output, Task};
 use super::task_surfaces::LogEntry;
-use dort_core::context::HostContext;
+use dort_core::{adoption::StepProgress, context::HostContext};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
@@ -37,6 +37,12 @@ impl Worker {
                     |event| {
                         let _ = sender.send(LogEntry::from_step(event));
                         Ok(())
+                    },
+                    |label, progress| {
+                        let _ = sender.send(LogEntry::from_work(
+                            label,
+                            progress.map(|(position, total)| StepProgress { position, total }),
+                        ));
                     },
                 )
             })?;

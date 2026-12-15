@@ -442,6 +442,75 @@ fn combined_install_stops_after_first_failed_process_without_replaying_or_undoin
     assert!(!f.host.home.join("b").exists());
 }
 #[test]
+fn check_with_progress_reports_scope_label_position_and_total() {
+    let f = Fixture::new();
+    let preview = f.input().prepare(&f.host).unwrap();
+    let progress = std::cell::RefCell::new(Vec::new());
+    let checked = preview
+        .approve()
+        .check_with_progress(&f.host, |label, position, total| {
+            progress
+                .borrow_mut()
+                .push((label.to_owned(), position, total));
+        })
+        .unwrap();
+    assert_eq!(
+        progress.into_inner(),
+        [("Checking Homebrew".to_owned(), 1, 1)]
+    );
+    assert_eq!(checked.missing(), 2);
+}
+
+#[test]
+fn prepare_missing_with_progress_reports_each_tool_label_position_and_total() {
+    let f = Fixture::new();
+    let checked = f
+        .input()
+        .prepare(&f.host)
+        .unwrap()
+        .approve()
+        .check(&f.host)
+        .unwrap();
+    let progress = std::cell::RefCell::new(Vec::new());
+    let preview = checked
+        .prepare_missing_with_progress(&f.host, |label, position, total| {
+            progress
+                .borrow_mut()
+                .push((label.to_owned(), position, total));
+        })
+        .unwrap();
+    assert_eq!(
+        progress.into_inner(),
+        [
+            ("Preparing install for a".to_owned(), 1, 2),
+            ("Preparing install for b".to_owned(), 2, 2),
+        ]
+    );
+    assert_eq!(preview.len(), 2);
+    assert_eq!(f.calls(), "Q");
+}
+
+#[test]
+fn installed_inspection_progress_reports_provider_labels_position_and_total() {
+    let f = Fixture::new();
+    let preview = super::installed_tools::prepare(&f.host, f.input().detection).unwrap();
+    let progress = std::cell::RefCell::new(Vec::new());
+    let current = preview
+        .approve()
+        .inspect_with_progress(|label, position, total| {
+            progress
+                .borrow_mut()
+                .push((label.to_owned(), position, total));
+        })
+        .unwrap();
+    assert_eq!(
+        progress.into_inner(),
+        [("Reading Homebrew packages".to_owned(), 1, 1)]
+    );
+    assert_eq!(current.reports.len(), 1);
+}
+
+#[test]
 fn stale_declarations_require_fresh_check_and_an_installed_claim_is_not_missing() {
     let f = Fixture::new();
     fs::write(f.host.home.join("a"), "installed").unwrap();
