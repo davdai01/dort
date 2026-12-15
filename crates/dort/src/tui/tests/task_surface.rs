@@ -846,6 +846,35 @@ fn busy_operation_with_empty_log_shows_actions_and_getting_ready() {
 }
 
 #[test]
+fn host_values_task_reports_its_action_before_reading() {
+    let host = dort_core::context::HostContext::new(
+        "/synthetic/home".into(),
+        None,
+        None,
+        dort_core::platform::Platform::Linux,
+        dort_core::platform::Architecture::X86_64,
+    )
+    .unwrap();
+    let mut work = Vec::new();
+    crate::tui::actions::perform_scoped_with_install_progress(
+        Task::HostValues,
+        &host,
+        None,
+        &[],
+        crate::tui::actions::ProgressObservers {
+            event: |_: &dort_core::adoption::Event| Ok(()),
+            install: |_: &str, _: dort_core::tools::install::Event| {},
+            step: |_: &dort_core::environment::StepEvent| Ok(()),
+            work: |label: &str, progress: Option<(usize, usize)>| {
+                work.push((label.to_owned(), progress))
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(work, vec![("Reading host values".to_owned(), None)]);
+}
+
+#[test]
 fn finished_or_failed_operation_with_empty_log_shows_no_actions_section() {
     for completed in [true, false] {
         let mut app = App::new(false);
