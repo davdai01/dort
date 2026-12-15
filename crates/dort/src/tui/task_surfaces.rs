@@ -146,7 +146,7 @@ impl Activity {
             Task::Batch(request) => batch_label(request.action()),
             Task::Rollback(..) => "Review undo",
             Task::ReviewHandoff(request) => request.review_label(),
-            Task::ReviewApplyTakeover { .. } => "Force take over and apply",
+            Task::ReviewApplyTakeover { .. } => "Review force take over and apply",
             Task::Bootstrap(..) => "Preview repository setup recovery",
             Task::Git(_) => "Check Git status",
             Task::Versions(_) => "Read pinned versions",
@@ -439,7 +439,7 @@ impl Activity {
                 (preview.action().label(), scope)
             }
             Pending::ApplyTakeover(preview) => (
-                "Force take over and apply",
+                "Review force take over and apply",
                 vec![
                     (
                         "Take over links",
