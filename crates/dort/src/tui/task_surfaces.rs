@@ -771,7 +771,9 @@ fn action_line(label: &str, progress: Option<StepProgress>, state: EntryState) -
         Span::styled(format!("{symbol} "), symbol_style),
         Span::styled(ui::inline(label), label_style),
     ];
-    if let Some(StepProgress { position, total }) = progress {
+    if let Some(StepProgress { position, total }) = progress
+        && total > 1
+    {
         spans.push(Span::styled(
             format!(" · {position} of {total}"),
             ui::muted(),
@@ -1084,7 +1086,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let mut lines = vec![];
         if let Some(StepProgress { position, total }) =
             activity.and_then(|activity| activity.log.iter().rev().find_map(|entry| entry.progress))
-            && total > 0
+            && total > 1
         {
             lines.push(progress_bar(position, total, usize::from(area.width)));
             lines.push(Line::styled(

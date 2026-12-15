@@ -869,6 +869,27 @@ fn finished_or_failed_operation_with_empty_log_shows_no_actions_section() {
 }
 
 #[test]
+fn single_step_work_hides_progress_bar_and_step_count() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    app.activity.as_mut().unwrap().record(LogEntry::from_work(
+        "Loading repository data",
+        Some(StepProgress {
+            position: 1,
+            total: 1,
+        }),
+    ));
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("▸ Loading repository data"), "{screen}");
+    assert!(!screen.contains("1 of 1"), "{screen}");
+    assert!(!screen.contains("Step 1"), "{screen}");
+    assert!(!screen.contains('█') && !screen.contains('░'), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Loading repository data", HEADING, Modifier::BOLD);
+}
+
+#[test]
 fn work_entries_render_label_progress_bar_and_states() {
     let mut app = App::new(false);
     begin(&mut app, &Task::Refresh, true);

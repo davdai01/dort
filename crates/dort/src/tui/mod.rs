@@ -612,10 +612,10 @@ fn apply_events(app: &mut App, events: Vec<task_surfaces::LogEntry>) {
     };
     let label = components::inline(&latest.label);
     let status = match latest.progress {
-        Some(dort_core::adoption::StepProgress { position, total }) => {
+        Some(dort_core::adoption::StepProgress { position, total }) if total > 1 => {
             format!("{label} · {position} of {total}")
         }
-        None => label,
+        _ => label,
     };
     if let Some(activity) = &mut app.activity {
         for entry in events {

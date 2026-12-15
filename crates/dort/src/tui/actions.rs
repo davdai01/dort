@@ -1370,23 +1370,38 @@ pub fn perform_scoped(
         host,
         repository,
         requested,
-        observer,
-        |_, _| {},
-        |_| Ok(()),
-        |_, _| {},
+        ProgressObservers {
+            event: observer,
+            install: |_: &str, _: dort_core::tools::install::Event| {},
+            step: |_: &dort_core::environment::StepEvent| Ok(()),
+            work: |_: &str, _: Option<(usize, usize)>| {},
+        },
     )
 }
-#[allow(clippy::too_many_arguments)]
+pub struct ProgressObservers<A, I, S, W> {
+    pub event: A,
+    pub install: I,
+    pub step: S,
+    pub work: W,
+}
 pub fn perform_scoped_with_install_progress(
     task: Task,
     host: &HostContext,
     repository: Option<PathBuf>,
     requested: &[String],
-    observer: impl FnMut(&Event) -> Result<()>,
-    installation_observer: impl FnMut(&str, dort_core::tools::install::Event),
-    step_observer: impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
-    mut work_observer: impl FnMut(&str, Option<(usize, usize)>),
+    observers: ProgressObservers<
+        impl FnMut(&Event) -> Result<()>,
+        impl FnMut(&str, dort_core::tools::install::Event),
+        impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
+        impl FnMut(&str, Option<(usize, usize)>),
+    >,
 ) -> Result<Output> {
+    let ProgressObservers {
+        event: observer,
+        install: installation_observer,
+        step: step_observer,
+        work: mut work_observer,
+    } = observers;
     match task {
         Task::Secrets(super::secrets::Request::Open) => {
             work_observer("Reading secrets", None);
@@ -1747,7 +1762,10 @@ pub fn perform_scoped_with_install_progress(
             work_observer("Loading repository data", None);
             load_scoped(host, repository.as_deref(), requested).map(Output::Data)
         }
-        Task::RefreshMappings(previous) => previous.refresh(host, repository.as_deref(), requested),
+        Task::RefreshMappings(previous) => {
+            work_observer("Updating file mappings", None);
+            previous.refresh(host, repository.as_deref(), requested)
+        }
         Task::Check {
             manifest,
             requested,

@@ -27,22 +27,24 @@ impl Worker {
                     &host,
                     repository,
                     &[],
-                    |event| {
-                        let _ = sender.send(LogEntry::from_event(event));
-                        Ok(())
-                    },
-                    |tool, event| {
-                        let _ = sender.send(LogEntry::from_install(tool, event));
-                    },
-                    |event| {
-                        let _ = sender.send(LogEntry::from_step(event));
-                        Ok(())
-                    },
-                    |label, progress| {
-                        let _ = sender.send(LogEntry::from_work(
-                            label,
-                            progress.map(|(position, total)| StepProgress { position, total }),
-                        ));
+                    actions::ProgressObservers {
+                        event: |event: &dort_core::adoption::Event| {
+                            let _ = sender.send(LogEntry::from_event(event));
+                            Ok(())
+                        },
+                        install: |tool: &str, event: dort_core::tools::install::Event| {
+                            let _ = sender.send(LogEntry::from_install(tool, event));
+                        },
+                        step: |event: &dort_core::environment::StepEvent| {
+                            let _ = sender.send(LogEntry::from_step(event));
+                            Ok(())
+                        },
+                        work: |label: &str, progress: Option<(usize, usize)>| {
+                            let _ = sender.send(LogEntry::from_work(
+                                label,
+                                progress.map(|(position, total)| StepProgress { position, total }),
+                            ));
+                        },
                     },
                 )
             })?;
