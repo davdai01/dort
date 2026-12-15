@@ -754,6 +754,19 @@ fn progress_bar(position: usize, total: usize, available: usize) -> Line<'static
         Span::styled(ui::glyphs::BAR_EMPTY.repeat(width - filled), ui::muted()),
     ])
 }
+fn indeterminate_bar(motion: &ui::motion::Indicator, available: usize) -> Line<'static> {
+    let width = available.min(40);
+    let filled = ui::motion::sweep_segment(width);
+    let start = motion.sweep(width);
+    Line::from(vec![
+        Span::styled(ui::glyphs::BAR_EMPTY.repeat(start), ui::muted()),
+        Span::styled(ui::glyphs::BAR_FULL.repeat(filled), ui::accent()),
+        Span::styled(
+            ui::glyphs::BAR_EMPTY.repeat(width - filled - start),
+            ui::muted(),
+        ),
+    ])
+}
 fn starting_line(symbol: &str, label: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(format!("{symbol} "), ui::accent()),
@@ -1084,15 +1097,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     } else if app.is_busy() {
         let activity = app.activity.as_ref();
         let mut lines = vec![];
-        if let Some(StepProgress { position, total }) =
-            activity.and_then(|activity| activity.log.iter().rev().find_map(|entry| entry.progress))
-            && total > 1
-        {
-            lines.push(progress_bar(position, total, usize::from(area.width)));
-            lines.push(Line::styled(
-                format!("Step {position} of {total}"),
-                ui::note(),
-            ));
+        let latest = activity
+            .and_then(|activity| activity.log.iter().rev().find_map(|entry| entry.progress));
+        match latest {
+            Some(StepProgress { position, total }) if total > 1 => {
+                lines.push(progress_bar(position, total, usize::from(area.width)));
+                lines.push(Line::styled(
+                    format!("Step {position} of {total}"),
+                    ui::note(),
+                ));
+            }
+            _ => lines.push(indeterminate_bar(&app.motion, usize::from(area.width))),
         }
         if let Some(id) = transaction_id(activity) {
             lines.push(ui::metadata("Operation ID", id));

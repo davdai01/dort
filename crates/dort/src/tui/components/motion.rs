@@ -13,11 +13,13 @@ enum Frame {
 pub struct Indicator {
     started: Option<Duration>,
     frame: Frame,
+    tick: usize,
 }
 impl Indicator {
     pub fn reset(&mut self) {
         self.started = None;
         self.frame = Frame::Hidden;
+        self.tick = 0;
     }
     pub fn update(&mut self, now: Duration, visible: bool, reduced: bool, ascii: bool) -> bool {
         let old = self.frame;
@@ -27,8 +29,10 @@ impl Indicator {
             let start = *self.started.get_or_insert(now);
             let elapsed = now.saturating_sub(start);
             self.frame = if reduced {
+                self.tick = 0;
                 Frame::Static
             } else if elapsed < Duration::from_millis(150) {
+                self.tick = 0;
                 Frame::Hidden
             } else {
                 let cadence = if ascii { 125 } else { 100 };
@@ -37,10 +41,20 @@ impl Indicator {
                 } else {
                     glyphs::SPINNER.len()
                 };
-                Frame::Animated(((elapsed.as_millis() - 150) / cadence % count as u128) as usize)
+                let tick = ((elapsed.as_millis() - 150) / cadence) as usize;
+                self.tick = tick;
+                Frame::Animated(tick % count)
             };
         }
         old != self.frame
+    }
+    /// Offset of the moving segment for an indeterminate bar of `width` cells.
+    pub fn sweep(&self, width: usize) -> usize {
+        let travel = width.saturating_sub(sweep_segment(width)) + 1;
+        match self.frame {
+            Frame::Animated(_) => self.tick % travel,
+            Frame::Hidden | Frame::Static => 0,
+        }
     }
     pub fn symbol(&self, ascii: bool) -> &'static str {
         match self.frame {
@@ -61,6 +75,11 @@ impl Indicator {
             }
         }
     }
+}
+
+/// Filled cells for the indeterminate bar's moving segment.
+pub fn sweep_segment(width: usize) -> usize {
+    (width / 4).max(2).min(width)
 }
 
 #[cfg(test)]
@@ -92,5 +111,23 @@ mod tests {
         indicator.update(Duration::ZERO, true, false, true);
         indicator.update(Duration::from_millis(275), true, false, true);
         assert_eq!(indicator.symbol(true), "/");
+    }
+    #[test]
+    fn indeterminate_sweep_advances_with_ticks_and_stays_static_for_reduced_motion() {
+        let mut indicator = Indicator::default();
+        let ms = Duration::from_millis;
+        assert!(!indicator.update(ms(0), true, false, false));
+        assert_eq!(indicator.sweep(40), 0);
+        assert!(indicator.update(ms(150), true, false, false));
+        assert_eq!(indicator.sweep(40), 0);
+        assert!(indicator.update(ms(250), true, false, false));
+        assert_eq!(indicator.sweep(40), 1);
+        assert!(indicator.update(ms(350), true, false, false));
+        assert_eq!(indicator.sweep(40), 2);
+        indicator.reset();
+        indicator.update(ms(0), true, true, false);
+        assert_eq!(indicator.sweep(40), 0);
+        assert!(!indicator.update(ms(5000), true, true, false));
+        assert_eq!(indicator.sweep(40), 0);
     }
 }
