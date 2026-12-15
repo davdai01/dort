@@ -835,6 +835,15 @@ fn environment_step_events_render_item_labels_and_step_count() {
 }
 
 #[test]
+fn busy_operation_with_empty_log_shows_actions_and_getting_ready() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, false);
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Getting ready"), "{screen}");
+}
+
+#[test]
 fn fast_operation_with_empty_log_shows_no_actions_section() {
     let mut app = App::new(false);
     begin(&mut app, &Task::Refresh, false);
