@@ -654,7 +654,7 @@ fn preview(frame: &mut Frame, area: Rect, app: &App) {
     let title = match &preview.pending {
         Pending::Files(plan) => super::review::file_action(&plan.inputs.request),
         Pending::Handoff(preview) => preview.action().label(),
-        Pending::ApplyTakeover(_) => "Force take over and apply",
+        Pending::ApplyTakeover(_) => "Review force take over and apply",
         _ => "Proposed changes",
     };
     ui::reader::Reader::new(&app.hits)

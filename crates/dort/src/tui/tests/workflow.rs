@@ -2100,13 +2100,19 @@ fn blocked_apply_forces_takeover_and_applies_remaining_files_in_one_review() {
     let mut app = onboarding_app(&f, false);
     super::tests::destination(&mut app, super::app::Tab::Files, 80, 24);
     assert!(!super::tests::has_action(&app, "Take over links"));
-    assert!(!super::tests::has_action(&app, "Force take over and apply"));
+    assert!(!super::tests::has_action(
+        &app,
+        "Review force take over and apply"
+    ));
     key(&mut app, KeyCode::Char('o'));
     let task = key(&mut app, KeyCode::Char('a')).unwrap();
     run_task(&mut app, &f, task);
     let screen = super::tests::render(&app, 110, 30);
     assert!(screen.contains("Apply file links") && screen.contains("Blocked files: 1"));
-    assert!(super::tests::has_action(&app, "Force take over and apply"));
+    assert!(super::tests::has_action(
+        &app,
+        "Review force take over and apply"
+    ));
     let task = app
         .key(
             KeyEvent::new(KeyCode::Char('L'), KeyModifiers::NONE),
@@ -2117,7 +2123,8 @@ fn blocked_apply_forces_takeover_and_applies_remaining_files_in_one_review() {
     run_task(&mut app, &f, task);
     let preview = app.preview.as_ref().unwrap();
     for label in [
-        "Force take over and apply",
+        "Review force take over and apply",
+        "Nothing has changed yet.",
         "Released pins: None",
         "Previous link:",
         "Proposed link:",
@@ -2165,7 +2172,7 @@ fn apply_marked_forces_takeover_for_selected_blocked_rows_only() {
     let task = key(&mut app, KeyCode::Char('A')).unwrap();
     run_task(&mut app, &f, task);
     let screen = super::tests::render(&app, 110, 30);
-    assert!(screen.contains("Force take over and apply"));
+    assert!(screen.contains("Review force take over and apply"));
     let task = key(&mut app, KeyCode::Char('L')).unwrap();
     run_task(&mut app, &f, task);
     let preview = app.preview.as_ref().unwrap();

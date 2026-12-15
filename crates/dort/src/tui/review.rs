@@ -290,7 +290,7 @@ pub(super) fn apply_takeover_report(
     handoff: &HandoffPreview,
     apply: Option<&dort_core::batch::Plan>,
 ) -> String {
-    let mut text = String::from("Force take over and apply\n");
+    let mut text = String::from("Review force take over and apply\nNothing has changed yet.\n");
     text.push_str(&handoff_report(handoff));
     match apply {
         Some(plan) => {
@@ -314,7 +314,7 @@ pub(super) fn apply_takeover_report(
         }
         None => text.push_str("\nNo remaining file changes after takeover.\n"),
     }
-    text.push_str("\nOne approval takes over these links first, then applies the remaining files as a separate operation. Recovery can undo each operation.\n");
+    text.push_str("\nOne approval takes over these links once, then applies the remaining files as a separate operation. Recovery can undo each operation.\n");
     text
 }
 
