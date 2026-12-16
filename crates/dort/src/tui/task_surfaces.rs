@@ -785,17 +785,15 @@ fn completed_bar(available: usize) -> Line<'static> {
 fn latest_progress(activity: Option<&Activity>) -> Option<StepProgress> {
     activity?.log.iter().rev().find_map(|entry| entry.progress)
 }
-fn append_step_progress(
-    lines: &mut Vec<Line<'static>>,
-    position: usize,
-    total: usize,
-    available: usize,
-) {
-    lines.push(progress_bar(position, total, available));
-    lines.push(Line::styled(
-        format!("Step {position} of {total}"),
-        ui::note(),
-    ));
+fn append_band(lines: &mut Vec<Line<'static>>, bar: Line<'static>, progress: Option<StepProgress>) {
+    lines.push(bar);
+    match progress {
+        Some(StepProgress { position, total }) if total > 1 => lines.push(Line::styled(
+            format!("Step {position} of {total}"),
+            ui::note(),
+        )),
+        _ => lines.push(Line::raw("")),
+    }
 }
 fn append_running_progress(
     lines: &mut Vec<Line<'static>>,
@@ -803,12 +801,12 @@ fn append_running_progress(
     motion: &ui::motion::Indicator,
     available: usize,
 ) {
-    match latest_progress(activity) {
-        Some(StepProgress { position, total }) if total > 1 => {
-            append_step_progress(lines, position, total, available);
-        }
-        _ => lines.push(indeterminate_bar(motion, available)),
-    }
+    let progress = latest_progress(activity).filter(|progress| progress.total > 1);
+    let bar = match progress {
+        Some(StepProgress { position, total }) => progress_bar(position, total, available),
+        None => indeterminate_bar(motion, available),
+    };
+    append_band(lines, bar, progress);
 }
 pub(super) fn append_finished_progress(
     lines: &mut Vec<Line<'static>>,
@@ -816,28 +814,36 @@ pub(super) fn append_finished_progress(
     state: RenderState,
     available: usize,
 ) {
-    let Some(activity) = activity.filter(|activity| !activity.log.is_empty()) else {
-        return;
-    };
     if state == RenderState::Running {
         append_running_progress(
             lines,
-            Some(activity),
+            activity,
             &ui::motion::Indicator::default(),
             available,
         );
         return;
     }
-    match latest_progress(Some(activity)) {
-        Some(StepProgress { position, total }) if total > 1 => {
-            let position = if state == RenderState::Completed {
-                total
+    let progress = activity
+        .filter(|activity| !activity.log.is_empty())
+        .and_then(|activity| latest_progress(Some(activity)))
+        .filter(|progress| progress.total > 1)
+        .map(|progress| StepProgress {
+            position: if state == RenderState::Completed {
+                progress.total
             } else {
-                position.min(total)
-            };
-            append_step_progress(lines, position, total, available);
-        }
-        _ => lines.push(completed_bar(available)),
+                progress.position.min(progress.total)
+            },
+            total: progress.total,
+        });
+    let bar = match progress {
+        Some(StepProgress { position, total }) => progress_bar(position, total, available),
+        None => completed_bar(available),
+    };
+    append_band(lines, bar, progress);
+}
+fn append_operation_id(lines: &mut Vec<Line<'static>>, id: Option<&str>) {
+    if let Some(id) = id {
+        lines.push(ui::metadata("Operation ID", id));
     }
 }
 fn starting_line(symbol: &str, label: &str) -> Line<'static> {
@@ -1070,11 +1076,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 .map(|l| Line::raw(l.to_owned())),
         );
         lines.push(Line::raw(""));
-        if let Some(id) = transaction_id(activity) {
-            lines.push(ui::metadata("Operation ID", id));
-        }
         scope(&mut lines, activity);
-        if append_actions(&mut lines, activity, RenderState::Failed) {
+        let actions = append_actions(&mut lines, activity, RenderState::Failed);
+        append_operation_id(&mut lines, transaction_id(activity));
+        if actions {
             lines.push(Line::raw(""));
         }
         lines.push(Line::raw(if app.failed_write {
@@ -1110,9 +1115,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             },
             usize::from(area.width),
         );
-        if let Some(id) = &receipt.transaction_id {
-            lines.push(ui::metadata("Operation ID", id));
-        }
         scope(&mut lines, receipt.activity.as_ref());
         append_actions(
             &mut lines,
@@ -1123,6 +1125,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 RenderState::Completed
             },
         );
+        append_operation_id(&mut lines, receipt.transaction_id.as_deref());
         if app.is_busy() {
             lines.push(Line::raw("Refreshing the repository view."));
         }
@@ -1157,11 +1160,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let mut lines = Vec::new();
         if activity.is_some_and(|activity| !activity.log.is_empty()) {
             append_finished_progress(&mut lines, activity, state, usize::from(area.width));
-            if let Some(id) = transaction_id(activity) {
-                lines.push(ui::metadata("Operation ID", id));
-            }
             scope(&mut lines, activity);
             append_actions(&mut lines, activity, state);
+            append_operation_id(&mut lines, transaction_id(activity));
             lines.push(Line::raw(""));
         }
         lines.extend(
@@ -1205,9 +1206,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let activity = app.activity.as_ref();
         let mut lines = vec![];
         append_running_progress(&mut lines, activity, &app.motion, usize::from(area.width));
-        if let Some(id) = transaction_id(activity) {
-            lines.push(ui::metadata("Operation ID", id));
-        }
         scope(&mut lines, activity);
         if activity.is_none_or(|activity| activity.log.is_empty()) {
             if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
@@ -1223,6 +1221,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         } else {
             append_actions(&mut lines, activity, RenderState::Running);
         }
+        append_operation_id(&mut lines, transaction_id(activity));
         let title = format!(
             "{} {}",
             app.motion.symbol(app.appearance.ascii()),

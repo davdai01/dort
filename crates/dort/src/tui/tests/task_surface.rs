@@ -806,6 +806,8 @@ fn finished_receipt_keeps_progress_band_and_top_rows_stable() {
     assert!(busy.contains("Step 2 of 2"), "{busy}");
     let busy_repository = row_of(&busy, "Repository");
     let busy_actions = row_of(&busy, "Actions");
+    let busy_operation = row_of(&busy, "Operation ID");
+    assert!(busy_operation > busy_actions, "{busy}");
     app.complete(Ok(Output::Completed(Completion {
         update: crate::tui::actions::Update::Reload,
         operation: "File operation",
@@ -819,10 +821,66 @@ fn finished_receipt_keeps_progress_band_and_top_rows_stable() {
     assert!(finished.contains(&"█".repeat(40)), "{finished}");
     assert_eq!(row_of(&finished, "Repository"), busy_repository);
     assert_eq!(row_of(&finished, "Actions"), busy_actions);
+    assert_eq!(row_of(&finished, "Operation ID"), busy_operation);
+}
+#[test]
+fn receipt_transaction_id_lands_below_actions_without_shifting_scope_or_band() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    app.activity = Some(Activity {
+        operation: "Update file mappings",
+        scope: vec![
+            ("Repository", "/synthetic/repo".into()),
+            ("Mapping ID", "editor-config".into()),
+        ],
+        log: vec![
+            LogEntry::from_work("Checking operation history", None),
+            LogEntry::from_work("Saving dort.toml", None),
+            LogEntry::from_work("Checking saved backups", None),
+        ],
+        provider_inspection: false,
+    });
+    app.start(true);
+    let busy = render(&app, 100, 40);
+    assert!(busy.contains("In progress"), "{busy}");
+    assert!(busy.contains("Checking operation history"), "{busy}");
+    assert!(!busy.contains("Operation ID"), "{busy}");
+    let busy_bar = row_of(&busy, "█");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_mapping = row_of(&busy, "Mapping ID");
+    let busy_actions = row_of(&busy, "Actions");
+    let busy_last_action = row_of(&busy, "Checking saved backups");
+    assert_eq!(busy_repository, busy_bar + 2, "{busy}");
+    assert_eq!(busy_mapping, busy_repository + 1, "{busy}");
+    let transaction = "6".repeat(64);
+    app.complete(Ok(Output::Completed(Completion {
+        update: crate::tui::actions::Update::Reload,
+        operation: "Update file mappings",
+        transaction_id: Some(transaction.clone()),
+        repository: None,
+    })));
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Finished"), "{finished}");
+    assert_eq!(row_of(&finished, "█"), busy_bar, "{finished}");
+    assert_eq!(
+        row_of(&finished, "Repository"),
+        busy_repository,
+        "{finished}"
+    );
+    assert_eq!(row_of(&finished, "Mapping ID"), busy_mapping, "{finished}");
+    assert_eq!(row_of(&finished, "Actions"), busy_actions, "{finished}");
+    assert_eq!(
+        row_of(&finished, "Checking saved backups"),
+        busy_last_action,
+        "{finished}"
+    );
+    assert_eq!(row_of(&finished, "Operation ID"), busy_last_action + 1);
+    assert!(row_of(&finished, "Operation ID") > busy_actions);
+    assert!(finished.contains(&transaction), "{finished}");
 }
 
 #[test]
-fn finished_receipt_without_step_count_keeps_one_bar_line_and_metadata_row() {
+fn finished_receipt_without_step_count_keeps_one_bar_line_and_reserved_band_row() {
     for progress in [
         None,
         Some(StepProgress {
@@ -850,7 +908,21 @@ fn finished_receipt_without_step_count_keeps_one_bar_line_and_metadata_row() {
         assert_eq!(bar_line_count(&busy), 1, "{busy}");
         assert!(!busy.contains("Step 1"), "{busy}");
         assert!(!busy.contains("1 of 1"), "{busy}");
+        let busy_bar = row_of(&busy, "█");
+        assert!(
+            !busy
+                .lines()
+                .nth(busy_bar + 1)
+                .unwrap()
+                .chars()
+                .any(char::is_alphanumeric),
+            "{busy}"
+        );
         let busy_repository = row_of(&busy, "Repository");
+        let busy_actions = row_of(&busy, "Actions");
+        let busy_operation = row_of(&busy, "Operation ID");
+        assert_eq!(busy_repository, busy_bar + 2, "{busy}");
+        assert!(busy_operation > busy_actions, "{busy}");
         app.complete(Ok(Output::Completed(Completion {
             update: crate::tui::actions::Update::Reload,
             operation: "File operation",
@@ -863,7 +935,21 @@ fn finished_receipt_without_step_count_keeps_one_bar_line_and_metadata_row() {
         assert!(!finished.contains('░'), "{finished}");
         assert!(!finished.contains("Step 1"), "{finished}");
         assert!(!finished.contains("1 of 1"), "{finished}");
+        let finished_bar = row_of(&finished, "█");
+        assert!(
+            !finished
+                .lines()
+                .nth(finished_bar + 1)
+                .unwrap()
+                .chars()
+                .any(char::is_alphanumeric),
+            "{finished}"
+        );
+        assert_eq!(finished_bar, busy_bar, "{finished}");
         assert_eq!(row_of(&finished, "Repository"), busy_repository);
+        assert_eq!(row_of(&finished, "Actions"), busy_actions);
+        assert_eq!(row_of(&finished, "Operation ID"), busy_operation);
+        assert!(row_of(&finished, "Operation ID") > busy_actions);
     }
 }
 
@@ -894,6 +980,8 @@ fn failed_receipt_renders_progress_band_and_failed_actions_without_shifting_meta
     let busy = render(&busy_app, 100, 40);
     let busy_repository = row_of(&busy, "Repository");
     let busy_actions = row_of(&busy, "Actions");
+    let busy_operation = row_of(&busy, "Operation ID");
+    assert!(busy_operation > busy_actions, "{busy}");
     let activity = busy_app.activity.clone();
     let mut app = App::new(false);
     app.repository = Some("/synthetic/repo".into());
@@ -913,6 +1001,7 @@ fn failed_receipt_renders_progress_band_and_failed_actions_without_shifting_meta
     );
     assert_eq!(row_of(&screen, "Repository"), busy_repository);
     assert_eq!(row_of(&screen, "Actions"), busy_actions);
+    assert_eq!(row_of(&screen, "Operation ID"), busy_operation);
     let buffer = super::design_tests::buffer(&app, 100, 40);
     super::design_tests::assert_style(&buffer, "Applying change", BLOCKER, Modifier::BOLD);
 }
@@ -966,6 +1055,7 @@ fn failed_operation_keeps_full_log_with_last_entry_failed() {
     );
     assert!(screen.contains("× Applying change · 2 of 2"), "{screen}");
     assert!(!screen.contains("▸ Applying change"), "{screen}");
+    assert!(row_of(&screen, "Operation ID") > row_of(&screen, "Actions"));
     assert!(
         screen.contains("Open Recovery before trying another write."),
         "{screen}"
@@ -1278,6 +1368,7 @@ fn environment_run_message_keeps_progress_metadata_and_actions_rows() {
     let busy_operation = row_of(&busy, "Operation ID");
     let busy_repository = row_of(&busy, "Repository");
     let busy_actions = row_of(&busy, "Actions");
+    assert!(busy_operation > busy_actions, "{busy}");
     let run: dort_core::environment::Run = serde_json::from_value(serde_json::json!({
         "id": "run-id",
         "input": "stamp",
