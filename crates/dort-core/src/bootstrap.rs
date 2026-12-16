@@ -471,6 +471,7 @@ impl Journal {
     fn save(
         &mut self,
         action: &'static str,
+        subject: Option<String>,
         observer: &mut impl FnMut(&Event) -> Result<()>,
     ) -> Result<()> {
         self.check_directory()?;
@@ -489,12 +490,13 @@ impl Journal {
             .create(&format!("{:06}.json", self.next), bytes.as_bytes())?;
         self.hash = Some(sha256);
         self.next += 1;
-        self.notify(Boundary::Checkpoint, action, observer)
+        self.notify(Boundary::Checkpoint, action, subject, observer)
     }
     fn notify(
         &self,
         boundary: Boundary,
         action: &'static str,
+        subject: Option<String>,
         observer: &mut impl FnMut(&Event) -> Result<()>,
     ) -> Result<()> {
         observer(&Event {
@@ -502,6 +504,7 @@ impl Journal {
             boundary,
             sequence: self.record.sequence,
             action,
+            subject,
             progress: None,
         })
     }
@@ -900,20 +903,26 @@ fn drive(
                 .sync_all()
                 .map_err(|e| io_error("sync repository parent", &j.record.inputs.root.path, e))?;
             j.directory.sync()?;
-            j.notify(Boundary::Mutation, "Publishing repository", observer)?;
+            let subject = journal::display_path(&host.home, None, j.record.repository());
+            j.notify(
+                Boundary::Mutation,
+                "Publish repository",
+                Some(subject),
+                observer,
+            )?;
         }
         if !repository_state(j)? {
             return Err(invalid("repository publication not verified"));
         }
         j.record.step = Step::Published;
-        j.save("Recording repository publication", observer)?;
+        j.save("Verify repository files", None, observer)?;
     }
     if j.record.step == Step::Published {
         if !repository_state(j)? || config_state(host, j)? {
             return Err(invalid("unexpected published bootstrap layout"));
         }
         j.record.step = Step::RegisterIntent;
-        j.save("Recording registration intent", observer)?;
+        j.save("Prepare local registration", None, observer)?;
     }
     if j.record.step == Step::RegisterIntent {
         if !repository_state(j)? {
@@ -943,13 +952,19 @@ fn drive(
             })?;
             config.sync()?;
             j.directory.sync()?;
-            j.notify(Boundary::Mutation, "Publishing registration", observer)?;
+            let subject = journal::display_path(&host.home, None, &host.local_config_path());
+            j.notify(
+                Boundary::Mutation,
+                "Save local registration",
+                Some(subject),
+                observer,
+            )?;
         }
         if !config_state(host, j)? || !repository_state(j)? {
             return Err(invalid("bootstrap completion not verified"));
         }
         j.record.step = Step::Completed;
-        j.save("Saving completed setup", observer)?;
+        j.save("Finish repository setup", None, observer)?;
     }
     Ok(())
 }
@@ -993,7 +1008,7 @@ pub fn execute(
         hash: None,
         next: 0,
     };
-    j.save("Preparing setup record", &mut observer)?;
+    j.save("Preparing repository setup", None, &mut observer)?;
     let entries = if fresh.create {
         fs::mkdirat(
             &j.directory.file,
@@ -1053,7 +1068,7 @@ pub fn execute(
         }
     }
     j.record.step = Step::PublishIntent;
-    j.save("Saving setup plan", &mut observer)?;
+    j.save("Saving setup plan", None, &mut observer)?;
     drive(host, &mut j, &mut observer)?;
     Ok(tid)
 }
@@ -1154,7 +1169,7 @@ pub fn recover(
     let mut j = Journal::open(host, &p.repository_id, &p.transaction_id)?;
     if p.action == RecoveryAction::Abandon {
         j.record.step = Step::Abandoned;
-        j.save("Marking setup abandoned", &mut observer)
+        j.save("Mark setup abandoned", None, &mut observer)
     } else {
         drive(host, &mut j, &mut observer)
     }

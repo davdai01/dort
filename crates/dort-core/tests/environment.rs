@@ -360,11 +360,7 @@ fn environment_file_steps_keep_environment_progress_and_drop_nested_file_progres
         ]
     );
     assert!(!events.is_empty());
-    assert!(
-        events
-            .iter()
-            .any(|(action, _)| *action == "Applying change")
-    );
+    assert!(events.iter().any(|(action, _)| *action == "Create link"));
     assert!(
         events.iter().all(|(_, progress)| progress.is_none()),
         "{events:?}"

@@ -340,6 +340,7 @@ fn notify(
     j: &Journal,
     boundary: Boundary,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<adoption::StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
@@ -348,17 +349,26 @@ fn notify(
         boundary,
         sequence: j.record.sequence,
         action,
+        subject,
         progress,
     })
 }
 fn checkpoint(
     j: &mut Journal,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<adoption::StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     j.save()?;
-    notify(j, Boundary::Checkpoint, action, progress, observer)
+    notify(j, Boundary::Checkpoint, action, subject, progress, observer)
+}
+fn declaration_labels(change: Option<Change>) -> (&'static str, &'static str) {
+    match change {
+        None => ("Prepare tool declaration", "Add tool declaration"),
+        Some(Change::Edit) => ("Prepare tool update", "Update tool declaration"),
+        Some(Change::Remove) => ("Prepare tool removal", "Remove tool declaration"),
+    }
 }
 fn stage_path(j: &Journal) -> PathBuf {
     j.directory.path.join("op-0000")
@@ -594,7 +604,8 @@ pub fn execute_with_metadata(
     notify(
         &j,
         Boundary::Checkpoint,
-        "Preparing transaction record",
+        "Preparing recovery record",
+        None,
         None,
         &mut observer,
     )?;
@@ -644,21 +655,24 @@ pub fn execute_with_metadata(
         progress: Progress::Pending,
     });
     j.record.phase = Phase::Running;
-    checkpoint(&mut j, "Saving operation plan", None, &mut observer)?;
+    checkpoint(&mut j, "Saving change plan", None, None, &mut observer)?;
     validate_scope(host, &j)?;
     validate_layout(host, &j)?;
+    let subject = Some(j.record.header.tool.id.clone());
+    let (intent, mutation) = declaration_labels(j.record.header.change);
     j.record
         .operation
         .as_mut()
         .ok_or_else(|| Error::Invalid("missing declaration operation".into()))?
         .progress = Progress::Intent;
-    checkpoint(&mut j, "Recording change intent", None, &mut observer)?;
+    checkpoint(&mut j, intent, subject.clone(), None, &mut observer)?;
     validate_layout(host, &j)?;
     mutate(&j, false)?;
     notify(
         &j,
         Boundary::Mutation,
-        "Applying change",
+        mutation,
+        subject.clone(),
         None,
         &mut observer,
     )?;
@@ -679,12 +693,18 @@ pub fn execute_with_metadata(
         .ok_or_else(|| Error::Invalid("missing declaration operation".into()))?;
     op.after = Some(after);
     op.progress = Progress::Done;
-    checkpoint(&mut j, "Recording change result", None, &mut observer)?;
+    checkpoint(
+        &mut j,
+        "Verify tool declaration",
+        subject,
+        None,
+        &mut observer,
+    )?;
     j.record.phase = Phase::Verifying;
-    checkpoint(&mut j, "Verifying changes", None, &mut observer)?;
+    checkpoint(&mut j, "Checking changes", None, None, &mut observer)?;
     validate_layout(host, &j)?;
     j.record.phase = Phase::Completed;
-    checkpoint(&mut j, "Saving completed operation", None, &mut observer)?;
+    checkpoint(&mut j, "Saving change record", None, None, &mut observer)?;
     let transaction_id = j.record.header.transaction_id;
     let repository_id = j.record.header.repository_id;
     journal::record_completed(
@@ -746,13 +766,14 @@ pub(crate) fn rollback(
     }
     if j.record.phase == Phase::Preparing {
         j.record.phase = Phase::RolledBack;
-        return checkpoint(&mut j, "Saving rollback result", None, &mut observer);
+        return checkpoint(&mut j, "Saving undo record", None, None, &mut observer);
     }
     validate_layout(host, &j)?;
     if j.record.phase != Phase::RollingBack {
         j.record.phase = Phase::RollingBack;
-        checkpoint(&mut j, "Preparing rollback", None, &mut observer)?;
+        checkpoint(&mut j, "Preparing undo", None, None, &mut observer)?;
     }
+    let subject = Some(j.record.header.tool.id.clone());
     if j.record
         .operation
         .as_ref()
@@ -766,14 +787,21 @@ pub(crate) fn rollback(
             .as_mut()
             .ok_or_else(|| Error::Invalid("missing declaration operation".into()))?
             .progress = Progress::UndoIntent;
-        checkpoint(&mut j, "Recording undo intent", None, &mut observer)?;
+        checkpoint(
+            &mut j,
+            "Prepare undo of declaration",
+            subject.clone(),
+            None,
+            &mut observer,
+        )?;
         validate_layout(host, &j)?;
         if was_applied {
             mutate(&j, true)?;
             notify(
                 &j,
                 Boundary::Mutation,
-                "Undoing change",
+                "Undo declaration change",
+                subject.clone(),
                 None,
                 &mut observer,
             )?;
@@ -783,9 +811,15 @@ pub(crate) fn rollback(
             .as_mut()
             .ok_or_else(|| Error::Invalid("missing declaration operation".into()))?
             .progress = Progress::Undone;
-        checkpoint(&mut j, "Recording undo result", None, &mut observer)?;
+        checkpoint(
+            &mut j,
+            "Verify undo of declaration",
+            subject,
+            None,
+            &mut observer,
+        )?;
     }
     validate_layout(host, &j)?;
     j.record.phase = Phase::RolledBack;
-    checkpoint(&mut j, "Saving rollback result", None, &mut observer)
+    checkpoint(&mut j, "Saving undo record", None, None, &mut observer)
 }

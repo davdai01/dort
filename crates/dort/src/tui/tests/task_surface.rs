@@ -71,6 +71,7 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
         boundary: Boundary::Checkpoint,
         sequence: 17,
         action: "Saving recovery information",
+        subject: None,
         progress: Some(StepProgress {
             position: 17,
             total: 20,
@@ -280,6 +281,7 @@ fn git_activity_copies_only_public_independent_scope_and_progress_uses_actual_ev
         boundary: Boundary::Mutation,
         sequence: 23,
         action: "Recording change result",
+        subject: None,
         progress: Some(StepProgress {
             position: 2,
             total: 3,
@@ -356,6 +358,7 @@ fn streamed_events_show_ordered_log_active_last_and_progress_bar() {
             boundary: Boundary::Checkpoint,
             sequence: 0,
             action: "Preparing transaction record",
+            subject: None,
             progress: None,
         },
         Event {
@@ -363,6 +366,7 @@ fn streamed_events_show_ordered_log_active_last_and_progress_bar() {
             boundary: Boundary::Checkpoint,
             sequence: 1,
             action: "Recording change intent",
+            subject: None,
             progress: Some(StepProgress {
                 position: 1,
                 total: 3,
@@ -373,6 +377,7 @@ fn streamed_events_show_ordered_log_active_last_and_progress_bar() {
             boundary: Boundary::Mutation,
             sequence: 1,
             action: "Applying change",
+            subject: None,
             progress: Some(StepProgress {
                 position: 2,
                 total: 3,
@@ -537,6 +542,7 @@ fn message_result_keeps_full_log_with_done_and_failed_symbols() {
                 boundary: Boundary::Checkpoint,
                 sequence: 0,
                 action: "Recording change intent",
+                subject: None,
                 progress: Some(StepProgress {
                     position: 1,
                     total: 2,
@@ -547,6 +553,7 @@ fn message_result_keeps_full_log_with_done_and_failed_symbols() {
                 boundary: Boundary::Mutation,
                 sequence: 1,
                 action: "Applying change",
+                subject: None,
                 progress: Some(StepProgress {
                     position: 2,
                     total: 2,
@@ -609,6 +616,7 @@ fn message_result_without_activity_clears_stale_log() {
         boundary: Boundary::Checkpoint,
         sequence: 0,
         action: "Recording change intent",
+        subject: None,
         progress: Some(StepProgress {
             position: 1,
             total: 2,
@@ -641,6 +649,7 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
                 boundary: Boundary::Checkpoint,
                 sequence: 0,
                 action: "Installing package",
+                subject: None,
                 progress: Some(StepProgress {
                     position: 1,
                     total: 2,
@@ -651,6 +660,7 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
                 boundary: Boundary::Mutation,
                 sequence: 1,
                 action: "Saving result",
+                subject: None,
                 progress: Some(StepProgress {
                     position: 2,
                     total: 2,
@@ -709,6 +719,7 @@ fn completed_receipt_keeps_full_log_with_done_symbols() {
             boundary: Boundary::Checkpoint,
             sequence,
             action,
+            subject: None,
             progress: Some(StepProgress {
                 position: sequence + 1,
                 total: 2,
@@ -756,6 +767,7 @@ fn failed_operation_keeps_full_log_with_last_entry_failed() {
             boundary: Boundary::Checkpoint,
             sequence: 0,
             action: "Recording change intent",
+            subject: None,
             progress: Some(StepProgress {
                 position: 1,
                 total: 2,
@@ -766,6 +778,7 @@ fn failed_operation_keeps_full_log_with_last_entry_failed() {
             boundary: Boundary::Mutation,
             sequence: 1,
             action: "Applying change",
+            subject: None,
             progress: Some(StepProgress {
                 position: 2,
                 total: 2,
@@ -940,4 +953,45 @@ fn work_entries_render_label_progress_bar_and_states() {
     let buffer = super::design_tests::buffer(&app, 100, 40);
     super::design_tests::assert_style(&buffer, "Reading npm packages", HEADING, Modifier::BOLD);
     super::design_tests::assert_style(&buffer, "Checking Homebrew", INK, Modifier::empty());
+}
+
+#[test]
+fn event_label_combines_action_and_subject() {
+    let label = |subject: Option<&str>| {
+        LogEntry::from_event(&Event {
+            transaction_id: "a".repeat(64),
+            boundary: Boundary::Checkpoint,
+            sequence: 0,
+            action: "Create link",
+            subject: subject.map(str::to_owned),
+            progress: None,
+        })
+        .label
+    };
+    assert_eq!(label(Some("~/.tmux.conf")), "Create link ~/.tmux.conf");
+    assert_eq!(label(Some("")), "Create link");
+    assert_eq!(label(None), "Create link");
+}
+
+#[test]
+fn event_with_subject_renders_concrete_path_label() {
+    let mut app = App::new(false);
+    begin(&mut app, &Task::Refresh, true);
+    let event = Event {
+        transaction_id: "b".repeat(64),
+        boundary: Boundary::Mutation,
+        sequence: 0,
+        action: "Create link",
+        subject: Some("~/.tmux.conf".into()),
+        progress: Some(StepProgress {
+            position: 1,
+            total: 2,
+        }),
+    };
+    app.activity
+        .as_mut()
+        .unwrap()
+        .record(LogEntry::from_event(&event));
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("▸ Create link ~/.tmux.conf"), "{screen}");
 }

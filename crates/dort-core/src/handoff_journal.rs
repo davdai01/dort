@@ -646,7 +646,8 @@ pub(crate) fn execute(
         transaction_id: tx.clone(),
         boundary: Boundary::Checkpoint,
         sequence: 0,
-        action: "Preparing handoff",
+        action: "Saving repository handoff plan",
+        subject: None,
         progress: None,
     })?;
     validate(host, &dir.path, &record)?;
@@ -661,11 +662,29 @@ pub(crate) fn execute(
     let total = record.placements().count();
     for (i, (p, pin)) in record.placements().enumerate() {
         exchange(&dir, p, pin, false)?;
+        let (action, subject) = if pin {
+            ("Update active pins", None)
+        } else {
+            let action = if record
+                .steps
+                .get(i)
+                .is_some_and(|step| step.new_mapping.is_some())
+            {
+                "Create link"
+            } else {
+                "Restore local file"
+            };
+            (
+                action,
+                Some(journal::display_path(&host.home, None, &p.before.path)),
+            )
+        };
         observer(&Event {
             transaction_id: tx.clone(),
             boundary: Boundary::Mutation,
             sequence: i,
-            action: "Applying handoff",
+            action,
+            subject,
             progress: Some(adoption::StepProgress {
                 position: i + 1,
                 total,
@@ -744,11 +763,20 @@ pub(crate) fn rollback(
     let remaining: Vec<_> = record.placements().enumerate().take(count).collect();
     for (i, (p, pin)) in remaining.into_iter().rev() {
         exchange(&dir, p, pin, true)?;
+        let (action, subject) = if pin {
+            ("Restore active pins", None)
+        } else {
+            (
+                "Undo change to",
+                Some(journal::display_path(&host.home, None, &p.before.path)),
+            )
+        };
         observer(&Event {
             transaction_id: tx.into(),
             boundary: Boundary::Mutation,
             sequence: i,
-            action: "Restoring handoff",
+            action,
+            subject,
             progress: Some(adoption::StepProgress {
                 position: count - i,
                 total,

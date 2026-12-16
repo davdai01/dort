@@ -90,6 +90,7 @@ fn notify(
     j: &Journal,
     boundary: Boundary,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<adoption::StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
@@ -98,17 +99,40 @@ fn notify(
         boundary,
         sequence: j.record.sequence,
         action,
+        subject,
         progress,
     })
 }
 fn checkpoint(
     j: &mut Journal,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<adoption::StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     j.save()?;
-    notify(j, Boundary::Checkpoint, action, progress, observer)
+    notify(j, Boundary::Checkpoint, action, subject, progress, observer)
+}
+fn operation_labels(
+    action: Action,
+    role: Role,
+    mutation: Mutation,
+) -> (&'static str, &'static str, &'static str) {
+    match role {
+        Role::Directory => ("Prepare folder", "Create folder", "Verify folder"),
+        Role::Manifest => ("Prepare update to", "Update", "Verify"),
+        Role::Destination => match (action, mutation) {
+            (Action::Keep, _) => ("Prepare local file", "Keep local file", "Verify local file"),
+            (Action::Remove, _) => ("Prepare link removal", "Delete link", "Verify link removal"),
+            (Action::Apply, Mutation::Publish) => ("Prepare link", "Create link", "Verify link"),
+            (Action::Apply, Mutation::Exchange) => {
+                ("Prepare link", "Replace with link", "Verify link")
+            }
+            (Action::Apply, Mutation::Withdraw) => {
+                ("Prepare link removal", "Delete link", "Verify link removal")
+            }
+        },
+    }
 }
 fn stage_file(j: &Journal, id: usize, bytes: &[u8], fp: &Fingerprint) -> Result<()> {
     let name = stage_name(id);
@@ -381,7 +405,8 @@ fn execute_inner(
     notify(
         &j,
         Boundary::Checkpoint,
-        "Preparing transaction record",
+        "Preparing recovery record",
+        None,
         None,
         &mut observer,
     )?;
@@ -500,7 +525,7 @@ fn execute_inner(
         });
     }
     j.record.phase = Phase::Running;
-    checkpoint(&mut j, "Saving operation plan", None, &mut observer)?;
+    checkpoint(&mut j, "Saving change plan", None, None, &mut observer)?;
     validate_scope(host, &j)?;
     let total = j.record.operations.len();
     for id in 0..total {
@@ -508,15 +533,24 @@ fn execute_inner(
             position: id + 1,
             total,
         });
+        let action = j.record.header.action;
+        let op = &j.record.operations[id];
+        let subject = Some(journal::display_path(
+            &host.home,
+            Some(&j.record.header.repository),
+            &op.before.path,
+        ));
+        let (intent, mutation, result) = operation_labels(action, op.role, op.mutation);
         validate_layout(host, &j)?;
         j.record.operations[id].progress = Progress::Intent;
-        checkpoint(&mut j, "Recording change intent", progress, &mut observer)?;
+        checkpoint(&mut j, intent, subject.clone(), progress, &mut observer)?;
         validate_layout(host, &j)?;
         mutate(&j, id, false)?;
         notify(
             &j,
             Boundary::Mutation,
-            "Applying change",
+            mutation,
+            subject.clone(),
             progress,
             &mut observer,
         )?;
@@ -532,13 +566,13 @@ fn execute_inner(
         }
         j.record.operations[id].after = Some(after);
         j.record.operations[id].progress = Progress::Done;
-        checkpoint(&mut j, "Recording change result", progress, &mut observer)?;
+        checkpoint(&mut j, result, subject, progress, &mut observer)?;
     }
     j.record.phase = Phase::Verifying;
-    checkpoint(&mut j, "Verifying changes", None, &mut observer)?;
+    checkpoint(&mut j, "Checking changes", None, None, &mut observer)?;
     validate_layout(host, &j)?;
     j.record.phase = Phase::Completed;
-    checkpoint(&mut j, "Saving completed operation", None, &mut observer)?;
+    checkpoint(&mut j, "Saving change record", None, None, &mut observer)?;
     let record = j.record;
     let h = record.header;
     journal::record_completed(
@@ -960,12 +994,12 @@ pub fn rollback(
     }
     if j.record.phase == Phase::Preparing {
         j.record.phase = Phase::RolledBack;
-        return checkpoint(&mut j, "Saving rollback result", None, &mut observer);
+        return checkpoint(&mut j, "Saving undo record", None, None, &mut observer);
     }
     validate_layout(host, &j)?;
     if j.record.phase != Phase::RollingBack {
         j.record.phase = Phase::RollingBack;
-        checkpoint(&mut j, "Preparing rollback", None, &mut observer)?;
+        checkpoint(&mut j, "Preparing undo", None, None, &mut observer)?;
     }
     let total = j.record.operations.len();
     let environment = j.record.header.environment_file.is_some();
@@ -977,27 +1011,39 @@ pub fn rollback(
             position: total - id,
             total,
         });
+        let subject = Some(journal::display_path(
+            &host.home,
+            Some(&j.record.header.repository),
+            &j.record.operations[id].before.path,
+        ));
         validate_layout(host, &j)?;
         let was_applied = applied(&j, &j.record.operations[id])?;
         j.record.operations[id].progress = Progress::UndoIntent;
-        checkpoint(&mut j, "Recording undo intent", progress, &mut observer)?;
+        checkpoint(
+            &mut j,
+            "Prepare undo of",
+            subject.clone(),
+            progress,
+            &mut observer,
+        )?;
         validate_layout(host, &j)?;
         if was_applied {
             mutate(&j, id, true)?;
             notify(
                 &j,
                 Boundary::Mutation,
-                "Undoing change",
+                "Undo change to",
+                subject.clone(),
                 progress,
                 &mut observer,
             )?;
         }
         j.record.operations[id].progress = Progress::Undone;
-        checkpoint(&mut j, "Recording undo result", progress, &mut observer)?;
+        checkpoint(&mut j, "Verify undo of", subject, progress, &mut observer)?;
     }
     validate_layout(host, &j)?;
     j.record.phase = Phase::RolledBack;
-    checkpoint(&mut j, "Saving rollback result", None, &mut observer)
+    checkpoint(&mut j, "Saving undo record", None, None, &mut observer)
 }
 
 /// Content-free retained history/diagnosis across schema-1 and schema-2 transactions.

@@ -73,13 +73,17 @@ impl LogEntry {
         }
     }
     pub fn from_event(event: &Event) -> Self {
+        let label = match event.subject.as_deref() {
+            Some(subject) if !subject.is_empty() => format!("{} {subject}", event.action),
+            _ => event.action.to_owned(),
+        };
         Self {
             key: EventKey::Transaction {
                 transaction_id: event.transaction_id.clone(),
                 sequence: event.sequence,
                 boundary: event.boundary,
             },
-            label: event.action.to_owned(),
+            label,
             progress: event.progress,
         }
     }

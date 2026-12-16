@@ -114,6 +114,7 @@ pub struct Event {
     pub boundary: Boundary,
     pub sequence: usize,
     pub action: &'static str,
+    pub subject: Option<String>,
     pub progress: Option<StepProgress>,
 }
 
@@ -121,6 +122,7 @@ fn notify(
     journal: &Journal,
     boundary: Boundary,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
@@ -129,17 +131,34 @@ fn notify(
         boundary,
         sequence: journal.record.sequence,
         action,
+        subject,
         progress,
     })
 }
 fn checkpoint(
     journal: &mut Journal,
     action: &'static str,
+    subject: Option<String>,
     progress: Option<StepProgress>,
     observer: &mut impl FnMut(&Event) -> Result<()>,
 ) -> Result<()> {
     journal.save()?;
-    notify(journal, Boundary::Checkpoint, action, progress, observer)
+    notify(
+        journal,
+        Boundary::Checkpoint,
+        action,
+        subject,
+        progress,
+        observer,
+    )
+}
+fn operation_labels(role: Role) -> (&'static str, &'static str, &'static str) {
+    match role {
+        Role::Directory => ("Prepare folder", "Create folder", "Verify folder"),
+        Role::Source => ("Prepare file", "Save file", "Verify file"),
+        Role::Manifest => ("Prepare update to", "Update", "Verify"),
+        Role::Destination => ("Prepare link", "Create link", "Verify link"),
+    }
 }
 
 pub(crate) fn transaction_id() -> String {
@@ -398,7 +417,8 @@ pub fn execute_with_metadata(
     notify(
         &journal,
         Boundary::Checkpoint,
-        "Preparing transaction record",
+        "Preparing recovery record",
+        None,
         None,
         &mut observer,
     )?;
@@ -529,7 +549,13 @@ pub fn execute_with_metadata(
         });
     }
     journal.record.phase = Phase::Running;
-    checkpoint(&mut journal, "Saving operation plan", None, &mut observer)?;
+    checkpoint(
+        &mut journal,
+        "Saving change plan",
+        None,
+        None,
+        &mut observer,
+    )?;
     validate_layout(host, &journal)?;
     let total = journal.record.operations.len();
     for id in 0..total {
@@ -537,13 +563,20 @@ pub fn execute_with_metadata(
             position: id + 1,
             total,
         });
+        let subject = Some(journal::display_path(
+            &host.home,
+            Some(&journal.record.header.repository),
+            &journal.record.operations[id].before.path,
+        ));
+        let (intent, mutation, result) = operation_labels(journal.record.operations[id].role);
         check_configuration(host, &journal)?;
         validate_layout(host, &journal)?;
         journal.verify_backups()?;
         journal.record.operations[id].progress = Progress::Intent;
         checkpoint(
             &mut journal,
-            "Recording change intent",
+            intent,
+            subject.clone(),
             progress,
             &mut observer,
         )?;
@@ -553,7 +586,8 @@ pub fn execute_with_metadata(
         notify(
             &journal,
             Boundary::Mutation,
-            "Applying change",
+            mutation,
+            subject.clone(),
             progress,
             &mut observer,
         )?;
@@ -566,21 +600,17 @@ pub fn execute_with_metadata(
         }
         journal.record.operations[id].after = Some(after);
         journal.record.operations[id].progress = Progress::Done;
-        checkpoint(
-            &mut journal,
-            "Recording change result",
-            progress,
-            &mut observer,
-        )?;
+        checkpoint(&mut journal, result, subject, progress, &mut observer)?;
     }
     journal.record.phase = Phase::Verifying;
-    checkpoint(&mut journal, "Verifying changes", None, &mut observer)?;
+    checkpoint(&mut journal, "Checking changes", None, None, &mut observer)?;
     validate_layout(host, &journal)?;
     journal.verify_backups()?;
     journal.record.phase = Phase::Completed;
     checkpoint(
         &mut journal,
-        "Saving completed operation",
+        "Saving change record",
+        None,
         None,
         &mut observer,
     )?;
@@ -818,13 +848,19 @@ pub fn rollback(
     if journal.record.phase == Phase::Preparing {
         // Only private staging/backups may exist; no live effects can precede Running.
         journal.record.phase = Phase::RolledBack;
-        return checkpoint(&mut journal, "Saving rollback result", None, &mut observer);
+        return checkpoint(
+            &mut journal,
+            "Saving undo record",
+            None,
+            None,
+            &mut observer,
+        );
     }
     journal.verify_backups()?;
     validate_layout(host, &journal)?;
     if journal.record.phase != Phase::RollingBack {
         journal.record.phase = Phase::RollingBack;
-        checkpoint(&mut journal, "Preparing rollback", None, &mut observer)?;
+        checkpoint(&mut journal, "Preparing undo", None, None, &mut observer)?;
     }
     let total = journal.record.operations.len();
     for id in (0..total).rev() {
@@ -835,12 +871,18 @@ pub fn rollback(
             position: total - id,
             total,
         });
+        let subject = Some(journal::display_path(
+            &host.home,
+            Some(&journal.record.header.repository),
+            &journal.record.operations[id].before.path,
+        ));
         validate_layout(host, &journal)?;
         let was_applied = applied(&journal, &journal.record.operations[id])?;
         journal.record.operations[id].progress = Progress::UndoIntent;
         checkpoint(
             &mut journal,
-            "Recording undo intent",
+            "Prepare undo of",
+            subject.clone(),
             progress,
             &mut observer,
         )?;
@@ -851,7 +893,8 @@ pub fn rollback(
             notify(
                 &journal,
                 Boundary::Mutation,
-                "Undoing change",
+                "Undo change to",
+                subject.clone(),
                 progress,
                 &mut observer,
             )?;
@@ -859,14 +902,21 @@ pub fn rollback(
         journal.record.operations[id].progress = Progress::Undone;
         checkpoint(
             &mut journal,
-            "Recording undo result",
+            "Verify undo of",
+            subject,
             progress,
             &mut observer,
         )?;
     }
     validate_layout(host, &journal)?;
     journal.record.phase = Phase::RolledBack;
-    checkpoint(&mut journal, "Saving rollback result", None, &mut observer)
+    checkpoint(
+        &mut journal,
+        "Saving undo record",
+        None,
+        None,
+        &mut observer,
+    )
 }
 
 // Check scope independently of checksums. Journal strings are never arbitrary write paths.
