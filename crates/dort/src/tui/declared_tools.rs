@@ -1,6 +1,6 @@
 //! Declared tools, approved automatic checks and serial missing-package reviews.
 use super::input::Hits;
-use super::task_surfaces::{Activity, RenderState, append_actions};
+use super::task_surfaces::{Activity, RenderState, append_actions, append_finished_progress};
 use super::{actions::Task, app::App, components as ui, input::Target, shell::Action};
 use crate::services::declared_tools as workflow;
 use ratatui::{
@@ -552,10 +552,17 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
     let state = &app.tools_view.declared;
     if let Some(checked) = &state.standalone_result {
         let report = &checked.reconciliation;
-        let mut lines = vec![ui::metadata(
+        let mut lines = Vec::new();
+        append_finished_progress(
+            &mut lines,
+            state.activity.as_ref(),
+            RenderState::Completed,
+            usize::from(area.width),
+        );
+        lines.push(ui::metadata(
             "Manifest",
             &report.scope.manifest.display().to_string(),
-        )];
+        ));
         if report.plan.rows.is_empty() {
             lines.push(Line::raw("No selected tool declarations."));
         }
@@ -585,11 +592,22 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
     let Some(installed) = &state.installed else {
         return false;
     };
-    let mut lines = vec![Line::raw(if installed.succeeded() {
+    let mut lines = Vec::new();
+    append_finished_progress(
+        &mut lines,
+        state.activity.as_ref(),
+        if installed.succeeded() {
+            RenderState::Completed
+        } else {
+            RenderState::Failed
+        },
+        usize::from(area.width),
+    );
+    lines.push(Line::raw(if installed.succeeded() {
         "Reviewed installations finished."
     } else {
         "Stopped. Earlier installs may remain. No rollback."
-    })];
+    }));
     for result in &installed.results {
         lines.push(ui::metadata("Tool", &result.tool));
         if let Some(error) = &result.error {

@@ -773,6 +773,74 @@ fn indeterminate_bar(motion: &ui::motion::Indicator, available: usize) -> Line<'
         ),
     ])
 }
+fn completed_bar(available: usize) -> Line<'static> {
+    let width = available.min(40);
+    if width == 0 {
+        return Line::raw("");
+    }
+    Line::from(Span::styled(
+        ui::glyphs::BAR_FULL.repeat(width),
+        ui::accent(),
+    ))
+}
+fn latest_progress(activity: Option<&Activity>) -> Option<StepProgress> {
+    activity?.log.iter().rev().find_map(|entry| entry.progress)
+}
+fn append_step_progress(
+    lines: &mut Vec<Line<'static>>,
+    position: usize,
+    total: usize,
+    available: usize,
+) {
+    lines.push(progress_bar(position, total, available));
+    lines.push(Line::styled(
+        format!("Step {position} of {total}"),
+        ui::note(),
+    ));
+}
+fn append_running_progress(
+    lines: &mut Vec<Line<'static>>,
+    activity: Option<&Activity>,
+    motion: &ui::motion::Indicator,
+    available: usize,
+) {
+    match latest_progress(activity) {
+        Some(StepProgress { position, total }) if total > 1 => {
+            append_step_progress(lines, position, total, available);
+        }
+        _ => lines.push(indeterminate_bar(motion, available)),
+    }
+}
+pub(super) fn append_finished_progress(
+    lines: &mut Vec<Line<'static>>,
+    activity: Option<&Activity>,
+    state: RenderState,
+    available: usize,
+) {
+    let Some(activity) = activity.filter(|activity| !activity.log.is_empty()) else {
+        return;
+    };
+    if state == RenderState::Running {
+        append_running_progress(
+            lines,
+            Some(activity),
+            &ui::motion::Indicator::default(),
+            available,
+        );
+        return;
+    }
+    match latest_progress(Some(activity)) {
+        Some(StepProgress { position, total }) if total > 1 => {
+            let position = if state == RenderState::Completed {
+                total
+            } else {
+                position.min(total)
+            };
+            append_step_progress(lines, position, total, available);
+        }
+        _ => lines.push(completed_bar(available)),
+    }
+}
 fn starting_line(symbol: &str, label: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(format!("{symbol} "), ui::accent()),
@@ -984,7 +1052,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             .failure
             .as_ref()
             .and_then(|failure| failure.activity.as_ref());
-        let mut lines = vec![ui::reader::section("What happened")];
+        let mut lines = Vec::new();
+        append_finished_progress(
+            &mut lines,
+            activity,
+            RenderState::Failed,
+            usize::from(area.width),
+        );
+        lines.push(ui::reader::section("What happened"));
         let cause = app
             .failure
             .as_ref()
@@ -1023,6 +1098,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         && let Some(receipt) = &app.result.receipt
     {
         let mut lines = Vec::new();
+        append_finished_progress(
+            &mut lines,
+            receipt.activity.as_ref(),
+            if receipt.failed {
+                RenderState::Failed
+            } else {
+                RenderState::Completed
+            },
+            usize::from(area.width),
+        );
         if let Some(id) = &receipt.transaction_id {
             lines.push(ui::metadata("Operation ID", id));
         } else if let Some(summary) = &receipt.summary {
@@ -1069,10 +1154,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let is_record = app.environment_record_open();
-        let mut lines = result
-            .lines()
-            .map(|line| Line::raw(line.to_owned()))
-            .collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        append_finished_progress(
+            &mut lines,
+            app.result.activity.as_ref(),
+            if app.result.activity_failed {
+                RenderState::Failed
+            } else {
+                RenderState::Completed
+            },
+            usize::from(area.width),
+        );
+        lines.extend(result.lines().map(|line| Line::raw(line.to_owned())));
         append_actions(
             &mut lines,
             app.result.activity.as_ref(),
@@ -1117,18 +1210,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     } else if app.is_busy() {
         let activity = app.activity.as_ref();
         let mut lines = vec![];
-        let latest = activity
-            .and_then(|activity| activity.log.iter().rev().find_map(|entry| entry.progress));
-        match latest {
-            Some(StepProgress { position, total }) if total > 1 => {
-                lines.push(progress_bar(position, total, usize::from(area.width)));
-                lines.push(Line::styled(
-                    format!("Step {position} of {total}"),
-                    ui::note(),
-                ));
-            }
-            _ => lines.push(indeterminate_bar(&app.motion, usize::from(area.width))),
-        }
+        append_running_progress(&mut lines, activity, &app.motion, usize::from(area.width));
         if let Some(id) = transaction_id(activity) {
             lines.push(ui::metadata("Operation ID", id));
         }
@@ -1164,7 +1246,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             } else if app.activity.as_ref().is_some_and(|a| a.provider_inspection) {
                 "This package-manager check can change caches."
             } else {
-                ""
+                "In progress"
             },
             false,
             lines,

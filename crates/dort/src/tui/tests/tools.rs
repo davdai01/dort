@@ -250,6 +250,7 @@ fn standalone_check_reviews_an_exact_file_and_cannot_feed_installs() {
     let result = render(&ui, 120, 32);
     assert!(result.contains("standalone-tool") && result.contains("Missing"));
     assert!(result.contains("Actions"), "{result}");
+    assert!(result.contains(&"█".repeat(40)), "{result}");
     assert!(result.contains("✓ Checking Homebrew"), "{result}");
     assert!(ui.tools_view.declared.checked.is_none());
     let checked = ui.tools_view.declared.standalone_result.as_ref().unwrap();

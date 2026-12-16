@@ -31,6 +31,18 @@ fn assert_done_footer(screen: &str) {
         "{screen}"
     );
 }
+fn row_of(screen: &str, needle: &str) -> usize {
+    screen
+        .lines()
+        .position(|row| row.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} not found in:\n{screen}"))
+}
+fn bar_line_count(screen: &str) -> usize {
+    screen
+        .lines()
+        .filter(|row| row.contains('█') || row.contains('░'))
+        .count()
+}
 fn task_cells(app: &mut App, has_banner: bool) -> String {
     let mut joined = String::new();
     for _ in 0..45 {
@@ -109,7 +121,7 @@ fn activity_keeps_scope_and_real_boundary_through_navigation_and_quit_waits() {
     assert!(pages.contains("scope-end"));
     assert!(pages.contains("Saving recovery information") && pages.contains("17"));
     key(&mut app, KeyCode::Home);
-    let cells = task_cells(&mut app, false);
+    let cells = task_cells(&mut app, true);
     assert!(cells.contains(&"b".repeat(64)));
     assert!(cells.contains("/synthetic/immutable-root/long-segment/scope-end"));
     assert!(!pages.contains("100%") && !pages.contains("Cancel"));
@@ -298,7 +310,7 @@ fn git_activity_copies_only_public_independent_scope_and_progress_uses_actual_ev
             boundary: Boundary::Mutation,
         }
     );
-    let cells = task_cells(&mut app, false);
+    let cells = task_cells(&mut app, true);
     assert!(cells.contains("/synthetic/git-scope"));
     assert!(!cells.contains("files-scope") && !cells.contains("later-view-root"));
 }
@@ -499,7 +511,7 @@ fn multi_tool_install_checklist_keeps_each_tool_and_marks_states_in_order() {
             .unwrap()
             .record(LogEntry::from_install("beta", event));
     }
-    let cells = task_cells(&mut app, false);
+    let cells = task_cells(&mut app, true);
     let alpha = cells.find("alpha").expect("alpha heading");
     let beta = cells.find("beta").expect("beta heading");
     let alpha_last = cells
@@ -690,6 +702,9 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
         );
         let screen = render(&app, 100, 40);
         assert!(screen.contains("Install results"), "{screen}");
+        assert!(screen.contains(&"█".repeat(40)), "{screen}");
+        assert!(screen.contains("Step 2 of 2"), "{screen}");
+        assert!(!screen.contains('░'), "{screen}");
         assert!(screen.contains("Actions"), "{screen}");
         assert!(screen.contains("✓ Installing package · 1 of 2"), "{screen}");
         if succeeded {
@@ -754,6 +769,146 @@ fn completed_receipt_keeps_full_log_with_done_symbols() {
         .expect("done check symbol");
     assert_eq!(check.fg, SUCCESS);
     assert_eq!(check.modifier, Modifier::empty());
+}
+
+#[test]
+fn finished_receipt_keeps_progress_band_and_top_rows_stable() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    begin(&mut app, &Task::Refresh, true);
+    let transaction = "9".repeat(64);
+    for (action, sequence) in [("Recording change intent", 0), ("Applying change", 1)] {
+        let event = Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Mutation,
+            sequence,
+            action,
+            subject: None,
+            progress: Some(StepProgress {
+                position: sequence + 1,
+                total: 2,
+            }),
+        };
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(&event));
+    }
+    let busy = render(&app, 100, 40);
+    assert!(busy.contains("In progress"), "{busy}");
+    assert!(busy.contains("Step 2 of 2"), "{busy}");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    app.complete(Ok(Output::Completed(Completion {
+        update: crate::tui::actions::Update::Reload,
+        operation: "File operation",
+        transaction_id: Some(transaction),
+        repository: None,
+    })));
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Finished"), "{finished}");
+    assert!(!finished.contains("Finished with a problem"), "{finished}");
+    assert!(finished.contains("Step 2 of 2"), "{finished}");
+    assert!(finished.contains(&"█".repeat(40)), "{finished}");
+    assert_eq!(row_of(&finished, "Repository"), busy_repository);
+    assert_eq!(row_of(&finished, "Actions"), busy_actions);
+}
+
+#[test]
+fn finished_receipt_without_step_count_keeps_one_bar_line_and_metadata_row() {
+    for progress in [
+        None,
+        Some(StepProgress {
+            position: 1,
+            total: 1,
+        }),
+    ] {
+        let mut app = App::new(false);
+        app.repository = Some("/synthetic/repo".into());
+        begin(&mut app, &Task::Refresh, true);
+        let transaction = "8".repeat(64);
+        let event = Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Checkpoint,
+            sequence: 0,
+            action: "Loading repository data",
+            subject: None,
+            progress,
+        };
+        app.activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(&event));
+        let busy = render(&app, 100, 40);
+        assert_eq!(bar_line_count(&busy), 1, "{busy}");
+        assert!(!busy.contains("Step 1"), "{busy}");
+        assert!(!busy.contains("1 of 1"), "{busy}");
+        let busy_repository = row_of(&busy, "Repository");
+        app.complete(Ok(Output::Completed(Completion {
+            update: crate::tui::actions::Update::Reload,
+            operation: "File operation",
+            transaction_id: Some(transaction),
+            repository: None,
+        })));
+        let finished = render(&app, 100, 40);
+        assert_eq!(bar_line_count(&finished), 1, "{finished}");
+        assert!(finished.contains(&"█".repeat(40)), "{finished}");
+        assert!(!finished.contains('░'), "{finished}");
+        assert!(!finished.contains("Step 1"), "{finished}");
+        assert!(!finished.contains("1 of 1"), "{finished}");
+        assert_eq!(row_of(&finished, "Repository"), busy_repository);
+    }
+}
+
+#[test]
+fn failed_receipt_renders_progress_band_and_failed_actions_without_shifting_metadata() {
+    let mut busy_app = App::new(false);
+    busy_app.repository = Some("/synthetic/repo".into());
+    begin(&mut busy_app, &Task::Refresh, true);
+    let transaction = "7".repeat(64);
+    for (action, sequence) in [("Recording change intent", 1), ("Applying change", 2)] {
+        let event = Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Mutation,
+            sequence,
+            action,
+            subject: None,
+            progress: Some(StepProgress {
+                position: 1,
+                total: 2,
+            }),
+        };
+        busy_app
+            .activity
+            .as_mut()
+            .unwrap()
+            .record(LogEntry::from_event(&event));
+    }
+    let busy = render(&busy_app, 100, 40);
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    let activity = busy_app.activity.clone();
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    app.result.receipt = Some(Receipt {
+        operation: "File operation",
+        transaction_id: Some(transaction),
+        summary: None,
+        activity,
+        failed: true,
+    });
+    app.result.visible = true;
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Finished with a problem"), "{screen}");
+    assert!(screen.contains("Step 1 of 2"), "{screen}");
+    assert!(
+        screen.contains(&format!("{}{}", "█".repeat(20), "░".repeat(20))),
+        "{screen}"
+    );
+    assert_eq!(row_of(&screen, "Repository"), busy_repository);
+    assert_eq!(row_of(&screen, "Actions"), busy_actions);
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Applying change", BLOCKER, Modifier::BOLD);
 }
 
 #[test]
