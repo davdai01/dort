@@ -553,7 +553,12 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
             && record.contains("editor: Pending"),
         "{record}"
     );
-    let screen = super::tests::render(&app, 100, 26);
+    let mut screen = String::new();
+    for _ in 0..8 {
+        screen.push_str(&super::tests::render(&app, 100, 26));
+        app.key(super::tests::key(KeyCode::PageDown), 100, 26);
+    }
+    app.key(super::tests::key(KeyCode::Home), 100, 26);
     assert!(screen.contains("a: Confirmed") && screen.contains("b: Uncertain"));
     assert!(screen.contains("editor: Pending"));
     assert!(!f.host.home.join(".editor").exists());

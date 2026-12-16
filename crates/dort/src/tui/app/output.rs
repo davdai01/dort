@@ -10,17 +10,10 @@ mod files;
 mod repository;
 
 impl App {
-    fn show_result(
-        &mut self,
-        operation: &'static str,
-        summary: String,
-        activity: Option<Activity>,
-        failed: bool,
-    ) {
+    fn show_result(&mut self, operation: &'static str, activity: Option<Activity>, failed: bool) {
         self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
             operation,
             transaction_id: None,
-            summary: Some(summary),
             activity,
             failed,
         });
@@ -74,7 +67,7 @@ impl App {
                 | Output::RecoveryRequired(_),
             ) => unreachable!(),
             Ok(Output::Secrets(page)) => self.accept_secrets(page),
-            Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result),
+            Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result, activity),
             Ok(Output::SecretDeleted(page, backup)) => {
                 self.accept_secrets(page);
                 let mut receipt = "Secret deleted. Local file unchanged.".to_owned();
@@ -82,11 +75,15 @@ impl App {
                     receipt.push_str(&format!("\nEncrypted backup: {path:?}"));
                 }
                 self.result.message = Some(receipt);
+                self.result.activity = activity;
+                self.result.activity_failed = false;
                 self.result.visible = true;
                 None
             }
             Ok(Output::LocalInputs(id, rows)) => self.accept_local_inputs(id, rows),
-            Ok(Output::LocalInputSaved(changed)) => self.accept_local_input_saved(changed),
+            Ok(Output::LocalInputSaved(changed)) => {
+                self.accept_local_input_saved(changed, activity)
+            }
             Ok(Output::TemplateList(rows)) => {
                 self.templates.replace(rows);
                 self.status = "".into();
@@ -107,15 +104,19 @@ impl App {
             }
             Ok(Output::TemplateSource(source)) => self.accept_template_source(*source),
             Ok(Output::TemplateWritten(outcome, rows)) => {
-                self.accept_template_written(outcome, rows)
+                self.accept_template_written(outcome, rows, activity)
             }
             Ok(Output::Generated(preview)) => self.accept_generated(*preview),
-            Ok(Output::ComposeFinished(outcome)) => self.accept_compose(*outcome),
-            Ok(Output::GeneratedDeployed(result)) => self.accept_generated_deployment(result),
-            Ok(Output::GeneratedUpdated(outcome)) => self.accept_generated_update(outcome),
-            Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome),
+            Ok(Output::ComposeFinished(outcome)) => self.accept_compose(*outcome, activity),
+            Ok(Output::GeneratedDeployed(result)) => {
+                self.accept_generated_deployment(result, activity)
+            }
+            Ok(Output::GeneratedUpdated(outcome)) => {
+                self.accept_generated_update(outcome, activity)
+            }
+            Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome, activity),
             Ok(Output::GeneratedDeleted(removal, backup)) => {
-                self.accept_generated_delete(removal, backup)
+                self.accept_generated_delete(removal, backup, activity)
             }
             Ok(Output::Backups(catalog)) => {
                 self.history.backups = Some(catalog);
@@ -131,6 +132,8 @@ impl App {
                 self.status = message.clone().into();
                 self.result.receipt = None;
                 self.result.message = Some(message);
+                self.result.activity = activity;
+                self.result.activity_failed = false;
                 self.result.visible = true;
                 None
             }
@@ -162,8 +165,8 @@ impl App {
             }
             Ok(Output::Git(report)) => self.accept_git(report),
             Ok(Output::Versions(report)) => self.accept_versions(report),
-            Ok(Output::Cleanup(outcome)) => self.accept_cleanup(outcome),
-            Ok(Output::Incoming(incoming)) => self.accept_incoming(incoming),
+            Ok(Output::Cleanup(outcome)) => self.accept_cleanup(outcome, activity),
+            Ok(Output::Incoming(incoming)) => self.accept_incoming(incoming, activity),
             Ok(Output::Data(data)) => self.accept_data(data),
             Ok(Output::Mappings(mut data, unchanged)) => {
                 let Some(previous) = self
@@ -212,13 +215,13 @@ impl App {
             Ok(Output::EnvironmentChecked { preview, checked }) => {
                 self.accept_environment_checked(preview, checked)
             }
-            Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run),
+            Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run, activity),
             Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run, activity),
             Ok(Output::RepairDraft(draft)) => self.accept_repair_draft(*draft),
             Ok(Output::CloneNeedsRepair { repository, reason }) => {
-                self.accept_clone_needs_repair(repository, reason)
+                self.accept_clone_needs_repair(repository, reason, activity)
             }
-            Ok(Output::ManifestRepaired(backup)) => self.accept_manifest_repaired(backup),
+            Ok(Output::ManifestRepaired(backup)) => self.accept_manifest_repaired(backup, activity),
             Ok(Output::Completed(completion)) => self.accept_completed(completion, activity),
         };
         if task.is_none() {
@@ -298,12 +301,8 @@ impl App {
             let operation = activity
                 .as_ref()
                 .map_or("Inspect installed packages", |a| a.operation);
-            self.show_result(
-                operation,
-                "Installed packages read.".to_owned(),
-                activity,
-                false,
-            );
+            self.status = "Installed packages read.".into();
+            self.show_result(operation, activity, false);
         }
 
         None
@@ -344,9 +343,9 @@ impl App {
                 .as_ref()
                 .map_or("Check declared tools", |a| a.operation);
             self.tools_view.declared.accept_checked(checked);
-            let summary = "Declared tools checked. Select a tool for details, or Install missing.";
-            self.status = summary.into();
-            self.show_result(operation, summary.to_owned(), activity, false);
+            self.status =
+                "Declared tools checked. Select a tool for details, or Install missing.".into();
+            self.show_result(operation, activity, false);
         }
 
         None
@@ -476,14 +475,14 @@ impl App {
     ) -> Option<Task> {
         let failed = result.is_err();
         self.tools_view.installation.closed(result);
-        let summary = "Record checked. Closing does not retry, repair or roll back an install.";
-        self.status = summary.into();
+        self.status =
+            "Record checked. Closing does not retry, repair or roll back an install.".into();
         let operation = activity
             .as_ref()
             .map_or("Check package manager and close an unchanged record", |a| {
                 a.operation
             });
-        self.show_result(operation, summary.to_owned(), activity, failed);
+        self.show_result(operation, activity, failed);
 
         None
     }
@@ -517,7 +516,7 @@ impl App {
                 .map_or("Save host-local tool settings (no execution)", |a| {
                     a.operation
                 });
-            self.show_result(operation, summary.to_owned(), activity, false);
+            self.show_result(operation, activity, false);
         }
         None
     }
@@ -734,6 +733,7 @@ impl App {
     pub(super) fn accept_compose(
         &mut self,
         outcome: dort_core::generated::compose::Outcome,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::compose::Outcome;
         self.result.receipt = None;
@@ -749,7 +749,9 @@ impl App {
             self.clear_template_form();
             self.shell.back();
         }
+        self.result.activity_failed = matches!(outcome, Outcome::MappingNotWritten { .. });
         self.result.message = Some(crate::services::compose::outcome(&outcome));
+        self.result.activity = activity;
         self.result.visible = true;
         self.status = if saved {
             "Template file and mapping saved."
@@ -763,6 +765,7 @@ impl App {
     pub(super) fn accept_generated_deployment(
         &mut self,
         result: Result<dort_core::generated::Published, String>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.failure = None;
@@ -770,6 +773,9 @@ impl App {
         match result {
             Ok(published) => {
                 self.shell.back();
+                self.result.activity = activity;
+                self.result.activity_failed =
+                    !published.directory_synced || published.record_warning.is_some();
                 self.result.message = Some(crate::services::presentation::generated_published(
                     &published,
                 ));
@@ -794,11 +800,16 @@ impl App {
     pub(super) fn accept_generated_update(
         &mut self,
         outcome: Option<dort_core::generated::UpdateOutcome>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::UpdateOutcome;
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
+        self.result.activity_failed = outcome
+            .as_ref()
+            .is_some_and(|outcome| !matches!(outcome, UpdateOutcome::Updated { .. }));
+        self.result.activity = activity;
         self.status = outcome
             .as_ref()
             .map_or(
@@ -822,11 +833,14 @@ impl App {
     pub(super) fn accept_conversion(
         &mut self,
         outcome: Option<dort_core::generated::ConvertOutcome>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::ConvertOutcome;
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
+        self.result.activity_failed = matches!(outcome, Some(ConvertOutcome::NeedsRecovery { .. }));
+        self.result.activity = activity;
         self.status = outcome
             .as_ref()
             .map_or(
@@ -860,11 +874,14 @@ impl App {
         &mut self,
         removal: dort_core::manifest_edit::FileRemoval,
         backup: Option<PathBuf>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         self.inventory.details = false;
+        self.result.activity = activity;
+        self.result.activity_failed = false;
         self.result.message = Some(match backup {
             Some(backup) => crate::services::generated_delete::outcome(&removal, &backup),
             None => format!("{:?} already left dort.toml.", removal.id),
@@ -936,7 +953,6 @@ impl App {
             self.status = "Discovery preferences saved. Refreshing discovery; undo in Actions > Manage ignored paths.".into();
             self.show_result(
                 "Discovery preferences",
-                "Discovery preferences saved. Discovery refreshes after Done.".to_owned(),
                 activity.or_else(|| self.reviewed_activity.clone()),
                 false,
             );
@@ -958,7 +974,6 @@ impl App {
         self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
             operation: completion.operation,
             transaction_id: completion.transaction_id.clone(),
-            summary: None,
             activity: activity.or_else(|| self.reviewed_activity.clone()),
             failed: false,
         });

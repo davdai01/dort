@@ -56,9 +56,9 @@ fn finish_ignore(f: &Fixture, app: &mut App, task: Task) {
     assert!(screen.contains("Finished"), "{screen}");
     assert!(screen.contains("Actions"), "{screen}");
     assert!(screen.contains("Saving discovery preferences"), "{screen}");
-    assert!(
-        screen.contains("Discovery preferences saved. Discovery refreshes after Done."),
-        "{screen}"
+    assert_eq!(
+        app.status.as_str(),
+        "Discovery preferences saved. Refreshing discovery; undo in Actions > Manage ignored paths."
     );
     let refresh = key(app, KeyCode::Enter).expect("Done requests discovery");
     assert!(matches!(refresh, Task::Discover));

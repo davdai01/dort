@@ -617,7 +617,9 @@ fn completion_keeps_noop_result_visible_through_refresh_and_read_failure() {
         generated_recovery: None,
         conversion_recovery: None,
     })));
-    assert!(render(&app, 80, 24).contains("Everything is up to date"));
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(!screen.contains("Everything is up to date"), "{screen}");
     app.start(false);
     app.complete(Err("later read failure".into()));
     assert!(

@@ -349,7 +349,14 @@ fn receipt_preserves_raw_transaction_scope_and_noop_through_refresh_without_time
             pages.push_str(&render(&app, 48, 14));
             key(&mut app, KeyCode::PageDown);
         }
-        assert!(pages.contains("Operation ID") || pages.contains("Everything is up to date"));
+        if transaction.is_some() {
+            assert!(pages.contains("Operation ID"));
+        } else {
+            assert!(
+                !pages.contains("Operation ID") && !pages.contains("Everything is up to date"),
+                "{pages}"
+            );
+        }
         key(&mut app, KeyCode::Home);
         assert!(key(&mut app, KeyCode::Tab).is_none() && app.result.visible);
         assert!(super::tests::click_label(&mut app, 48, 14, "Enter Done").is_none());
@@ -893,7 +900,6 @@ fn failed_receipt_renders_progress_band_and_failed_actions_without_shifting_meta
     app.result.receipt = Some(Receipt {
         operation: "File operation",
         transaction_id: Some(transaction),
-        summary: None,
         activity,
         failed: true,
     });
@@ -1066,7 +1072,16 @@ fn finished_or_failed_operation_with_empty_log_shows_no_actions_section() {
         });
         let screen = render(&app, 100, 40);
         if completed {
-            assert!(screen.contains("Everything is up to date."), "{screen}");
+            assert!(screen.contains("Finished"), "{screen}");
+            assert!(!screen.contains("Everything is up to date."), "{screen}");
+            assert!(app.status.starts_with("Completed."), "{}", app.status);
+            assert!(
+                app.result
+                    .message
+                    .as_deref()
+                    .unwrap()
+                    .contains("Everything is up to date.")
+            );
         }
         assert!(!screen.contains("Actions"), "{screen}");
     }
@@ -1135,9 +1150,15 @@ fn event_label_combines_action_and_subject() {
 }
 
 #[test]
-fn receipt_summary_escapes_and_failed_marks_last_action_failed() {
+fn message_result_escapes_details_below_actions_and_marks_last_action_failed() {
     for failed in [false, true] {
         let mut app = App::new(false);
+        app.status = if failed {
+            "Finished with a problem"
+        } else {
+            "Finished"
+        }
+        .into();
         let mut activity = Activity {
             operation: "Close record",
             scope: vec![],
@@ -1146,13 +1167,9 @@ fn receipt_summary_escapes_and_failed_marks_last_action_failed() {
         };
         activity.record(LogEntry::from_work("Checking package manager", None));
         activity.record(LogEntry::from_work("Saving record", None));
-        app.result.receipt = Some(Receipt {
-            operation: "Close record",
-            transaction_id: None,
-            summary: Some("First line\nSecond \u{1b}[31m".to_owned()),
-            activity: Some(activity),
-            failed,
-        });
+        app.result.message = Some("First line\nSecond \u{1b}[31m".to_owned());
+        app.result.activity = Some(activity);
+        app.result.activity_failed = failed;
         app.result.visible = true;
         let screen = render(&app, 100, 40);
         assert!(screen.contains("Actions"), "{screen}");
@@ -1163,6 +1180,7 @@ fn receipt_summary_escapes_and_failed_marks_last_action_failed() {
         assert!(!screen.contains('\u{1b}'), "{screen}");
         assert!(screen.contains("✓ Checking package manager"), "{screen}");
         assert!(screen.contains("Enter Done"), "{screen}");
+        assert!(row_of(&screen, "First line") > row_of(&screen, "Actions"));
         if failed {
             assert!(screen.contains("Finished with a problem"), "{screen}");
             assert!(screen.contains("× Saving record"), "{screen}");
@@ -1172,6 +1190,157 @@ fn receipt_summary_escapes_and_failed_marks_last_action_failed() {
             assert!(screen.contains("✓ Saving record"), "{screen}");
         }
     }
+}
+
+#[test]
+fn installed_packages_finish_keeps_progress_scope_and_actions_rows() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    app.tab = Tab::Tools;
+    app.tools_view.installed_open = true;
+    let mut activity = Activity::for_task(&Task::Refresh, &app);
+    activity.operation = "Inspect installed packages";
+    activity.record(LogEntry::from_work(
+        "Checking package manager queries",
+        Some(StepProgress {
+            position: 1,
+            total: 2,
+        }),
+    ));
+    activity.record(LogEntry::from_work(
+        "Reading npm packages",
+        Some(StepProgress {
+            position: 2,
+            total: 2,
+        }),
+    ));
+    app.activity = Some(activity);
+    app.start(false);
+    let busy = render(&app, 100, 40);
+    assert!(busy.contains("In progress"), "{busy}");
+    assert!(busy.contains("Step 2 of 2"), "{busy}");
+    let busy_step = row_of(&busy, "Step 2 of 2");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    assert_eq!(busy_repository, busy_step + 1, "{busy}");
+    assert!(
+        app.complete(Ok(Output::ToolsInstalled(
+            crate::services::installed_tools::Current {
+                reports: vec![],
+                unavailable: vec![],
+            }
+        )))
+        .is_none()
+    );
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Finished"), "{finished}");
+    assert_eq!(row_of(&finished, "Step 2 of 2"), busy_step);
+    assert_eq!(row_of(&finished, "Repository"), busy_repository);
+    assert_eq!(row_of(&finished, "Actions"), busy_actions);
+    assert_eq!(row_of(&finished, "Repository"), busy_step + 1);
+    assert_eq!(app.status.as_str(), "Installed packages read.");
+    assert!(!finished.contains("Installed packages read."), "{finished}");
+}
+
+#[test]
+fn environment_run_message_keeps_progress_metadata_and_actions_rows() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    let mut activity = Activity::for_task(&Task::Refresh, &app);
+    activity.operation = "Run environment";
+    let transaction = "c".repeat(64);
+    for (action, sequence) in [("Recording change intent", 1), ("Applying change", 2)] {
+        let event = Event {
+            transaction_id: transaction.clone(),
+            boundary: Boundary::Mutation,
+            sequence,
+            action,
+            subject: None,
+            progress: Some(StepProgress {
+                position: sequence,
+                total: 2,
+            }),
+        };
+        activity.record(LogEntry::from_event(&event));
+    }
+    app.activity = Some(activity);
+    app.start(true);
+    let busy = render(&app, 100, 40);
+    assert!(busy.contains("In progress"), "{busy}");
+    let busy_banner = busy
+        .lines()
+        .enumerate()
+        .skip(1)
+        .find(|(_, row)| row.contains("In progress"))
+        .map(|(row, _)| row)
+        .unwrap();
+    let busy_step = row_of(&busy, "Step 2 of 2");
+    let busy_operation = row_of(&busy, "Operation ID");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    let run: dort_core::environment::Run = serde_json::from_value(serde_json::json!({
+        "id": "run-id",
+        "input": "stamp",
+        "steps": [{
+            "item": {"kind": "tool", "id": "demo"},
+            "approved": "approved",
+            "progress": {"state": "confirmed", "proof": "proof"},
+        }],
+        "problem": serde_json::Value::Null,
+    }))
+    .unwrap();
+    assert!(app.complete(Ok(Output::EnvironmentRun(run))).is_none());
+    let finished = render(&app, 100, 40);
+    assert_eq!(row_of(&finished, "Environment completed."), busy_banner);
+    assert_eq!(row_of(&finished, "Step 2 of 2"), busy_step);
+    assert_eq!(row_of(&finished, "Operation ID"), busy_operation);
+    assert_eq!(row_of(&finished, "Repository"), busy_repository);
+    assert_eq!(row_of(&finished, "Actions"), busy_actions);
+    assert!(row_of(&finished, "demo: Confirmed") > busy_actions);
+}
+
+#[test]
+fn completed_receipt_without_transaction_keeps_band_to_scope_gap() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    begin(&mut app, &Task::Refresh, true);
+    for (label, position) in [("Checking files", 1), ("Saving result", 2)] {
+        app.activity.as_mut().unwrap().record(LogEntry::from_work(
+            label,
+            Some(StepProgress { position, total: 2 }),
+        ));
+    }
+    let busy = render(&app, 100, 40);
+    let busy_step = row_of(&busy, "Step 2 of 2");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    assert!(matches!(
+        app.complete(Ok(Output::Completed(Completion {
+            update: crate::tui::actions::Update::Reload,
+            operation: "File operation",
+            transaction_id: None,
+            repository: None,
+        }))),
+        Some(Task::Refresh)
+    ));
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Finished"), "{finished}");
+    assert!(
+        !finished.contains("Everything is up to date."),
+        "{finished}"
+    );
+    assert_eq!(row_of(&finished, "Step 2 of 2"), busy_step);
+    assert_eq!(row_of(&finished, "Repository"), busy_repository);
+    assert_eq!(row_of(&finished, "Actions"), busy_actions);
+    assert_eq!(row_of(&finished, "Repository"), busy_step + 1);
+    assert!(app.status.starts_with("Completed."), "{}", app.status);
+    assert!(
+        app.result
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("Everything is up to date.")
+    );
 }
 
 #[test]

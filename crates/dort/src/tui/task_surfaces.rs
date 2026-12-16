@@ -127,7 +127,6 @@ pub struct Failure {
 pub struct Receipt {
     pub operation: &'static str,
     pub transaction_id: Option<String>,
-    pub summary: Option<String>,
     pub activity: Option<Activity>,
     pub failed: bool,
 }
@@ -1071,6 +1070,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 .map(|l| Line::raw(l.to_owned())),
         );
         lines.push(Line::raw(""));
+        if let Some(id) = transaction_id(activity) {
+            lines.push(ui::metadata("Operation ID", id));
+        }
         scope(&mut lines, activity);
         if append_actions(&mut lines, activity, RenderState::Failed) {
             lines.push(Line::raw(""));
@@ -1110,14 +1112,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         );
         if let Some(id) = &receipt.transaction_id {
             lines.push(ui::metadata("Operation ID", id));
-        } else if let Some(summary) = &receipt.summary {
-            lines.extend(
-                super::views::safe(summary)
-                    .lines()
-                    .map(|line| Line::raw(line.to_owned())),
-            );
-        } else {
-            lines.push(Line::raw("Everything is up to date."));
         }
         scope(&mut lines, receipt.activity.as_ref());
         append_actions(
@@ -1154,26 +1148,26 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let is_record = app.environment_record_open();
+        let state = if app.result.activity_failed {
+            RenderState::Failed
+        } else {
+            RenderState::Completed
+        };
+        let activity = app.result.activity.as_ref();
         let mut lines = Vec::new();
-        append_finished_progress(
-            &mut lines,
-            app.result.activity.as_ref(),
-            if app.result.activity_failed {
-                RenderState::Failed
-            } else {
-                RenderState::Completed
-            },
-            usize::from(area.width),
-        );
-        lines.extend(result.lines().map(|line| Line::raw(line.to_owned())));
-        append_actions(
-            &mut lines,
-            app.result.activity.as_ref(),
-            if app.result.activity_failed {
-                RenderState::Failed
-            } else {
-                RenderState::Completed
-            },
+        if activity.is_some_and(|activity| !activity.log.is_empty()) {
+            append_finished_progress(&mut lines, activity, state, usize::from(area.width));
+            if let Some(id) = transaction_id(activity) {
+                lines.push(ui::metadata("Operation ID", id));
+            }
+            scope(&mut lines, activity);
+            append_actions(&mut lines, activity, state);
+            lines.push(Line::raw(""));
+        }
+        lines.extend(
+            result
+                .lines()
+                .map(|line| Line::raw(super::views::safe(line))),
         );
         panel(
             frame,

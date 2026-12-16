@@ -189,7 +189,11 @@ fn known_history_scope_closes_only_after_one_fresh_review_and_never_reinstalls()
         assert!(screen.contains("Finished"), "{screen}");
         assert!(screen.contains("Actions"), "{screen}");
         assert!(screen.contains("Checking package manager"), "{screen}");
-        assert!(screen.contains("Record checked."), "{screen}");
+        assert_eq!(
+            app.status.as_str(),
+            "Record checked. Closing does not retry, repair or roll back an install."
+        );
+        assert!(!screen.contains("Record checked."), "{screen}");
         done(&mut app);
         let attempts = install::diagnose(&f.host).unwrap();
         assert!(!attempts[0].unresolved && attempts[0].explicitly_closed);

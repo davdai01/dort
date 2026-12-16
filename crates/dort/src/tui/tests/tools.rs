@@ -420,8 +420,12 @@ fn checked_tools_final_screen_keeps_actions_log_and_done_reveals_declared_state(
     assert!(screen.contains("Finished"), "{screen}");
     assert!(screen.contains("Actions"), "{screen}");
     assert!(screen.contains("✓ Checking Homebrew"), "{screen}");
+    assert_eq!(
+        app.status.as_str(),
+        "Declared tools checked. Select a tool for details, or Install missing."
+    );
     assert!(
-        screen.contains("Declared tools checked. Select a tool for details, or Install missing."),
+        !screen.contains("Declared tools checked. Select a tool for details, or Install missing."),
         "{screen}"
     );
     assert!(app.tools_view.declared.checked.is_some());
