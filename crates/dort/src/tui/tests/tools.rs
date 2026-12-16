@@ -248,15 +248,19 @@ fn standalone_check_reviews_an_exact_file_and_cannot_feed_installs() {
     assert_eq!(ui.repository.as_ref(), Some(&f.repo));
     assert_eq!(fs::read(f.host.local_config_path()).unwrap(), config);
     let result = render(&ui, 120, 32);
+    assert!(result.contains("Finished"), "{result}");
+    assert!(result.contains("Enter Done"), "{result}");
     assert!(result.contains("standalone-tool") && result.contains("Missing"));
     assert!(result.contains("Actions"), "{result}");
     assert!(result.contains(&"█".repeat(40)), "{result}");
     assert!(result.contains("✓ Checking Homebrew"), "{result}");
+    let actions = result.find("Actions").unwrap();
+    let details = result.find("standalone-tool: Missing").unwrap();
+    assert!(actions < details, "{result}");
     assert!(ui.tools_view.declared.checked.is_none());
-    let checked = ui.tools_view.declared.standalone_result.as_ref().unwrap();
-    assert!(checked.prepare_missing(&f.host).is_err());
-    key(&mut ui, KeyCode::Enter);
-    assert!(ui.tools_view.declared.activity.is_none());
+    assert!(key(&mut ui, KeyCode::Enter).is_none());
+    assert!(!ui.result.visible);
+    assert!(render(&ui, 120, 32).contains("Tools / Declared tools"));
     assert!(key(&mut ui, KeyCode::Char('i')).is_none());
     assert_eq!(f.calls(), "Q");
 }

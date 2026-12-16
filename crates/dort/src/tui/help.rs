@@ -47,10 +47,8 @@ pub(super) enum Topic {
     ToolManifest,
     ToolCheck,
     StandaloneToolCheck,
-    StandaloneToolResults,
     InstallReview,
     InstallBlocked,
-    InstallResults,
     InstalledReview,
     Installed,
     InstalledDetails,
@@ -180,11 +178,7 @@ impl Topic {
             Page::List | Page::Details => {}
         }
         let declared = &tools.declared;
-        if declared.standalone_result.is_some() {
-            Self::StandaloneToolResults
-        } else if declared.result_open {
-            Self::InstallResults
-        } else if let Some(preview) = &declared.check_preview {
+        if let Some(preview) = &declared.check_preview {
             if preview.is_environment_check() {
                 Self::EnvironmentCheck
             } else if preview.standalone() {
@@ -218,6 +212,9 @@ impl Topic {
         if app.is_busy() {
             return Self::Task;
         }
+        if app.result.visible {
+            return Self::Result;
+        }
         if let Some(preview) = &app.preview {
             use super::full_check::Destination;
             return match &preview.pending {
@@ -234,9 +231,6 @@ impl Topic {
                 },
                 _ => Self::Preview,
             };
-        }
-        if app.result.visible {
-            return Self::Result;
         }
         if let Some(editor) = app.batch_editor.as_ref().filter(|e| e.open) {
             return if editor.item_form {

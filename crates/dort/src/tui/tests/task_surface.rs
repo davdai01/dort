@@ -708,7 +708,23 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
                 .is_none()
         );
         let screen = render(&app, 100, 40);
-        assert!(screen.contains("Install results"), "{screen}");
+        assert!(screen.contains("Install missing tools"), "{screen}");
+        assert!(screen.contains("Enter Done"), "{screen}");
+        assert!(
+            screen.contains(if succeeded {
+                "Reviewed installations finished."
+            } else {
+                "Stopped. Earlier installs may remain. No rollback."
+            }),
+            "{screen}"
+        );
+        if succeeded {
+            assert!(screen.contains("Finished"), "{screen}");
+            assert!(!screen.contains("Finished with a problem"), "{screen}");
+        } else {
+            assert!(screen.contains("Finished with a problem"), "{screen}");
+            assert!(screen.contains("Problem: Install failed"), "{screen}");
+        }
         assert!(screen.contains(&"█".repeat(40)), "{screen}");
         assert!(screen.contains("Step 2 of 2"), "{screen}");
         assert!(!screen.contains('░'), "{screen}");
@@ -724,7 +740,118 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
             .find("Check installed again before another install.")
             .unwrap();
         assert!(actions < final_line, "{screen}");
+        assert!(key(&mut app, KeyCode::Enter).is_none());
+        assert!(!app.result.visible);
+        assert!(app.tools_view.declared.installed.is_some());
+        assert!(app.tools_view.declared.stale);
     }
+}
+
+#[test]
+fn manifest_check_final_screen_is_centered_and_done_reveals_the_report() {
+    use crate::services::{CheckReport, ProfileChoices};
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    let mut activity = Activity::for_task(
+        &Task::Check {
+            manifest: None,
+            requested: vec![],
+        },
+        &app,
+    );
+    activity.record(LogEntry::from_work("Checking manifest", None));
+    app.activity = Some(activity);
+    app.start(false);
+    assert!(
+        app.complete(Ok(Output::ManifestChecked {
+            report: Box::new(CheckReport {
+                manifest: "/synthetic/dort.toml".into(),
+                schema: 1,
+                active_profiles: ["base".into()].into(),
+                selected_tools: 1,
+                selected_files: 0,
+                tool_dependency_order: vec!["a".into()],
+                unsupported_capabilities: vec![],
+                filesystem_and_tools_inspected: true,
+                choices: ProfileChoices {
+                    known: Default::default(),
+                    defaults: vec![],
+                    platform: vec![],
+                    local: vec![],
+                    mandatory: ["base".into()].into(),
+                },
+            }),
+            standalone: false,
+            tools: vec![("a".into(), "Missing")],
+        }))
+        .is_none()
+    );
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Check manifest and tools"), "{finished}");
+    assert!(finished.contains("Finished"), "{finished}");
+    assert!(finished.contains("Actions"), "{finished}");
+    assert!(finished.contains("✓ Checking manifest"), "{finished}");
+    assert!(finished.contains("Enter Done"), "{finished}");
+    assert!(
+        finished.contains("Scope: current repository."),
+        "{finished}"
+    );
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
+    assert!(app.tab == Tab::Checks && app.check.is_some());
+    let report = render(&app, 100, 40);
+    assert!(report.contains("Declarations are valid"), "{report}");
+    assert!(
+        report.contains("Declared tools") && report.contains("Missing"),
+        "{report}"
+    );
+}
+
+#[test]
+fn receipt_details_render_after_actions_and_operation_id_without_shifting_top_rows() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    let activity = Activity {
+        operation: "Update file mappings",
+        scope: vec![("Repository", "/synthetic/repo".into())],
+        log: vec![
+            LogEntry::from_work("Checking operation history", None),
+            LogEntry::from_work("Saving dort.toml", None),
+        ],
+        provider_inspection: false,
+    };
+    app.activity = Some(activity.clone());
+    app.start(true);
+    let busy = render(&app, 100, 40);
+    let busy_bar = row_of(&busy, "█");
+    let busy_repository = row_of(&busy, "Repository");
+    let busy_actions = row_of(&busy, "Actions");
+    let transaction = "6".repeat(64);
+    app.result.receipt = Some(Receipt {
+        operation: "Update file mappings",
+        transaction_id: Some(transaction.clone()),
+        activity: Some(activity),
+        failed: false,
+        details: Some("Detail one\nDetail \u{1b}[31mtwo".into()),
+    });
+    app.result.visible = true;
+    let finished = render(&app, 100, 40);
+    assert!(finished.contains("Finished"), "{finished}");
+    assert_eq!(row_of(&finished, "█"), busy_bar, "{finished}");
+    assert_eq!(
+        row_of(&finished, "Repository"),
+        busy_repository,
+        "{finished}"
+    );
+    assert_eq!(row_of(&finished, "Actions"), busy_actions, "{finished}");
+    let actions = row_of(&finished, "Actions");
+    let operation = row_of(&finished, "Operation ID");
+    let details = row_of(&finished, "Detail one");
+    assert!(operation > actions, "{finished}");
+    assert!(details > operation, "{finished}");
+    assert!(finished.contains("Detail \\u{1b}[31mtwo"), "{finished}");
+    assert!(!finished.contains('\u{1b}'), "{finished}");
+    assert!(finished.contains(&transaction), "{finished}");
 }
 
 #[test]
@@ -990,6 +1117,7 @@ fn failed_receipt_renders_progress_band_and_failed_actions_without_shifting_meta
         transaction_id: Some(transaction),
         activity,
         failed: true,
+        details: None,
     });
     app.result.visible = true;
     let screen = render(&app, 100, 40);

@@ -35,7 +35,7 @@ impl App {
     pub(super) fn navigation_block(&self) -> Option<&'static str> {
         if self.is_busy() {
             Some("Wait for this action to finish. Quit takes effect afterward.")
-        } else if self.error.is_some() || self.result.visible && self.preview.is_none() {
+        } else if self.error.is_some() || self.result.visible {
             Some("Choose Done before navigating.")
         } else if self.dialog_title().is_some() {
             Some("Dialog open: close or cancel it with Esc before navigating.")
@@ -50,6 +50,13 @@ impl App {
         if self.is_busy() && !self.result.visible {
             return Some("In progress");
         }
+        if self.result.visible {
+            return Some(if self.environment_record_open() {
+                "Environment run"
+            } else {
+                "Results"
+            });
+        }
         if self.environment_review_open() {
             return Some(if self.tab == Tab::Overview {
                 "Overview / Environment"
@@ -59,13 +66,6 @@ impl App {
         }
         if self.preview.is_some() {
             return Some("Review changes");
-        }
-        if self.result.visible {
-            return Some(if self.environment_record_open() {
-                "Environment run"
-            } else {
-                "Results"
-            });
         }
         if let Some(editor) = self.batch_editor.as_ref().filter(|e| e.open) {
             return Some(if editor.details {

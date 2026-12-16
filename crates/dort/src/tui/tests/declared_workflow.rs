@@ -225,6 +225,7 @@ fn declared_workflow_gallery_export_probe() {
                 run(&f, &mut app, task);
             }
             "Install review" => {
+                key(&mut app, KeyCode::Enter);
                 let task = key(&mut app, KeyCode::Char('i')).unwrap();
                 run(&f, &mut app, task);
             }
@@ -508,6 +509,27 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
             app.preview.as_ref().map(|p| &p.pending),
             Some(super::actions::Pending::Environment(_))
         ));
+        let finished = render(app, 100, 30);
+        assert!(finished.contains("Check environment"), "{finished}");
+        assert!(finished.contains("Finished"), "{finished}");
+        assert!(finished.contains("Actions"), "{finished}");
+        assert!(finished.contains("Enter Done"), "{finished}");
+        assert!(
+            finished
+                .contains("Environment check complete. Choose Done to review the refreshed plan."),
+            "{finished}"
+        );
+        assert!(
+            !finished.contains("Proposed changes") && !finished.contains("Environment plan"),
+            "final result must win over the refreshed preview: {finished}"
+        );
+        assert!(key(app, KeyCode::Enter).is_none());
+        assert!(!app.result.visible && app.preview.is_some());
+        let revealed = render(app, 150, 30);
+        assert!(
+            revealed.contains("Proposed changes"),
+            "Done reveals the refreshed environment plan: {revealed}"
+        );
     };
     key(&mut app, KeyCode::Char('o'));
     let task = super::tests::click_label(&mut app, 100, 24, "3 Environment").unwrap();

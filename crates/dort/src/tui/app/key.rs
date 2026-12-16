@@ -261,7 +261,7 @@ impl App {
             }
             return None;
         }
-        if self.error.is_some() || (self.result.visible && self.preview.is_none()) {
+        if self.error.is_some() || self.result.visible {
             if self.error.is_none()
                 && !self.is_busy()
                 && key.modifiers.is_empty()

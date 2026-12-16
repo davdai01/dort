@@ -1,6 +1,5 @@
 //! Declared tools, approved automatic checks and serial missing-package reviews.
 use super::input::Hits;
-use super::task_surfaces::{Activity, RenderState, append_actions, append_finished_progress};
 use super::{actions::Task, app::App, components as ui, input::Target, shell::Action};
 use crate::services::declared_tools as workflow;
 use ratatui::{
@@ -18,11 +17,8 @@ pub struct State {
     pub install_waiting: bool,
     pub check_preview: Option<workflow::CheckPreview>,
     pub checked: Option<Arc<workflow::Checked>>,
-    pub standalone_result: Option<workflow::Checked>,
     pub install_preview: Option<workflow::InstallPreview>,
     pub installed: Option<workflow::Installed>,
-    pub activity: Option<Activity>,
-    pub result_open: bool,
     pub stale: bool,
     pub reader: ReviewScroll,
     viewport: super::navigation::ListViewport,
@@ -54,7 +50,6 @@ impl State {
     pub fn accept_checked(&mut self, checked: workflow::Checked) {
         self.checked = Some(Arc::new(checked));
         self.installed = None;
-        self.activity = None;
         self.stale = false;
     }
     pub fn environment_check(&self) -> Option<Arc<dort_core::environment::Check>> {
@@ -66,18 +61,11 @@ impl State {
     pub fn invalidate(&mut self) {
         self.clear_reviews();
         self.checked = None;
-        self.standalone_result = None;
         self.installed = None;
-        self.activity = None;
-        self.result_open = false;
         self.stale = false;
     }
     pub fn title(&self) -> Option<&'static str> {
-        if self.standalone_result.is_some() {
-            Some("Tools / Standalone check results")
-        } else if self.result_open {
-            Some("Tools / Install results")
-        } else if let Some(preview) = &self.check_preview {
+        if let Some(preview) = &self.check_preview {
             Some(if preview.is_environment_check() {
                 "Environment / Review check"
             } else if preview.standalone() {
@@ -142,27 +130,6 @@ fn scroll(app: &mut App, code: KeyCode) {
 pub fn key(app: &mut App, key: KeyEvent) -> Option<Option<Task>> {
     let code = key.code;
     let state = &mut app.tools_view.declared;
-    if state.standalone_result.is_some() {
-        match code {
-            KeyCode::Enter | KeyCode::Esc => {
-                state.standalone_result = None;
-                state.activity = None;
-                app.details_scroll = 0;
-            }
-            _ => scroll(app, code),
-        }
-        return Some(None);
-    }
-    if state.result_open {
-        match code {
-            KeyCode::Enter | KeyCode::Esc => {
-                state.result_open = false;
-                app.details_scroll = 0;
-            }
-            _ => scroll(app, code),
-        }
-        return Some(None);
-    }
     if state.install_preview.as_ref().is_some_and(|p| p.is_empty())
         && matches!(code, KeyCode::Enter | KeyCode::Char('e'))
     {
@@ -548,110 +515,6 @@ fn review(frame: &mut Frame, area: Rect, app: &App) -> bool {
     action(app, "Back", "Esc", KeyCode::Esc);
     true
 }
-fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
-    let state = &app.tools_view.declared;
-    if let Some(checked) = &state.standalone_result {
-        let report = &checked.reconciliation;
-        let mut lines = Vec::new();
-        append_finished_progress(
-            &mut lines,
-            state.activity.as_ref(),
-            RenderState::Completed,
-            usize::from(area.width),
-        );
-        lines.push(ui::metadata(
-            "Manifest",
-            &report.scope.manifest.display().to_string(),
-        ));
-        if report.plan.rows.is_empty() {
-            lines.push(Line::raw("No selected tool declarations."));
-        }
-        for row in &report.plan.rows {
-            lines.push(ui::metadata(&row.id, workflow::status(row).label()));
-        }
-        for issue in &checked.needs_setup {
-            lines.push(ui::metadata(&issue.tool, &issue.reason));
-        }
-        let _ = append_actions(&mut lines, state.activity.as_ref(), RenderState::Completed);
-        ui::reader::Reader::new(&app.hits)
-            .with_wheel(super::input::Wheel::Tools)
-            .report(
-                frame,
-                area,
-                "Standalone check results",
-                lines.into(),
-                app.details_scroll,
-                false,
-            );
-        ui::done(&app.hits);
-        return true;
-    }
-    if !state.result_open {
-        return false;
-    }
-    let Some(installed) = &state.installed else {
-        return false;
-    };
-    let mut lines = Vec::new();
-    append_finished_progress(
-        &mut lines,
-        state.activity.as_ref(),
-        if installed.succeeded() {
-            RenderState::Completed
-        } else {
-            RenderState::Failed
-        },
-        usize::from(area.width),
-    );
-    lines.push(Line::raw(if installed.succeeded() {
-        "Reviewed installations finished."
-    } else {
-        "Stopped. Earlier installs may remain. No rollback."
-    }));
-    for result in &installed.results {
-        lines.push(ui::metadata("Tool", &result.tool));
-        if let Some(error) = &result.error {
-            lines.push(ui::metadata("Problem", error));
-        }
-        if let Some(report) = &result.report {
-            let summary = report.summary();
-            lines.push(ui::metadata("Outcome", summary.status.label()));
-            lines.push(ui::metadata("Package", summary.package_note()));
-            lines.push(ui::metadata("Command", summary.binary_label()));
-            if let Some(id) = &report.attempt_id {
-                lines.push(ui::metadata("Record", id));
-            }
-        }
-    }
-    if !installed.not_started.is_empty() {
-        lines.push(ui::metadata(
-            "Not started",
-            &installed.not_started.join(", "),
-        ));
-    }
-    let _ = append_actions(
-        &mut lines,
-        state.activity.as_ref(),
-        if installed.succeeded() {
-            RenderState::Completed
-        } else {
-            RenderState::Failed
-        },
-    );
-    lines.push(Line::raw("Check installed again before another install."));
-    ui::reader::Reader::new(&app.hits)
-        .with_wheel(super::input::Wheel::Tools)
-        .report(
-            frame,
-            area,
-            "Install results",
-            lines.into(),
-            app.details_scroll,
-            false,
-        );
-    ui::done(&app.hits);
-    true
-}
 fn draw_tool(
     frame: &mut Frame,
     area: Rect,
@@ -785,7 +648,7 @@ fn draw_tool(
 }
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     app.hits.wheel(area, super::input::Wheel::Tools);
-    if review(frame, area, app) || result(frame, area, app) {
+    if review(frame, area, app) {
         return;
     }
     if !app.tools_view.declared_details {

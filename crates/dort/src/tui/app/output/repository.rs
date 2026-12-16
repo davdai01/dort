@@ -60,6 +60,7 @@ impl App {
         &mut self,
         preview: Box<environment::Preview>,
         checked: declared_tools::Checked,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         let (root, active_profiles) = preview.scope();
         let scope = &checked.reconciliation.scope;
@@ -78,7 +79,19 @@ impl App {
         } else {
             self.tools_view.declared.invalidate();
         }
-        self.accept_preview(Pending::Environment(preview))
+        let _ = self.accept_preview(Pending::Environment(preview));
+        let operation = "Check environment";
+        let mut activity = activity;
+        if let Some(activity) = &mut activity {
+            activity.operation = operation;
+        }
+        self.show_result(
+            operation,
+            activity,
+            false,
+            Some("Environment check complete. Choose Done to review the refreshed plan.".into()),
+        );
+        None
     }
 
     pub(super) fn accept_environment_record(

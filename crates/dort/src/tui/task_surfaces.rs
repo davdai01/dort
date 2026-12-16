@@ -129,6 +129,7 @@ pub struct Receipt {
     pub transaction_id: Option<String>,
     pub activity: Option<Activity>,
     pub failed: bool,
+    pub details: Option<String>,
 }
 fn batch_label(action: dort_core::batch::Action) -> &'static str {
     match action {
@@ -1126,6 +1127,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             },
         );
         append_operation_id(&mut lines, receipt.transaction_id.as_deref());
+        if let Some(details) = receipt.details.as_deref() {
+            let details = super::views::safe(details);
+            if !details.is_empty() {
+                if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+                    lines.push(Line::raw(""));
+                }
+                lines.extend(details.lines().map(|line| Line::raw(line.to_owned())));
+            }
+        }
         if app.is_busy() {
             lines.push(Line::raw("Refreshing the repository view."));
         }

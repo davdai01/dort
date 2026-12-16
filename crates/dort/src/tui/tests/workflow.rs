@@ -1019,6 +1019,18 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
             .unwrap()
             .contains("choices")
     ); // CLI JSON unchanged
+    assert!(app.result.visible);
+    let finished = super::tests::render(&app, 160, 40);
+    assert!(finished.contains("Check manifest"), "{finished}");
+    assert!(finished.contains("Finished"), "{finished}");
+    assert!(finished.contains("Actions"), "{finished}");
+    assert!(finished.contains("Enter Done"), "{finished}");
+    assert!(
+        finished.contains("Scope: standalone manifest."),
+        "{finished}"
+    );
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
     let screen = super::tests::render(&app, 160, 40);
     assert!(screen.contains("standalone manifest") && screen.contains("Tool dependency order"));
     key(&mut app, KeyCode::Char('v'));
@@ -1304,6 +1316,9 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
     assert!(!report.filesystem_and_tools_inspected);
     let mut app = App::new(false);
     app.complete(Ok(output));
+    assert!(app.result.visible);
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
     let screen = super::tests::render(&app, 160, 40);
     assert!(screen.contains("Declarations are valid"));
     assert!(screen.contains("generated file"), "{screen}");

@@ -121,15 +121,11 @@ impl State {
             && !self.declared_details
             && self.declared.check_preview.is_none()
             && self.declared.install_preview.is_none()
-            && !self.declared.result_open
-            && self.declared.standalone_result.is_none()
     }
     pub fn workspace_visible(&self) -> bool {
         self.landing()
             && self.declared.check_preview.is_none()
             && self.declared.install_preview.is_none()
-            && !self.declared.result_open
-            && self.declared.standalone_result.is_none()
             || self.installed_open
                 && !self.installed.waiting
                 && self.installed.preview.is_none()
@@ -156,8 +152,6 @@ impl State {
     }
     pub fn leave(&mut self) {
         self.declared.clear_reviews();
-        self.declared.result_open = false;
-        self.declared.standalone_result = None;
         self.declared_details = false;
         self.declaration_open = false;
         self.settings_open = false;

@@ -463,6 +463,9 @@ fn diagnostic_cards_independently_render_registry_and_history_availability() {
                     Err("synthetic history failure".into())
                 },
             })));
+            assert!(app.result.visible);
+            key(&mut app, KeyCode::Enter);
+            assert!(!app.result.visible);
             for (w, h) in [(48, 14), (80, 24), (140, 40)] {
                 let initial = render(&app, w, h);
                 assert!(initial.contains("Registry"));
@@ -544,6 +547,9 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
             },
         }),
     }));
+    assert!(app.result.visible);
+    key(&mut app, KeyCode::Enter);
+    assert!(!app.result.visible);
     for (w, h) in [(48, 14), (80, 24), (140, 40)] {
         let b = buffer(&app, w, h);
         locate(&b, "Standalone manifest");
@@ -582,6 +588,8 @@ fn checked_dashboard_preserves_result_scope_union_and_limits_through_diagnostics
         history: Ok((0, 0)),
     })));
     assert!(app.check.as_ref().unwrap().1);
+    assert!(app.result.visible);
+    key(&mut app, KeyCode::Enter);
     key(&mut app, KeyCode::Char('m'));
     assert!(!app.showing_diagnostics);
     assert!(render(&app, 80, 24).contains("Standalone manifest"));
