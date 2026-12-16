@@ -1443,7 +1443,28 @@ fn create_profile_and_map_existing_repository_file_without_deploying() {
         let read = key(app, KeyCode::Enter).unwrap();
         run_task(app, &fixture, read);
         let write = super::tests::approve_ready(app, 80, 24).unwrap();
-        if let Some(refresh) = run_task(app, &fixture, write) {
+        let refresh = run_task(app, &fixture, write);
+        let labels: Vec<_> = app
+            .result
+            .receipt
+            .as_ref()
+            .expect("manifest receipt")
+            .activity
+            .as_ref()
+            .expect("manifest activity")
+            .log
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Checking operation history",
+                "Saving dort.toml",
+                "Checking saved backups"
+            ]
+        );
+        if let Some(refresh) = refresh {
             run_task(app, &fixture, refresh);
         }
         key(app, KeyCode::Esc);

@@ -821,12 +821,23 @@ impl Preview {
 
 impl Approval {
     pub fn execute(self, host: &HostContext) -> Result<Option<PathBuf>> {
+        self.execute_with_progress(host, |_| {})
+    }
+
+    pub fn execute_with_progress(
+        self,
+        host: &HostContext,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Option<PathBuf>> {
         let lock = WriterLock::acquire(host)?;
         lock.check_context(host)?;
+        progress("Checking operation history");
         journal::ensure_writable(host)?;
         let standalone = self.0.repair_git.is_none();
+        progress("Saving dort.toml");
         let backup = self.execute_locked(host)?;
         if standalone && backup.is_some() {
+            progress("Checking saved backups");
             crate::backups::retention::after_write(host, &lock);
         }
         Ok(backup)

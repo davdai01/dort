@@ -991,13 +991,13 @@ impl Approved {
                 ("Repository registration", None, p.execute(host)?)
             }
             Self::Configuration(super::configuration::Approval::Repair(p)) => {
-                work_observer("Saving repaired manifest", None);
-                let backup = p.execute(host)?.expect("a repair changes the manifest");
+                let backup = p
+                    .execute_with_progress(host, |label| work_observer(label, None))?
+                    .expect("a repair changes the manifest");
                 return Ok(Output::ManifestRepaired(backup));
             }
             Self::Configuration(super::configuration::Approval::Manifest(p)) => {
-                work_observer("Saving configuration change", None);
-                let backup = p.execute(host)?;
+                let backup = p.execute_with_progress(host, |label| work_observer(label, None))?;
                 let id = backup
                     .as_deref()
                     .and_then(Path::parent)
