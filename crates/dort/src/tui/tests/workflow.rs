@@ -1433,6 +1433,96 @@ fn mapping_refresh_observes_new_files_and_keeps_unrelated_status_until_explicit_
 }
 
 #[test]
+fn repository_load_history_and_diagnostics_stream_phases() {
+    let f = Fixture::new(true);
+    let mut labels = Vec::new();
+    actions::load_scoped_with_progress(&f.host, Some(&f.root), &[], |label| labels.push(label))
+        .unwrap();
+    assert_eq!(
+        labels,
+        [
+            "Reading declarations",
+            "Checking files",
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    let work = |task: Task| {
+        let labels = std::cell::RefCell::new(Vec::new());
+        actions::perform_scoped_with_install_progress(
+            task,
+            &f.host,
+            Some(f.root.clone()),
+            &[],
+            actions::ProgressObservers {
+                event: |_: &dort_core::adoption::Event| Ok(()),
+                install: |_: &str, _: dort_core::tools::install::Event| {},
+                step: |_: &dort_core::environment::StepEvent| Ok(()),
+                work: |label: &str, _: Option<(usize, usize)>| {
+                    labels.borrow_mut().push(label.to_owned())
+                },
+            },
+        )
+        .unwrap();
+        labels.into_inner()
+    };
+    assert_eq!(
+        work(Task::History),
+        [
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    assert_eq!(
+        work(Task::Diagnostics),
+        ["Checking Dort setup", "Checking operation history"]
+    );
+    assert_eq!(
+        work(Task::Refresh),
+        [
+            "Reading declarations",
+            "Checking files",
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    let old = actions::load(&f.host, Some(&f.root)).unwrap();
+    let data = actions::load(&f.host, Some(&f.root)).unwrap();
+    let Task::RefreshMappings(previous) = data.refresh_mappings() else {
+        panic!("expected mapping refresh task")
+    };
+    let output = previous.refresh(&f.host, Some(&f.root), &[]).unwrap();
+    assert!(matches!(output, Output::Mappings(..)));
+    let Task::RefreshMappings(previous) = old.refresh_mappings() else {
+        panic!("expected mapping refresh task")
+    };
+    fs::write(f.root.join("second"), "second\n").unwrap();
+    let path = f.root.join("dort.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!(
+            "{manifest}\n[[files]]\nid='added'\nsource='second'\ntarget='~/.added'\nmode='link'\n"
+        ),
+    )
+    .unwrap();
+    let labels = std::cell::RefCell::new(Vec::new());
+    let output = previous
+        .refresh_with_progress(&f.host, Some(&f.root), &[], |label| {
+            labels.borrow_mut().push(label.to_owned())
+        })
+        .unwrap();
+    assert!(matches!(output, Output::Mappings(..)));
+    assert_eq!(
+        labels.into_inner(),
+        ["Reading declarations", "Checking files"]
+    );
+}
+
+#[test]
 fn create_profile_and_map_existing_repository_file_without_deploying() {
     use super::tests::click_label;
     let fixture = Fixture::new(true);

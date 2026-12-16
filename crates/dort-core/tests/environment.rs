@@ -158,7 +158,7 @@ impl Fixture {
             .preview(false, Some(check))
             .approve()
             .unwrap()
-            .execute(&self.home.host, |_| Ok(()), |_| Ok(()))
+            .execute(&self.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
             .unwrap();
         let run = serde_json::to_value(run).unwrap();
         assert_eq!(run["steps"][0]["progress"]["state"], "uncertain", "{run:#}");
@@ -207,7 +207,7 @@ fn checks_need_explicit_evidence_and_never_open_legacy_files() {
     let run = in_memory
         .approve()
         .unwrap()
-        .execute(&f.home.host, |_| Ok(()), |_| Ok(()))
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
         .unwrap();
     assert!(run.complete(), "{}", run.human());
     assert_eq!(
@@ -251,7 +251,7 @@ fn execution_keeps_approved_evidence_but_rechecks_live_before_installing() {
     let approval = f.preview(false, Some(&f.check())).approve().unwrap();
     f.flag("unavailable");
     let run = approval
-        .execute(&f.home.host, |_| Ok(()), |_| Ok(()))
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
         .unwrap();
     assert!(!run.complete());
     assert_eq!(f.calls(), "QQ");
@@ -281,7 +281,7 @@ fn resuming_uncertain_install_needs_a_new_check_and_command_proof() {
         .preview(true, Some(&f.check()))
         .approve()
         .unwrap()
-        .execute(&f.home.host, |_| Ok(()), |_| Ok(()))
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
         .unwrap();
     assert!(resumed.complete(), "{}", resumed.human());
     assert_eq!(f.calls().replace('Q', ""), "I");
@@ -327,6 +327,7 @@ fn environment_file_steps_keep_environment_progress_and_drop_nested_file_progres
     let check = f.check();
     let mut events = Vec::new();
     let mut steps = Vec::new();
+    let mut installs = Vec::new();
     let run = f
         .preview(false, Some(&check))
         .approve()
@@ -341,6 +342,7 @@ fn environment_file_steps_keep_environment_progress_and_drop_nested_file_progres
                 steps.push(step.clone());
                 Ok(())
             },
+            |tool, event| installs.push((tool.to_owned(), event)),
         )
         .unwrap();
     assert!(run.complete(), "{}", run.human());
@@ -364,5 +366,14 @@ fn environment_file_steps_keep_environment_progress_and_drop_nested_file_progres
     assert!(
         events.iter().all(|(_, progress)| progress.is_none()),
         "{events:?}"
+    );
+    assert!(
+        installs.iter().any(|(tool, event)| tool == "demo"
+            && *event == dort_core::tools::install::Event::Installing),
+        "{installs:?}"
+    );
+    assert!(
+        installs.iter().all(|(tool, _)| tool == "demo"),
+        "{installs:?}"
     );
 }

@@ -630,7 +630,12 @@ impl Scope {
         Ok(())
     }
 
-    fn execute(self, payload: Option<&[u8]>, backup: Option<&[u8]>) -> Result<SecretResult> {
+    fn execute(
+        self,
+        payload: Option<&[u8]>,
+        backup: Option<&[u8]>,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<SecretResult> {
         let operation = self.review.operation;
         let (path, reviewed) = match operation {
             SecretOperation::Edit | SecretOperation::Import => {
@@ -654,31 +659,38 @@ impl Scope {
                 directory_synced: true,
             });
         };
+        progress("Checking operation history");
         let lock = write_lock(&self.host)?;
         self.verify()?;
         let variant = match operation {
             SecretOperation::Edit | SecretOperation::Import => SecretVariant::Repository,
             SecretOperation::Deploy => SecretVariant::Home,
         };
-        let backup = backup
-            .map(|bytes| {
-                save_backup(
-                    &self.host,
-                    &self.repo,
-                    &self.review.id,
-                    &self.review.destination,
-                    variant,
-                    bytes,
-                )
-            })
-            .transpose()?;
+        let backup = if let Some(bytes) = backup {
+            progress("Saving encrypted backup");
+            Some(save_backup(
+                &self.host,
+                &self.repo,
+                &self.review.id,
+                &self.review.destination,
+                variant,
+                bytes,
+            )?)
+        } else {
+            None
+        };
         let slot = Slot::open(&path)?;
         if slot.snapshot != *reviewed {
             return Err(stale());
         }
+        progress(match operation {
+            SecretOperation::Edit | SecretOperation::Import => "Saving encrypted secret",
+            SecretOperation::Deploy => "Writing local secret file",
+        });
         let directory_synced = slot.publish(&path, payload, || self.verify())?;
         let backup = backup.map(|backup| backup.finish(directory_synced));
         if directory_synced {
+            progress("Checking saved backups");
             retention::after_write(&self.host, &lock);
         }
         Ok(SecretResult {
@@ -826,13 +838,18 @@ pub struct SecretEditApproval(PreparedSecretEdit);
 
 impl SecretEditApproval {
     pub fn execute(self) -> Result<SecretResult> {
+        self.execute_with_progress(|_| {})
+    }
+
+    pub fn execute_with_progress(self, progress: impl FnMut(&'static str)) -> Result<SecretResult> {
         let edit = self.0;
         let backup = edit
             .encrypted
             .as_ref()
             .and(edit.previous.as_deref())
             .map(Vec::as_slice);
-        edit.scope.execute(edit.encrypted.as_deref(), backup)
+        edit.scope
+            .execute(edit.encrypted.as_deref(), backup, progress)
     }
 }
 
@@ -929,10 +946,15 @@ pub struct SecretDeploymentApproval(PreparedSecretDeployment);
 
 impl SecretDeploymentApproval {
     pub fn execute(self) -> Result<SecretResult> {
+        self.execute_with_progress(|_| {})
+    }
+
+    pub fn execute_with_progress(self, progress: impl FnMut(&'static str)) -> Result<SecretResult> {
         let deploy = self.0;
         deploy.scope.execute(
             deploy.payload.as_deref().map(Vec::as_slice),
             deploy.backup.as_deref(),
+            progress,
         )
     }
 }

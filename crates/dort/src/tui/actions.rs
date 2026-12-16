@@ -179,17 +179,30 @@ pub fn exit_error(error: Error) -> Error {
 pub fn load(host: &HostContext, repository: Option<&Path>) -> Result<Data> {
     load_scoped(host, repository, &[])
 }
+#[cfg(test)]
 pub fn load_scoped(
     host: &HostContext,
     repository: Option<&Path>,
     requested: &[String],
 ) -> Result<Data> {
+    load_scoped_with_progress(host, repository, requested, |_| {})
+}
+
+pub(super) fn load_scoped_with_progress(
+    host: &HostContext,
+    repository: Option<&Path>,
+    requested: &[String],
+    mut progress: impl FnMut(&'static str),
+) -> Result<Data> {
+    progress("Reading declarations");
     let mut data = declarations(host, repository, requested);
     if let Some(root) = &data.repository {
+        progress("Checking files");
         let status = file_status(host, root, requested, &data.file_declarations);
         data.install_files(status);
     }
-    data.install_history(RecoveryStatus::read_for_tui(host));
+    let recovery = RecoveryStatus::read_for_tui_with_progress(host, &mut progress);
+    data.install_history(recovery);
     Ok(data)
 }
 
@@ -906,6 +919,7 @@ impl Approved {
         host: &HostContext,
         mut observer: impl FnMut(&Event) -> Result<()>,
         step_observer: impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
+        installation_observer: impl FnMut(&str, dort_core::tools::install::Event),
         mut work_observer: impl FnMut(&str, Option<(usize, usize)>),
     ) -> Result<Output> {
         let mut update = Update::Reload;
@@ -966,19 +980,18 @@ impl Approved {
                 }));
             }
             Self::Secret(approval) => {
-                work_observer("Saving secret", None);
-                return approval.execute().map(Output::SecretSaved);
+                return approval
+                    .execute_with_progress(|label| work_observer(label, None))
+                    .map(Output::SecretSaved);
             }
             Self::AddSecret(root, id, approval) => {
-                work_observer("Saving secret settings", None);
-                approval.execute(host)?;
+                approval.execute_with_progress(host, |label| work_observer(label, None))?;
                 let mut page = super::secrets::Page::load(host, &root)?;
                 page.select_id(&id);
                 return Ok(Output::Secrets(Box::new(page)));
             }
             Self::DeleteSecret(root, approval) => {
-                work_observer("Deleting secret", None);
-                let backup = approval.execute()?;
+                let backup = approval.execute_with_progress(|label| work_observer(label, None))?;
                 let page = super::secrets::Page::load(host, &root)?;
                 return Ok(Output::SecretDeleted(Box::new(page), backup));
             }
@@ -1016,10 +1029,13 @@ impl Approved {
             Self::Environment(p) => {
                 work_observer("Checking environment inputs", None);
                 return p
-                    .execute(host, observer, step_observer)
+                    .execute(host, observer, step_observer, installation_observer)
                     .map(Output::EnvironmentRun);
             }
-            Self::FullCheck(p) => return p.execute_with_progress(host, work_observer),
+            Self::FullCheck(p) => {
+                work_observer("Validating tool declarations", None);
+                return p.execute_with_progress(host, work_observer);
+            }
             Self::EnvironmentAbandon(p) => {
                 work_observer("Abandoning environment run", None);
                 return p.execute(host).map(Output::EnvironmentRun);
@@ -1064,8 +1080,8 @@ impl Approved {
                 return approval.execute().map(Output::LocalInputSaved);
             }
             Self::TemplateFile(approval, root) => {
-                work_observer("Saving template file", None);
-                let outcome = approval.execute(host)?;
+                let outcome =
+                    approval.execute_with_progress(host, |label| work_observer(label, None))?;
                 let rows = template_files::list(host, &root).map_err(|error| diagnostic(&error));
                 return Ok(Output::TemplateWritten(outcome, rows));
             }
@@ -1474,11 +1490,14 @@ pub fn perform_scoped_with_install_progress(
             crate::services::installed_tools::prepare(host, input)
                 .map(Output::ToolsInstalledPreview)
         }
-        Task::ToolsInstalledInspect(approval) => approval
-            .inspect_with_progress(|label, position, total| {
-                work_observer(label, Some((position, total)))
-            })
-            .map(Output::ToolsInstalled),
+        Task::ToolsInstalledInspect(approval) => {
+            work_observer("Checking package manager queries", None);
+            approval
+                .inspect_with_progress(|label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsInstalled)
+        }
         Task::EnvironmentRecord => {
             work_observer("Reading environment run", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
@@ -1548,16 +1567,22 @@ pub fn perform_scoped_with_install_progress(
                 .prepare_for_tools(host, true)
                 .map(Output::ToolsCheckPreview)
         }
-        Task::ToolsCheck(approval) => approval
-            .check_with_progress(host, |label, position, total| {
-                work_observer(label, Some((position, total)))
-            })
-            .map(Output::ToolsChecked),
-        Task::ToolsInstallMissingPrepare(checked) => checked
-            .prepare_missing_with_progress(host, |label, position, total| {
-                work_observer(label, Some((position, total)))
-            })
-            .map(Output::ToolsMissingPreview),
+        Task::ToolsCheck(approval) => {
+            work_observer("Validating tool declarations", None);
+            approval
+                .check_with_progress(host, |label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsChecked)
+        }
+        Task::ToolsInstallMissingPrepare(checked) => {
+            work_observer("Validating tool declarations", None);
+            checked
+                .prepare_missing_with_progress(host, |label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsMissingPreview)
+        }
         Task::ToolsInstallMissing(approval) => {
             work_observer("Checking tool state before install", None);
             let lock = dort_core::state::WriterLock::acquire(host)?;
@@ -1771,8 +1796,9 @@ pub fn perform_scoped_with_install_progress(
                 .map(|p| Output::Preview(Pending::Backup(Box::new(p))))
         }
         Task::History => {
-            work_observer("Reading recovery history", None);
-            let status = RecoveryStatus::read_for_tui(host);
+            let status = RecoveryStatus::read_for_tui_with_progress(host, |label| {
+                work_observer(label, None)
+            });
             let (rows, error) = history_rows(status.transactions);
             Ok(Output::History {
                 rows,
@@ -1784,19 +1810,22 @@ pub fn perform_scoped_with_install_progress(
         }
         Task::Diagnostics => {
             work_observer("Checking Dort setup", None);
+            let registry = LocalConfig::load(host)
+                .map(|local| crate::services::doctor(host, &local))
+                .map_err(|e| diagnostic(&e));
+            work_observer("Checking operation history", None);
+            let history = journal::diagnose(host)
+                .map(|rows| {
+                    (
+                        rows.len(),
+                        rows.iter().filter(|r| r.blocks_writes()).count(),
+                    )
+                })
+                .map_err(|e| diagnostic(&e));
             Ok(Output::Diagnostics(Diagnostics {
                 host: host.clone(),
-                registry: LocalConfig::load(host)
-                    .map(|local| crate::services::doctor(host, &local))
-                    .map_err(|e| diagnostic(&e)),
-                history: journal::diagnose(host)
-                    .map(|rows| {
-                        (
-                            rows.len(),
-                            rows.iter().filter(|r| r.blocks_writes()).count(),
-                        )
-                    })
-                    .map_err(|e| diagnostic(&e)),
+                registry,
+                history,
             }))
         }
         Task::HostValues => {
@@ -1860,12 +1889,15 @@ pub fn perform_scoped_with_install_progress(
         }
         Task::GitPreview(read) => Ok(Output::GitPreview(read.perform())),
         Task::Refresh => {
-            work_observer("Loading repository data", None);
-            load_scoped(host, repository.as_deref(), requested).map(Output::Data)
+            load_scoped_with_progress(host, repository.as_deref(), requested, |label| {
+                work_observer(label, None)
+            })
+            .map(Output::Data)
         }
         Task::RefreshMappings(previous) => {
-            work_observer("Updating file mappings", None);
-            previous.refresh(host, repository.as_deref(), requested)
+            previous.refresh_with_progress(host, repository.as_deref(), requested, |label| {
+                work_observer(label, None)
+            })
         }
         Task::Check {
             manifest,
@@ -1922,7 +1954,6 @@ pub fn perform_scoped_with_install_progress(
             crate::services::discover(host, &local, repository.as_deref()).map(Output::Discovery)
         }
         Task::Select(explicit) => {
-            work_observer("Loading repository data", None);
             let local = LocalConfig::load(host)?;
             let root = local.select_repository(explicit.as_deref())?;
             dort_core::observation::validate_output_path(&root)?;
@@ -1931,7 +1962,9 @@ pub fn perform_scoped_with_install_progress(
                     "repository selection must be an existing directory".into(),
                 ));
             }
-            let data = load_scoped(host, Some(&root), &[])?;
+            let data = load_scoped_with_progress(host, Some(&root), &[], |label| {
+                work_observer(label, None)
+            })?;
             Ok(Output::Selected(explicit.map(|_| root), data))
         }
         Task::Configuration(request) => {
@@ -2089,6 +2122,12 @@ pub fn perform_scoped_with_install_progress(
             bootstrap::recovery_preview(host, &r, &t, action)
                 .map(|p| Output::Preview(Pending::Bootstrap(p)))
         }
-        Task::Execute(approval) => approval.execute(host, observer, step_observer, work_observer),
+        Task::Execute(approval) => approval.execute(
+            host,
+            observer,
+            step_observer,
+            installation_observer,
+            work_observer,
+        ),
     }
 }

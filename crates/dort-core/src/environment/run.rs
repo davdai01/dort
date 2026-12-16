@@ -390,6 +390,7 @@ impl Approval {
         host: &HostContext,
         mut observer: impl FnMut(&adoption::Event) -> Result<()>,
         mut step_observer: impl FnMut(&StepEvent) -> Result<()>,
+        mut install_observer: impl FnMut(&str, crate::tools::install::Event),
     ) -> Result<Run> {
         let lock = WriterLock::acquire(host)?;
         journal::ensure_writable(host)?;
@@ -479,8 +480,10 @@ impl Approval {
                 let mut rows = current.rows;
                 let row = rows.swap_remove(idx);
                 let operation = match (row.row.item, row.install) {
-                    (Item::Tool(_), Some(install)) => {
-                        let outcome = install::execute(host, &lock, install.approve(), |_| ())?;
+                    (Item::Tool(tool_id), Some(install)) => {
+                        let outcome = install::execute(host, &lock, install.approve(), |event| {
+                            install_observer(&tool_id, event)
+                        })?;
                         if !outcome.no_op
                             && !outcome.outcome.is_some_and(install::Outcome::succeeded)
                         {

@@ -72,7 +72,9 @@ pub(super) fn run(
         return Ok(ExitCode::from(if blocked { 4 } else { 0 }));
     }
     approve(cli)?;
-    let run = preview.approve()?.execute(host, |_| Ok(()), |_| Ok(()))?;
+    let run = preview
+        .approve()?
+        .execute(host, |_| Ok(()), |_| Ok(()), |_, _| {})?;
     if cli.json {
         print_git_json(&run)?;
     } else {

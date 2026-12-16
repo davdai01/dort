@@ -57,15 +57,28 @@ pub struct PreviousMappings {
 }
 
 impl PreviousMappings {
-    pub(super) fn refresh(
+    #[cfg(test)]
+    pub fn refresh(
         self,
         host: &dort_core::context::HostContext,
         repository: Option<&Path>,
         requested: &[String],
     ) -> dort_core::Result<Output> {
+        self.refresh_with_progress(host, repository, requested, |_| {})
+    }
+
+    pub fn refresh_with_progress(
+        self,
+        host: &dort_core::context::HostContext,
+        repository: Option<&Path>,
+        requested: &[String],
+        mut progress: impl FnMut(&'static str),
+    ) -> dort_core::Result<Output> {
+        progress("Reading declarations");
         let mut data = super::declarations(host, repository, requested);
         if data.repository.as_ref() != Some(&self.root) || data.profile_rows.is_empty() {
-            return super::load_scoped(host, repository, requested).map(Output::Data);
+            return super::load_scoped_with_progress(host, repository, requested, progress)
+                .map(Output::Data);
         }
         let active = profiles::active(&data.profile_rows);
         let previous: HashMap<_, _> = self.mappings.iter().map(|m| (&m.id, m)).collect();
@@ -84,9 +97,11 @@ impl PreviousMappings {
         if changed.is_empty() {
             return Ok(Output::Mappings(data, unchanged));
         }
+        progress("Checking files");
         let status = super::changed_status(host, &self.root, requested, &changed, &unchanged);
         if status.error.is_some() {
-            return super::load_scoped(host, repository, requested).map(Output::Data);
+            return super::load_scoped_with_progress(host, repository, requested, progress)
+                .map(Output::Data);
         }
         data.install_files(status);
         Ok(Output::Mappings(data, unchanged))

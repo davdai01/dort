@@ -25,11 +25,23 @@ impl Status {
     }
 
     pub fn read_for_tui(host: &HostContext) -> Self {
+        Self::read_for_tui_with_progress(host, |_| {})
+    }
+
+    pub fn read_for_tui_with_progress(
+        host: &HostContext,
+        mut progress: impl FnMut(&'static str),
+    ) -> Self {
+        progress("Checking operation history");
         let mut status = Self::read(host);
         if let Ok(rows) = &mut status.transactions {
+            progress("Checking recovery actions");
             dort_core::recovery::check_actions(host, rows);
         }
-        if let Ok(local) = dort_core::local::LocalConfig::load(host) {
+        if let Ok(local) = dort_core::local::LocalConfig::load(host)
+            && !local.repositories.is_empty()
+        {
+            progress("Reading environment runs");
             for repo in local.repositories.values() {
                 use dort_core::environment::Run;
                 match Run::latest(host, &repo.root) {
