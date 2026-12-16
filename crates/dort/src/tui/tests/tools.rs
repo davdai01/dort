@@ -255,8 +255,37 @@ fn standalone_check_reviews_an_exact_file_and_cannot_feed_installs() {
     assert!(result.contains(&"█".repeat(40)), "{result}");
     assert!(result.contains("✓ Checking Homebrew"), "{result}");
     let actions = result.find("Actions").unwrap();
-    let details = result.find("standalone-tool: Missing").unwrap();
-    assert!(actions < details, "{result}");
+    let after_actions = &result[actions..];
+    assert!(
+        after_actions.contains("standalone-tool") && after_actions.contains("Missing"),
+        "{result}"
+    );
+    assert!(!result.contains("standalone-tool: Missing"), "{result}");
+    use super::design_tests::buffer;
+    use crate::tui::appearance::{INK, LABEL};
+    use ratatui::style::Modifier;
+    let styled = buffer(&ui, 120, 32);
+    let mut found = false;
+    for y in 0..styled.area.height {
+        let row: String = (0..styled.area.width)
+            .map(|x| styled[(x, y)].symbol())
+            .collect();
+        if row.contains("standalone-tool") && row.contains("Missing") {
+            let col = |needle: &str| row[..row.find(needle).unwrap()].chars().count() as u16;
+            let label = col("standalone-tool");
+            assert_eq!(
+                (styled[(label, y)].fg, styled[(label, y)].modifier),
+                (LABEL, Modifier::BOLD)
+            );
+            let value = col("Missing");
+            assert_eq!(
+                (styled[(value, y)].fg, styled[(value, y)].modifier),
+                (INK, Modifier::empty())
+            );
+            found = true;
+        }
+    }
+    assert!(found, "standalone details render metadata");
     assert!(ui.tools_view.declared.checked.is_none());
     assert!(key(&mut ui, KeyCode::Enter).is_none());
     assert!(!ui.result.visible);

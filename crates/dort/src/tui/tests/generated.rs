@@ -1196,7 +1196,10 @@ fn delete_generated_reviews_from_the_list_footer_and_removes_the_row() {
             && screen.contains("The Home file, the template file and the deployment record"),
         "{screen}"
     );
-    assert!(screen.contains("Private backup:"), "{screen}");
+    assert!(
+        screen.contains("Private backup") && !screen.contains("Private backup:"),
+        "{screen}"
+    );
     w.press(KeyCode::Esc);
     let screen = w.screen();
     assert!(!screen.contains("settings"), "{screen}");

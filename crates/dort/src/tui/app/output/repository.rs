@@ -89,7 +89,9 @@ impl App {
             operation,
             activity,
             false,
-            Some("Environment check complete. Choose Done to review the refreshed plan.".into()),
+            Some(vec![crate::tui::task_surfaces::ResultDetail::Note(
+                "Environment check complete. Choose Done to review the refreshed plan.".into(),
+            )]),
         );
         None
     }

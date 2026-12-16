@@ -124,12 +124,17 @@ pub struct Failure {
     pub activity: Option<Activity>,
     pub recovery: Option<Box<dort_core::journal::WriteBlocker>>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResultDetail {
+    Note(String),
+    Field { label: String, value: String },
+}
 pub struct Receipt {
     pub operation: &'static str,
     pub transaction_id: Option<String>,
     pub activity: Option<Activity>,
     pub failed: bool,
-    pub details: Option<String>,
+    pub details: Option<Vec<ResultDetail>>,
 }
 fn batch_label(action: dort_core::batch::Action) -> &'static str {
     match action {
@@ -981,6 +986,29 @@ fn scope(lines: &mut Vec<Line<'static>>, activity: Option<&Activity>) {
         }
     }
 }
+fn detail_line(detail: &ResultDetail) -> Line<'static> {
+    match detail {
+        ResultDetail::Note(text) => Line::styled(ui::inline(text), ui::note()),
+        ResultDetail::Field { label, value } => ui::metadata(label, value),
+    }
+}
+fn styled_detail_lines(text: &str) -> Vec<Line<'static>> {
+    text.lines()
+        .map(|line| {
+            if line.is_empty() {
+                return Line::raw("");
+            }
+            if let Some((label, value)) = line.split_once(": ")
+                && !label.is_empty()
+                && label.chars().count() <= 24
+                && label.chars().next().is_some_and(char::is_alphabetic)
+            {
+                return ui::metadata(label, value);
+            }
+            Line::styled(ui::inline(line), ui::note())
+        })
+        .collect()
+}
 fn panel(
     frame: &mut Frame,
     area: Rect,
@@ -1127,14 +1155,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             },
         );
         append_operation_id(&mut lines, receipt.transaction_id.as_deref());
-        if let Some(details) = receipt.details.as_deref() {
-            let details = super::views::safe(details);
-            if !details.is_empty() {
-                if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
-                    lines.push(Line::raw(""));
-                }
-                lines.extend(details.lines().map(|line| Line::raw(line.to_owned())));
+        if let Some(details) = receipt.details.as_deref()
+            && !details.is_empty()
+        {
+            if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+                lines.push(Line::raw(""));
             }
+            lines.extend(details.iter().map(detail_line));
         }
         if app.is_busy() {
             lines.push(Line::raw("Refreshing the repository view."));
@@ -1175,11 +1202,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             append_operation_id(&mut lines, transaction_id(activity));
             lines.push(Line::raw(""));
         }
-        lines.extend(
-            result
-                .lines()
-                .map(|line| Line::raw(super::views::safe(line))),
-        );
+        lines.extend(styled_detail_lines(result));
         panel(
             frame,
             area,

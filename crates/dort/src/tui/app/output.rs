@@ -1,7 +1,7 @@
 use super::*;
 use crate::tui::{
     actions::{Completion, Data, Diagnostics, Pending, Task},
-    task_surfaces::Activity,
+    task_surfaces::{Activity, ResultDetail},
 };
 use dort_core::journal;
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ impl App {
         operation: &'static str,
         activity: Option<Activity>,
         failed: bool,
-        details: Option<String>,
+        details: Option<Vec<ResultDetail>>,
     ) {
         self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
             operation,
@@ -451,7 +451,9 @@ impl App {
             "Check Dort setup",
             activity,
             false,
-            Some("Diagnostics loaded. Choose Done to view the report.".into()),
+            Some(vec![ResultDetail::Note(
+                "Diagnostics loaded. Choose Done to view the report.".into(),
+            )]),
         );
 
         None
@@ -602,16 +604,21 @@ impl App {
         activity: Option<Activity>,
         operation: &'static str,
     ) -> Option<Task> {
-        let details = format!(
-            "Declarations are valid. Files: {}. Tools: {}.\nScope: {}.\nChoose Done to view the manifest report.",
-            report.selected_files,
-            report.selected_tools,
-            if standalone {
-                "standalone manifest"
-            } else {
-                "current repository"
-            }
-        );
+        let details = vec![
+            ResultDetail::Note(format!(
+                "Declarations are valid. Files: {}. Tools: {}.",
+                report.selected_files, report.selected_tools
+            )),
+            ResultDetail::Note(format!(
+                "Scope: {}.",
+                if standalone {
+                    "standalone manifest"
+                } else {
+                    "current repository"
+                }
+            )),
+            ResultDetail::Note("Choose Done to view the manifest report.".into()),
+        ];
         self.check = Some((report, standalone));
         self.showing_diagnostics = false;
         self.tab = Tab::Checks;
@@ -1105,49 +1112,60 @@ impl App {
     }
 }
 
-fn install_details(installed: &crate::services::declared_tools::Installed) -> String {
-    let mut lines = vec![if installed.succeeded() {
+fn field(label: &str, value: impl Into<String>) -> ResultDetail {
+    ResultDetail::Field {
+        label: label.into(),
+        value: value.into(),
+    }
+}
+
+fn install_details(installed: &crate::services::declared_tools::Installed) -> Vec<ResultDetail> {
+    let mut details = vec![ResultDetail::Note(if installed.succeeded() {
         "Reviewed installations finished.".to_owned()
     } else {
         "Stopped. Earlier installs may remain. No rollback.".to_owned()
-    }];
+    })];
     for result in &installed.results {
-        lines.push(format!("Tool: {}", result.tool));
+        details.push(field("Tool", result.tool.clone()));
         if let Some(error) = &result.error {
-            lines.push(format!("Problem: {error}"));
+            details.push(field("Problem", error.clone()));
         }
         if let Some(report) = &result.report {
             let summary = report.summary();
-            lines.push(format!("Outcome: {}", summary.status.label()));
-            lines.push(format!("Package: {}", summary.package_note()));
-            lines.push(format!("Command: {}", summary.binary_label()));
+            details.push(field("Outcome", summary.status.label()));
+            details.push(field("Package", summary.package_note()));
+            details.push(field("Command", summary.binary_label()));
             if let Some(id) = &report.attempt_id {
-                lines.push(format!("Record: {id}"));
+                details.push(field("Record", id.clone()));
             }
         }
     }
     if !installed.not_started.is_empty() {
-        lines.push(format!("Not started: {}", installed.not_started.join(", ")));
+        details.push(field("Not started", installed.not_started.join(", ")));
     }
-    lines.push("Check installed again before another install.".into());
-    lines.join("\n")
+    details.push(ResultDetail::Note(
+        "Check installed again before another install.".into(),
+    ));
+    details
 }
 
-fn standalone_details(checked: &crate::services::declared_tools::Checked) -> String {
+fn standalone_details(checked: &crate::services::declared_tools::Checked) -> Vec<ResultDetail> {
     let report = &checked.reconciliation;
-    let mut lines = vec![format!("Manifest: {}", report.scope.manifest.display())];
+    let mut details = vec![field(
+        "Manifest",
+        report.scope.manifest.display().to_string(),
+    )];
     if report.plan.rows.is_empty() {
-        lines.push("No selected tool declarations.".into());
+        details.push(ResultDetail::Note("No selected tool declarations.".into()));
     }
     for row in &report.plan.rows {
-        lines.push(format!(
-            "{}: {}",
-            row.id,
-            crate::services::declared_tools::status(row).label()
+        details.push(field(
+            &row.id,
+            crate::services::declared_tools::status(row).label(),
         ));
     }
     for issue in &checked.needs_setup {
-        lines.push(format!("{}: {}", issue.tool, issue.reason));
+        details.push(field(&issue.tool, issue.reason.clone()));
     }
-    lines.join("\n")
+    details
 }

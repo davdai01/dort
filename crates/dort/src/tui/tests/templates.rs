@@ -201,7 +201,7 @@ fn template_files_create_checks_folder_and_guards_dirty_draft_and_exact_review()
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{text}\nlast"));
     let screen = f.screen();
     assert!(
-        screen.contains("Reviewed copy:") && screen.contains("Replaced entry:"),
+        screen.contains("Reviewed copy") && screen.contains("Replaced entry"),
         "{screen}"
     );
     assert_eq!(
@@ -274,7 +274,7 @@ fn template_files_delete_reviews_moves_the_file_and_leaves_read_only_rows_alone(
     assert!(!f.repo.join("templates/unused.jinja").exists());
     let screen = f.screen();
     assert!(
-        screen.contains("Deleted template file.") && screen.contains("Retained copy:"),
+        screen.contains("Deleted template file.") && screen.contains("Retained copy"),
         "{screen}"
     );
     f.press(KeyCode::Esc);

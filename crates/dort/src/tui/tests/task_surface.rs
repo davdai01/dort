@@ -2,10 +2,10 @@
 use super::{
     actions::{Completion, Data, Output, Task},
     app::{App, Tab},
-    task_surfaces::{Activity, EventKey, LogEntry, Receipt},
+    task_surfaces::{Activity, EventKey, LogEntry, Receipt, ResultDetail},
     tests::render,
 };
-use crate::tui::appearance::{BLOCKER, HEADING, INK, SUCCESS};
+use crate::tui::appearance::{BLOCKER, HEADING, INK, LABEL, QUIET, SUCCESS};
 use dort_core::{
     adoption::{Boundary, Event, StepProgress},
     environment::{Item, StepEvent},
@@ -603,12 +603,9 @@ fn message_result_keeps_full_log_with_done_and_failed_symbols() {
         assert_eq!(app.result.activity_failed, !complete);
         let screen = render(&app, 100, 40);
         assert!(screen.contains("Results"), "{screen}");
+        let demo_row = screen.lines().nth(row_of(&screen, "demo")).unwrap();
         assert!(
-            screen.contains(if complete {
-                "demo: Confirmed"
-            } else {
-                "demo: Uncertain"
-            }),
+            demo_row.contains(if complete { "Confirmed" } else { "Uncertain" }),
             "{screen}"
         );
         assert!(screen.contains("Actions"), "{screen}");
@@ -723,13 +720,27 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
             assert!(!screen.contains("Finished with a problem"), "{screen}");
         } else {
             assert!(screen.contains("Finished with a problem"), "{screen}");
-            assert!(screen.contains("Problem: Install failed"), "{screen}");
+            assert!(
+                screen.contains("Problem") && screen.contains("Install failed"),
+                "{screen}"
+            );
         }
         assert!(screen.contains(&"█".repeat(40)), "{screen}");
         assert!(screen.contains("Step 2 of 2"), "{screen}");
         assert!(!screen.contains('░'), "{screen}");
         assert!(screen.contains("Actions"), "{screen}");
         assert!(screen.contains("✓ Installing package · 1 of 2"), "{screen}");
+        let buffer = super::design_tests::buffer(&app, 100, 40);
+        super::design_tests::assert_style(
+            &buffer,
+            if succeeded {
+                "Reviewed installations finished."
+            } else {
+                "Stopped. Earlier installs may remain. No rollback."
+            },
+            QUIET,
+            Modifier::empty(),
+        );
         if succeeded {
             assert!(screen.contains("✓ Saving result · 2 of 2"), "{screen}");
         } else {
@@ -745,6 +756,118 @@ fn tools_install_results_keeps_full_log_with_state_symbols() {
         assert!(app.tools_view.declared.installed.is_some());
         assert!(app.tools_view.declared.stale);
     }
+}
+
+#[test]
+fn install_result_details_render_metadata_styles_below_actions() {
+    let mut app = App::new(false);
+    app.repository = Some("/synthetic/repo".into());
+    app.tab = Tab::Tools;
+    let mut activity = Activity::for_task(&Task::Refresh, &app);
+    activity.operation = "Install missing tools";
+    activity.scope = vec![("Manifest", "/synthetic/dort.toml".into())];
+    activity.record(LogEntry::from_work(
+        "Installing package",
+        Some(StepProgress {
+            position: 1,
+            total: 2,
+        }),
+    ));
+    activity.record(LogEntry::from_work(
+        "Saving result",
+        Some(StepProgress {
+            position: 2,
+            total: 2,
+        }),
+    ));
+    app.activity = Some(activity);
+    app.start(true);
+    let busy = render(&app, 100, 40);
+    let busy_bar = row_of(&busy, "█");
+    let busy_manifest = row_of(&busy, "Manifest");
+    let busy_actions = row_of(&busy, "Actions");
+    let scope: dort_core::tools::install::Scope = serde_json::from_value(serde_json::json!({
+        "platform": "linux",
+        "architecture": "x86_64",
+        "repository": "/synthetic/repo",
+        "repository_id": "repo",
+        "profiles": ["base"],
+        "tool": "fd",
+        "binary": "fd",
+        "package": "fd",
+        "version": "1.0",
+        "executable": "/synthetic/bin/brew",
+        "home": "/synthetic/home",
+        "search_dirs": [],
+        "tool_search_dirs": [],
+        "bound_tools": ["fd"],
+    }))
+    .unwrap();
+    let installed = crate::services::declared_tools::Installed {
+        results: vec![crate::services::declared_tools::InstallResult {
+            tool: "fd".into(),
+            report: Some(dort_core::tools::install::Report {
+                scope,
+                attempt_id: Some("record-id".into()),
+                no_op: false,
+                outcome: Some(dort_core::tools::install::Outcome {
+                    process: dort_core::tools::install::ProcessOutcome::Success,
+                    package: dort_core::tools::install::PackageState::ExactPresent,
+                    binary: dort_core::tools::install::BinaryState::Missing,
+                }),
+                observed_versions: vec![],
+                possible_partial_effects: false,
+                readiness_verified: false,
+            }),
+            error: None,
+        }],
+        not_started: vec!["jq".into()],
+    };
+    assert!(
+        app.complete(Ok(Output::ToolsMissingInstalled(installed)))
+            .is_none()
+    );
+    let finished = render(&app, 100, 40);
+    assert_eq!(row_of(&finished, "█"), busy_bar, "{finished}");
+    assert_eq!(row_of(&finished, "Manifest"), busy_manifest, "{finished}");
+    assert_eq!(row_of(&finished, "Actions"), busy_actions, "{finished}");
+    let actions = row_of(&finished, "Actions");
+    let tool = row_of(&finished, "Tool");
+    assert!(actions < tool, "{finished}");
+    assert!(tool < row_of(&finished, "Outcome"), "{finished}");
+    assert!(row_of(&finished, "Package") > tool, "{finished}");
+    assert!(row_of(&finished, "Command") > tool, "{finished}");
+    assert!(row_of(&finished, "Record") > tool, "{finished}");
+    assert!(row_of(&finished, "Not started") > tool, "{finished}");
+    assert!(
+        row_of(&finished, "Check installed again before another install.")
+            > row_of(&finished, "Not started"),
+        "{finished}"
+    );
+    assert!(!finished.contains("Tool: fd"), "{finished}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Tool", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "fd", INK, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "Outcome", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "Exact package reported", INK, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "Package", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "Command", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "Record", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "record-id", INK, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "Not started", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "jq", INK, Modifier::empty());
+    super::design_tests::assert_style(
+        &buffer,
+        "Stopped. Earlier installs may remain. No rollback.",
+        QUIET,
+        Modifier::empty(),
+    );
+    super::design_tests::assert_style(
+        &buffer,
+        "Check installed again before another install.",
+        QUIET,
+        Modifier::empty(),
+    );
 }
 
 #[test]
@@ -832,7 +955,13 @@ fn receipt_details_render_after_actions_and_operation_id_without_shifting_top_ro
         transaction_id: Some(transaction.clone()),
         activity: Some(activity),
         failed: false,
-        details: Some("Detail one\nDetail \u{1b}[31mtwo".into()),
+        details: Some(vec![
+            ResultDetail::Note("Detail one".into()),
+            ResultDetail::Field {
+                label: "Detail".into(),
+                value: "\u{1b}[31mtwo".into(),
+            },
+        ]),
     });
     app.result.visible = true;
     let finished = render(&app, 100, 40);
@@ -849,7 +978,7 @@ fn receipt_details_render_after_actions_and_operation_id_without_shifting_top_ro
     let details = row_of(&finished, "Detail one");
     assert!(operation > actions, "{finished}");
     assert!(details > operation, "{finished}");
-    assert!(finished.contains("Detail \\u{1b}[31mtwo"), "{finished}");
+    assert!(finished.contains("\\u{1b}[31mtwo"), "{finished}");
     assert!(!finished.contains('\u{1b}'), "{finished}");
     assert!(finished.contains(&transaction), "{finished}");
 }
@@ -1411,6 +1540,46 @@ fn message_result_escapes_details_below_actions_and_marks_last_action_failed() {
 }
 
 #[test]
+fn message_result_details_parse_fields_into_metadata_rows_after_actions() {
+    let mut app = App::new(false);
+    let mut activity = Activity {
+        operation: "Run environment",
+        scope: vec![],
+        log: vec![],
+        provider_inspection: false,
+    };
+    activity.record(LogEntry::from_work("Applying change", None));
+    app.result.message =
+        Some("Environment completed.\nTool: demo\nStatus: Confirmed\nA plain note line.".into());
+    app.result.activity = Some(activity);
+    app.result.activity_failed = false;
+    app.result.visible = true;
+    let screen = render(&app, 100, 40);
+    let actions = row_of(&screen, "Actions");
+    let summary = row_of(&screen, "Environment completed.");
+    let tool = row_of(&screen, "Tool");
+    let status = row_of(&screen, "Status");
+    let note = row_of(&screen, "A plain note line.");
+    assert!(actions < summary, "{screen}");
+    assert!(summary < tool, "{screen}");
+    assert!(tool < status, "{screen}");
+    assert!(status < note, "{screen}");
+    assert!(
+        screen.contains("demo") && screen.contains("Confirmed"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Tool: demo"), "{screen}");
+    assert!(!screen.contains("Status: Confirmed"), "{screen}");
+    let buffer = super::design_tests::buffer(&app, 100, 40);
+    super::design_tests::assert_style(&buffer, "Tool", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "demo", INK, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "Status", LABEL, Modifier::BOLD);
+    super::design_tests::assert_style(&buffer, "Confirmed", INK, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "Environment completed.", QUIET, Modifier::empty());
+    super::design_tests::assert_style(&buffer, "A plain note line.", QUIET, Modifier::empty());
+}
+
+#[test]
 fn installed_packages_finish_keeps_progress_scope_and_actions_rows() {
     let mut app = App::new(false);
     app.repository = Some("/synthetic/repo".into());
@@ -1515,7 +1684,7 @@ fn environment_run_message_keeps_progress_metadata_and_actions_rows() {
     assert_eq!(row_of(&finished, "Operation ID"), busy_operation);
     assert_eq!(row_of(&finished, "Repository"), busy_repository);
     assert_eq!(row_of(&finished, "Actions"), busy_actions);
-    assert!(row_of(&finished, "demo: Confirmed") > busy_actions);
+    assert!(row_of(&finished, "demo") > busy_actions);
 }
 
 #[test]
