@@ -127,7 +127,9 @@ pub struct Failure {
 pub struct Receipt {
     pub operation: &'static str,
     pub transaction_id: Option<String>,
+    pub summary: Option<String>,
     pub activity: Option<Activity>,
+    pub failed: bool,
 }
 fn batch_label(action: dort_core::batch::Action) -> &'static str {
     match action {
@@ -1023,6 +1025,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let mut lines = Vec::new();
         if let Some(id) = &receipt.transaction_id {
             lines.push(ui::metadata("Operation ID", id));
+        } else if let Some(summary) = &receipt.summary {
+            lines.extend(
+                super::views::safe(summary)
+                    .lines()
+                    .map(|line| Line::raw(line.to_owned())),
+            );
         } else {
             lines.push(Line::raw("Everything is up to date."));
         }
@@ -1030,7 +1038,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         append_actions(
             &mut lines,
             receipt.activity.as_ref(),
-            RenderState::Completed,
+            if receipt.failed {
+                RenderState::Failed
+            } else {
+                RenderState::Completed
+            },
         );
         if app.is_busy() {
             lines.push(Line::raw("Refreshing the repository view."));
@@ -1043,8 +1055,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 .activity
                 .as_ref()
                 .map_or(receipt.operation, |activity| activity.operation),
-            "Finished",
-            false,
+            if receipt.failed {
+                "Finished with a problem"
+            } else {
+                "Finished"
+            },
+            receipt.failed,
             lines,
         );
         ui::done(&app.hits);

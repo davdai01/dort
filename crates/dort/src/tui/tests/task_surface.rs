@@ -2,7 +2,7 @@
 use super::{
     actions::{Completion, Data, Output, Task},
     app::{App, Tab},
-    task_surfaces::{Activity, EventKey, LogEntry},
+    task_surfaces::{Activity, EventKey, LogEntry, Receipt},
     tests::render,
 };
 use crate::tui::appearance::{BLOCKER, HEADING, INK, SUCCESS};
@@ -971,6 +971,46 @@ fn event_label_combines_action_and_subject() {
     assert_eq!(label(Some("~/.tmux.conf")), "Create link ~/.tmux.conf");
     assert_eq!(label(Some("")), "Create link");
     assert_eq!(label(None), "Create link");
+}
+
+#[test]
+fn receipt_summary_escapes_and_failed_marks_last_action_failed() {
+    for failed in [false, true] {
+        let mut app = App::new(false);
+        let mut activity = Activity {
+            operation: "Close record",
+            scope: vec![],
+            log: vec![],
+            provider_inspection: false,
+        };
+        activity.record(LogEntry::from_work("Checking package manager", None));
+        activity.record(LogEntry::from_work("Saving record", None));
+        app.result.receipt = Some(Receipt {
+            operation: "Close record",
+            transaction_id: None,
+            summary: Some("First line\nSecond \u{1b}[31m".to_owned()),
+            activity: Some(activity),
+            failed,
+        });
+        app.result.visible = true;
+        let screen = render(&app, 100, 40);
+        assert!(screen.contains("Actions"), "{screen}");
+        assert!(
+            screen.contains("First line") && screen.contains("Second \\u{1b}[31m"),
+            "{screen}"
+        );
+        assert!(!screen.contains('\u{1b}'), "{screen}");
+        assert!(screen.contains("✓ Checking package manager"), "{screen}");
+        assert!(screen.contains("Enter Done"), "{screen}");
+        if failed {
+            assert!(screen.contains("Finished with a problem"), "{screen}");
+            assert!(screen.contains("× Saving record"), "{screen}");
+        } else {
+            assert!(screen.contains("Finished"), "{screen}");
+            assert!(!screen.contains("Finished with a problem"), "{screen}");
+            assert!(screen.contains("✓ Saving record"), "{screen}");
+        }
+    }
 }
 
 #[test]

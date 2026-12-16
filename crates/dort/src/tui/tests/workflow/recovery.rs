@@ -334,6 +334,9 @@ fn selected_schema_one_rollback_withdraws_source_into_private_storage() {
     let task = approve(&mut app);
     run_task(&mut app, &fixture, task);
     assert!(target.is_symlink());
+    if let Some(next) = key(&mut app, KeyCode::Enter) {
+        run_task(&mut app, &fixture, next);
+    }
     app.tab = crate::tui::app::Tab::Recovery;
     run_task(&mut app, &fixture, Task::History);
     key(&mut app, KeyCode::Char('2'));

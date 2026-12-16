@@ -182,6 +182,56 @@ pub(super) fn focus_form(app: &mut App) {
         );
     }
 }
+pub(super) fn perform(
+    app: &mut App,
+    task: super::actions::Task,
+    host: &dort_core::context::HostContext,
+    repository: Option<std::path::PathBuf>,
+) -> dort_core::Result<Output> {
+    let activity = super::task_surfaces::Activity::for_task(&task, app);
+    let entries = std::cell::RefCell::new(Vec::new());
+    let result = super::actions::perform_scoped_with_install_progress(
+        task,
+        host,
+        repository,
+        &[],
+        super::actions::ProgressObservers {
+            event: |event: &dort_core::adoption::Event| {
+                entries
+                    .borrow_mut()
+                    .push(super::task_surfaces::LogEntry::from_event(event));
+                Ok(())
+            },
+            install: |tool: &str, event: dort_core::tools::install::Event| {
+                entries
+                    .borrow_mut()
+                    .push(super::task_surfaces::LogEntry::from_install(tool, event));
+            },
+            step: |event: &dort_core::environment::StepEvent| {
+                entries
+                    .borrow_mut()
+                    .push(super::task_surfaces::LogEntry::from_step(event));
+                Ok(())
+            },
+            work: |label: &str, progress: Option<(usize, usize)>| {
+                entries
+                    .borrow_mut()
+                    .push(super::task_surfaces::LogEntry::from_work(
+                        label,
+                        progress.map(|(position, total)| dort_core::adoption::StepProgress {
+                            position,
+                            total,
+                        }),
+                    ));
+            },
+        },
+    );
+    app.activity = Some(activity);
+    for entry in entries.into_inner() {
+        app.activity.as_mut().unwrap().record(entry);
+    }
+    result
+}
 pub(super) fn render(app: &App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| views::draw(frame, app)).unwrap();

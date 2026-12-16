@@ -2,7 +2,7 @@ use super::{
     actions::{self, Task},
     shell::Action,
     tests::render,
-    tools_tests::{app, key, run},
+    tools_tests::{app, done, key, run},
 };
 use crate::services::declared_tools_tests::Fixture;
 use ratatui::crossterm::event::KeyCode;
@@ -27,6 +27,11 @@ fn inspect(f: &Fixture, app: &mut super::app::App) {
     let task = super::tests::approve_ready(app, 80, 24).unwrap();
     assert!(matches!(task, Task::ToolsInstalledInspect(_)));
     run(f, app, task);
+    let screen = render(app, 80, 24);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Reading "), "{screen}");
+    done(app);
 }
 #[test]
 fn npm_from_path_needs_no_repository_and_shows_actual_global_scope_without_install_authority() {
@@ -78,6 +83,8 @@ fi"#,
     let output = actions::perform_scoped(task, &f.host, None, &[], |_| Ok(())).unwrap();
     app.complete(Ok(output));
     assert_eq!(f.calls(), "PL");
+    assert!(render(&app, 120, 32).contains("Finished"));
+    done(&mut app);
     let current = app.tools_view.installed.current.as_ref().unwrap();
     let scope = &current.reports[0].provider.description;
     assert_eq!(scope.query, Query::NpmGlobals);
@@ -113,6 +120,8 @@ fi"#,
     let output = actions::perform_scoped(task, &f.host, None, &[], |_| Ok(())).unwrap();
     app.complete(Ok(output));
     assert!(app.tools_view.installed.rows().is_empty());
+    assert!(render(&app, 120, 32).contains("Finished"));
+    done(&mut app);
     let text = render(&app, 140, 40);
     assert!(
         text.contains("unavailable")
@@ -139,6 +148,9 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
     let task = super::tests::approve_ready(&mut app, 80, 24).unwrap();
     run(&f, &mut app, task);
     assert_eq!(f.calls(), "Q");
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("Finished") && screen.contains("Actions"));
+    done(&mut app);
     assert_eq!(app.tools_view.installed.rows().len(), 1);
     assert!(
         render(&app, 80, 24)
@@ -175,7 +187,10 @@ fn current_inspection_details_and_prefilled_add_have_separate_approvals_and_no_r
         "{:?}",
         app.error
     );
-    assert!(!app.tools_view.installed.details && !app.result.visible);
+    assert!(!app.tools_view.installed.details && app.result.visible);
+    let receipt = render(&app, 80, 24);
+    assert!(receipt.contains("Finished"), "{receipt}");
+    done(&mut app);
     for (width, height) in [(48, 14), (80, 24), (140, 40)] {
         let screen = render(&app, width, height);
         assert!(
@@ -273,6 +288,8 @@ esac"#,
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run(&f, &mut app, task);
     assert!(execute_approved(&f, &mut app).is_none());
+    assert!(render(&app, 120, 32).contains("Finished"));
+    done(&mut app);
     let screen = render(&app, 120, 32);
     assert!(
         screen
@@ -351,6 +368,8 @@ fn changed_manifest_falls_back_to_refresh_without_reinspecting_packages() {
     run(&f, &mut app, task);
     let refresh = execute_approved(&f, &mut app).unwrap();
     run(&f, &mut app, refresh);
+    assert!(render(&app, 120, 32).contains("Finished"));
+    done(&mut app);
     let screen = render(&app, 120, 32);
     assert!(
         screen

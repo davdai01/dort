@@ -5,7 +5,7 @@ use super::{
     tests::{click_label, render},
     tools_install::Mode,
     tools_provider_fixture::{checked, fixture},
-    tools_tests::{app, check, key, run},
+    tools_tests::{app, check, done, key, run},
 };
 use crate::services::{declared_tools_tests::Fixture, installation};
 use dort_core::{model::Provider, state::WriterLock, tools::install};
@@ -31,6 +31,10 @@ fn configure_npm(f: &Fixture, app: &mut App) {
     app.tools_view.settings.fields[3] = f.host.home.join("globals").display().to_string().into();
     let task = key(app, KeyCode::Enter).unwrap();
     run(f, app, task);
+    let screen = render(app, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    done(app);
     assert!(
         f.calls().is_empty(),
         "Necessary npm destination settings are process-free"
@@ -181,6 +185,12 @@ fn known_history_scope_closes_only_after_one_fresh_review_and_never_reinstalls()
         let task = super::tests::approve_ready(&mut app, 80, 24).unwrap();
         assert!(matches!(task, Task::ToolClose(_)));
         run(&f, &mut app, task);
+        let screen = render(&app, 100, 30);
+        assert!(screen.contains("Finished"), "{screen}");
+        assert!(screen.contains("Actions"), "{screen}");
+        assert!(screen.contains("Checking package manager"), "{screen}");
+        assert!(screen.contains("Record checked."), "{screen}");
+        done(&mut app);
         let attempts = install::diagnose(&f.host).unwrap();
         assert!(!attempts[0].unresolved && attempts[0].explicitly_closed);
         assert_eq!(attempts.len(), 1);
@@ -271,8 +281,13 @@ fn damaged_history_asks_only_necessary_scope_values_retains_drafts_and_respects_
         app.dry_run = false;
         let task = super::tests::approve_ready(&mut app, 80, 24).unwrap();
         run(&f, &mut app, task);
+        let screen = render(&app, 100, 30);
+        assert!(screen.contains("Finished"), "{screen}");
+        assert!(screen.contains("Actions"), "{screen}");
+        assert!(screen.contains("Checking package manager"), "{screen}");
         assert!(install::diagnose(&f.host).unwrap()[0].explicitly_closed);
         assert!(!f.host.home.join("installed").exists());
+        done(&mut app);
     }
 }
 #[test]

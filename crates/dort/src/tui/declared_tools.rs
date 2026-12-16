@@ -146,6 +146,7 @@ pub fn key(app: &mut App, key: KeyEvent) -> Option<Option<Task>> {
         match code {
             KeyCode::Enter | KeyCode::Esc => {
                 state.standalone_result = None;
+                state.activity = None;
                 app.details_scroll = 0;
             }
             _ => scroll(app, code),
@@ -564,6 +565,7 @@ fn result(frame: &mut Frame, area: Rect, app: &App) -> bool {
         for issue in &checked.needs_setup {
             lines.push(ui::metadata(&issue.tool, &issue.reason));
         }
+        let _ = append_actions(&mut lines, state.activity.as_ref(), RenderState::Completed);
         ui::reader::Reader::new(&app.hits)
             .with_wheel(super::input::Wheel::Tools)
             .report(

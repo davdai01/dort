@@ -28,7 +28,7 @@ impl Fixture {
         Self { _temp: temp, host }
     }
     fn finish(&self, app: &mut App, task: Task) -> Option<Task> {
-        let output = actions::perform(task, &self.host, None, |_| Ok(())).unwrap();
+        let output = super::tests::perform(app, task, &self.host, None).unwrap();
         app.complete(Ok(output))
     }
     fn app(&self, dry: bool) -> App {
@@ -50,6 +50,20 @@ fn action(app: &mut App, query: &str) -> Task {
 fn approve(app: &mut App) -> Task {
     super::tests::approve_ready(app, 100, 30).expect("one explicit preview approval")
 }
+fn finish_ignore(f: &Fixture, app: &mut App, task: Task) {
+    assert!(f.finish(app, task).is_none());
+    let screen = render(app, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Saving discovery preferences"), "{screen}");
+    assert!(
+        screen.contains("Discovery preferences saved. Discovery refreshes after Done."),
+        "{screen}"
+    );
+    let refresh = key(app, KeyCode::Enter).expect("Done requests discovery");
+    assert!(matches!(refresh, Task::Discover));
+    f.finish(app, refresh);
+}
 #[test]
 fn ignore_folder_confirm_refresh_manage_and_unignore_are_complete_tui_workflows() {
     let f = Fixture::new();
@@ -61,9 +75,7 @@ fn ignore_folder_confirm_refresh_manage_and_unignore_are_complete_tui_workflows(
     assert!(app.preview.as_ref().unwrap().text.contains(".tool"));
     assert!(render(&app, 100, 30).contains("Ignore discovery path"));
     let task = approve(&mut app);
-    let refresh = f.finish(&mut app, task).unwrap();
-    assert!(matches!(refresh, Task::Discover));
-    f.finish(&mut app, refresh);
+    finish_ignore(&f, &mut app, task);
     assert_eq!(Rules::load(&f.host).unwrap().paths().count(), 1);
     assert!(
         app.discovery
@@ -90,8 +102,7 @@ fn ignore_folder_confirm_refresh_manage_and_unignore_are_complete_tui_workflows(
             .contains("Unignore discovery path")
     );
     let task = approve(&mut app);
-    let refresh = f.finish(&mut app, task).unwrap();
-    f.finish(&mut app, refresh);
+    finish_ignore(&f, &mut app, task);
     assert_eq!(Rules::load(&f.host).unwrap().paths().count(), 0);
     assert!(
         app.discovery
@@ -199,8 +210,7 @@ fn visible_ignore_controls_mouse_and_keyboard_work_at_all_supported_sizes() {
             .unwrap();
         f.finish(&mut app, task);
         let task = approve(&mut app);
-        let task = f.finish(&mut app, task).unwrap();
-        f.finish(&mut app, task);
+        finish_ignore(&f, &mut app, task);
         app.resize(w, h);
         render(&app, w, h);
         let (column, row) = super::tests::target_position(&app, w, h, |target| {
@@ -234,8 +244,7 @@ fn visible_ignore_controls_mouse_and_keyboard_work_at_all_supported_sizes() {
         let task = key(&mut app, KeyCode::Char('u')).unwrap();
         f.finish(&mut app, task);
         let task = approve(&mut app);
-        let task = f.finish(&mut app, task).unwrap();
-        f.finish(&mut app, task);
+        finish_ignore(&f, &mut app, task);
         assert_eq!(Rules::load(&f.host).unwrap().paths().count(), 0);
         assert_eq!(
             fs::read_to_string(f.host.home.join(".tool/sub/config")).unwrap(),
@@ -275,8 +284,7 @@ fn help_retains_real_preview_confirmation_and_shrink_still_clears_approval() {
     key(&mut app, KeyCode::Esc);
     assert!(!f.host.config_dir.exists() && !f.host.state_dir.exists());
     let task = approve(&mut app); // fresh input, real opaque core preview retained
-    let refresh = f.finish(&mut app, task).unwrap();
-    f.finish(&mut app, refresh);
+    finish_ignore(&f, &mut app, task);
     assert_eq!(Rules::load(&f.host).unwrap().paths().count(), 1);
 }
 #[test]
@@ -334,8 +342,7 @@ fn ignored_paths_enter_reads_the_path_and_u_unignores_at_narrow_and_wide_sizes()
         let task = action(&mut app, "Ignore selected");
         f.finish(&mut app, task);
         let task = approve(&mut app);
-        let refresh = f.finish(&mut app, task).unwrap();
-        f.finish(&mut app, refresh);
+        finish_ignore(&f, &mut app, task);
         let task = app.activate(shell::Action::ManageIgnored).unwrap();
         f.finish(&mut app, task);
         let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), w, h);

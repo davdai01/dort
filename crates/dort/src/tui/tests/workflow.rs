@@ -377,10 +377,9 @@ fn onboarding_app(fixture: &Fixture, dry_run: bool) -> App {
     app
 }
 fn run_task(app: &mut App, fixture: &Fixture, task: Task) -> Option<Task> {
-    app.activity = Some(super::task_surfaces::Activity::for_task(&task, app));
     app.start(super::writes(&task));
-    let result =
-        actions::perform_scoped(task, &fixture.host, app.repository.clone(), &[], |_| Ok(()));
+    let repository = app.repository.clone();
+    let result = super::tests::perform(app, task, &fixture.host, repository);
     app.complete_task(result)
 }
 
@@ -910,7 +909,13 @@ fn adoption_retains_all_input_through_missing_repository_picker_and_attachment()
     };
     assert_observation_parity(plan, &expected);
     let task = approve(&mut app);
-    if let Some(discover) = run_task(&mut app, &fixture, task) {
+    assert!(run_task(&mut app, &fixture, task).is_none());
+    let screen = render(&app, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Saving change plan"), "{screen}");
+    let next = key(&mut app, KeyCode::Enter);
+    if let Some(discover) = next {
         assert!(matches!(discover, Task::Discover));
         assert!(run_task(&mut app, &fixture, discover).is_none());
     }

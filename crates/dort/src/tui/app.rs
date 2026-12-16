@@ -46,6 +46,7 @@ enum ResultNext {
     Repair(PathBuf),
     Attach,
     RecoverRun,
+    Discover,
 }
 
 #[derive(Default)]
@@ -668,6 +669,10 @@ impl App {
         match self.result.next {
             Some(ResultNext::Repair(_)) => self.activate(Action::RepairClone),
             Some(ResultNext::Attach) => self.activate(Action::AttachRepaired),
+            Some(ResultNext::Discover) => {
+                self.result.next = None;
+                Some(Task::Discover)
+            }
             _ => {
                 self.result.next = None;
                 None

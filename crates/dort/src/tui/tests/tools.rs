@@ -1,6 +1,6 @@
 //! Declaration-led Tools: stable navigation and process-free, necessary settings.
 use super::{
-    actions::{self, Task},
+    actions::Task,
     app::{App, Tab},
     shell::Action,
     tests::render,
@@ -13,11 +13,20 @@ pub(super) fn key(app: &mut App, code: KeyCode) -> Option<Task> {
     app.key(KeyEvent::new(code, KeyModifiers::NONE), 80, 24)
 }
 pub(super) fn run(f: &Fixture, app: &mut App, task: Task) {
-    app.start(super::writes(&task));
-    let output = actions::perform_scoped(task, &f.host, app.repository.clone(), &[], |_| Ok(()));
+    let writing = super::writes(&task);
+    app.start(writing);
+    let repository = app.repository.clone();
+    let output = super::tests::perform(app, task, &f.host, repository);
     if let Some(refresh) = app.complete_task(output) {
         run(f, app, refresh);
     }
+}
+pub(super) fn done(app: &mut App) {
+    let screen = render(app, 80, 24);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Enter Done"), "{screen}");
+    assert!(key(app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
 }
 pub(super) fn app(f: &Fixture, dry: bool) -> App {
     let mut app = App::new(dry);
@@ -39,6 +48,11 @@ pub(super) fn check(f: &Fixture, app: &mut App) {
     let task = super::tests::approve_ready(app, 80, 24).unwrap();
     assert!(matches!(task, Task::ToolsCheck(_)));
     run(f, app, task);
+    let screen = render(app, 80, 24);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Checking "), "{screen}");
+    done(app);
 }
 pub(super) fn settings(f: &Fixture, app: &mut App) {
     if !app.tools_view.declared_details {
@@ -118,7 +132,13 @@ fn saved_paths_survive_restart_and_are_scoped_to_one_manifest_and_tool() {
     first.tools_view.settings.fields[0] = custom.display().to_string().into();
     let task = key(&mut first, KeyCode::Enter).unwrap();
     run(&f, &mut first, task);
+    let screen = render(&first, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Checking tool settings"), "{screen}");
     assert!(!first.tools_view.settings_open && first.tools_view.declared_details);
+    done(&mut first);
+    assert!(render(&first, 100, 30).contains("Declared tools"));
     assert_ne!(fs::read(&config).unwrap(), before);
     assert_eq!(fs::read(f.repo.join("dort.toml")).unwrap(), manifest);
     assert!(f.calls().is_empty());
@@ -184,6 +204,12 @@ fn dry_run_validates_settings_without_writing_configuration_or_running_a_manager
     assert!(render(&dry, 100, 30).contains("Validate paths"));
     let task = key(&mut dry, KeyCode::Enter).unwrap();
     run(&f, &mut dry, task);
+    let screen = render(&dry, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Checking tool settings"), "{screen}");
+    assert!(dry.tools_view.settings_open);
+    done(&mut dry);
     assert!(dry.tools_view.settings_open);
     assert_eq!(fs::read(&config).unwrap(), before);
     assert!(f.calls().is_empty());
@@ -223,10 +249,13 @@ fn standalone_check_reviews_an_exact_file_and_cannot_feed_installs() {
     assert_eq!(fs::read(f.host.local_config_path()).unwrap(), config);
     let result = render(&ui, 120, 32);
     assert!(result.contains("standalone-tool") && result.contains("Missing"));
+    assert!(result.contains("Actions"), "{result}");
+    assert!(result.contains("✓ Checking Homebrew"), "{result}");
     assert!(ui.tools_view.declared.checked.is_none());
     let checked = ui.tools_view.declared.standalone_result.as_ref().unwrap();
     assert!(checked.prepare_missing(&f.host).is_err());
     key(&mut ui, KeyCode::Enter);
+    assert!(ui.tools_view.declared.activity.is_none());
     assert!(key(&mut ui, KeyCode::Char('i')).is_none());
     assert_eq!(f.calls(), "Q");
 }
@@ -303,6 +332,8 @@ fn accepted_settings_invalidate_old_results_and_late_detection_never_reopens_pag
     settings(&f, &mut app);
     let task = key(&mut app, KeyCode::Enter).unwrap();
     run(&f, &mut app, task);
+    assert!(render(&app, 100, 30).contains("Finished"));
+    done(&mut app);
     assert!(app.tools_view.declared.checked.is_none());
     assert_eq!(f.calls(), "Q");
     let Some(Task::ToolsSettingsDetect { tool, mut inputs }) = key(&mut app, KeyCode::Char('s'))
@@ -372,4 +403,30 @@ fn tool_keys_have_no_snapshot_pages_numbered_tasks_or_f3_mode_switches() {
         assert!(text.lines().last().unwrap().contains("F1 Help"));
     }
     assert!(f.calls().is_empty());
+}
+#[test]
+fn checked_tools_final_screen_keeps_actions_log_and_done_reveals_declared_state() {
+    let f = Fixture::new();
+    let mut app = app(&f, false);
+    let Some(Task::ToolsCheckPrepare(mut input)) = key(&mut app, KeyCode::Char('C')) else {
+        panic!("Check action")
+    };
+    input.search_dirs = vec![f.bin.clone()];
+    run(&f, &mut app, Task::ToolsCheckPrepare(input));
+    let task = super::tests::approve_ready(&mut app, 80, 24).unwrap();
+    run(&f, &mut app, task);
+    let screen = render(&app, 100, 40);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("✓ Checking Homebrew"), "{screen}");
+    assert!(
+        screen.contains("Declared tools checked. Select a tool for details, or Install missing."),
+        "{screen}"
+    );
+    assert!(app.tools_view.declared.checked.is_some());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
+    assert!(app.tools_view.declared.checked.is_some());
+    assert_eq!(app.tools_view.declared.row_status("a"), "Missing");
+    assert!(render(&app, 100, 40).contains("Missing"));
 }

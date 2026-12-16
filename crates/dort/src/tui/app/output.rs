@@ -10,6 +10,27 @@ mod files;
 mod repository;
 
 impl App {
+    fn show_result(
+        &mut self,
+        operation: &'static str,
+        summary: String,
+        activity: Option<Activity>,
+        failed: bool,
+    ) {
+        self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
+            operation,
+            transaction_id: None,
+            summary: Some(summary),
+            activity,
+            failed,
+        });
+        self.result.message = None;
+        self.result.activity = None;
+        self.result.activity_failed = false;
+        self.result.visible = true;
+        self.details_scroll = 0;
+    }
+
     pub(super) fn complete_foreground(&mut self, result: Result<Output, String>) -> Option<Task> {
         let (result, recovery) = match result {
             Ok(Output::RecoveryRequired(blocker)) => (Err(blocker.to_string()), Some(blocker)),
@@ -37,9 +58,9 @@ impl App {
             Ok(Output::ToolsInstalledPreview(preview)) => {
                 self.accept_tools_installed_preview(preview)
             }
-            Ok(Output::ToolsInstalled(current)) => self.accept_tools_installed(current),
+            Ok(Output::ToolsInstalled(current)) => self.accept_tools_installed(current, activity),
             Ok(Output::ToolsCheckPreview(preview)) => self.accept_tools_check_preview(preview),
-            Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked),
+            Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked, activity),
             Ok(Output::ToolsMissingPreview(preview)) => self.accept_tools_missing_preview(preview),
             Ok(Output::ToolsMissingInstalled(installed)) => {
                 self.accept_tools_missing_installed(installed, activity)
@@ -127,12 +148,12 @@ impl App {
             Ok(Output::HostValues(values)) => self.accept_host_values(values),
             Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),
             Ok(Output::ToolClosePreview(preview)) => self.accept_tool_close_preview(preview),
-            Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result),
+            Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result, activity),
             Ok(Output::ToolsSettingsDetected(editor)) => {
                 self.accept_tools_settings_detected(editor)
             }
             Ok(Output::ToolsSettingsSaved { preview_only }) => {
-                self.accept_tools_settings_saved(preview_only)
+                self.accept_tools_settings_saved(preview_only, activity)
             }
             Ok(Output::ToolSettingsRejected(text)) => {
                 self.tools_view.settings.error = Some(text);
@@ -270,9 +291,19 @@ impl App {
     pub(super) fn accept_tools_installed(
         &mut self,
         current: crate::services::installed_tools::Current,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.installed_open && !self.should_quit() {
             self.tools_view.installed.completed(current);
+            let operation = activity
+                .as_ref()
+                .map_or("Inspect installed packages", |a| a.operation);
+            self.show_result(
+                operation,
+                "Installed packages read.".to_owned(),
+                activity,
+                false,
+            );
         }
 
         None
@@ -298,18 +329,24 @@ impl App {
     pub(super) fn accept_tools_checked(
         &mut self,
         checked: crate::services::declared_tools::Checked,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.landing() {
             if checked.standalone() {
                 self.tools_view.declared.standalone_result = Some(checked);
+                self.tools_view.declared.activity = activity;
                 self.details_scroll = 0;
                 self.status =
                     "Standalone check complete. The current repository is unchanged.".into();
                 return None;
             }
+            let operation = activity
+                .as_ref()
+                .map_or("Check declared tools", |a| a.operation);
             self.tools_view.declared.accept_checked(checked);
-            self.status =
-                "Declared tools checked. Select a tool for details, or Install missing.".into();
+            let summary = "Declared tools checked. Select a tool for details, or Install missing.";
+            self.status = summary.into();
+            self.show_result(operation, summary.to_owned(), activity, false);
         }
 
         None
@@ -435,10 +472,18 @@ impl App {
     pub(super) fn accept_tool_closed(
         &mut self,
         result: std::result::Result<dort_core::tools::install::Attempt, String>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
+        let failed = result.is_err();
         self.tools_view.installation.closed(result);
-        self.status =
-            "Record checked. Closing does not retry, repair or roll back an install.".into();
+        let summary = "Record checked. Closing does not retry, repair or roll back an install.";
+        self.status = summary.into();
+        let operation = activity
+            .as_ref()
+            .map_or("Check package manager and close an unchanged record", |a| {
+                a.operation
+            });
+        self.show_result(operation, summary.to_owned(), activity, failed);
 
         None
     }
@@ -454,14 +499,25 @@ impl App {
         None
     }
 
-    pub(super) fn accept_tools_settings_saved(&mut self, preview_only: bool) -> Option<Task> {
+    pub(super) fn accept_tools_settings_saved(
+        &mut self,
+        preview_only: bool,
+        activity: Option<Activity>,
+    ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.settings_open && !self.should_quit() {
-            if preview_only {
-                self.status = "Paths validated. Dry run did not save settings.".into();
+            let summary = if preview_only {
+                "Paths validated. Dry run did not save settings."
             } else {
                 self.tools_view.settings_saved();
-                self.status = "Host settings saved. Run Check installed.".into();
-            }
+                "Host settings saved. Run Check installed."
+            };
+            self.status = summary.into();
+            let operation = activity
+                .as_ref()
+                .map_or("Save host-local tool settings (no execution)", |a| {
+                    a.operation
+                });
+            self.show_result(operation, summary.to_owned(), activity, false);
         }
         None
     }
@@ -826,7 +882,6 @@ impl App {
         activity: Option<crate::tui::task_surfaces::Activity>,
     ) -> Option<Task> {
         use crate::tui::actions::Update;
-        let mut returned_to_installed = false;
         let mut discovery_updated = false;
         let mappings_changed = matches!(completion.update, Update::Mappings);
         let updated = match completion.update {
@@ -859,7 +914,7 @@ impl App {
             }
             Update::Tools(outcome) => {
                 self.form_focus = None;
-                returned_to_installed = self.tools_view.declaration_finished();
+                self.tools_view.declaration_finished();
                 if outcome.applied.is_some() {
                     self.tools_view.declared.invalidate();
                 }
@@ -879,9 +934,13 @@ impl App {
             self.files_page = FilesPage::Discover;
             self.inventory.details = false;
             self.status = "Discovery preferences saved. Refreshing discovery; undo in Actions > Manage ignored paths.".into();
-            if !self.should_quit() {
-                return Some(Task::Discover);
-            }
+            self.show_result(
+                "Discovery preferences",
+                "Discovery preferences saved. Discovery refreshes after Done.".to_owned(),
+                activity.or_else(|| self.reviewed_activity.clone()),
+                false,
+            );
+            self.result.next = Some(ResultNext::Discover);
             return None;
         }
         let mut local_input_note = "";
@@ -899,9 +958,11 @@ impl App {
         self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
             operation: completion.operation,
             transaction_id: completion.transaction_id.clone(),
+            summary: None,
             activity: activity.or_else(|| self.reviewed_activity.clone()),
+            failed: false,
         });
-        self.result.visible = !returned_to_installed;
+        self.result.visible = true;
         self.details_scroll = 0;
         if let Some(editor) = &mut self.batch_editor {
             editor.open = false;
@@ -957,7 +1018,6 @@ impl App {
             self.rediscovering_after_adoption = true;
             self.tab = Tab::Files;
             self.files_page = FilesPage::Discover;
-            self.result.visible = false;
             self.inventory.details = false;
             self.inventory.candidate_marks.clear();
             self.inventory.candidate_mark_revision =
@@ -974,7 +1034,8 @@ impl App {
             self.status = "Adoption completed. Discover refreshed.".into();
             None
         } else if adopted {
-            Some(Task::Discover)
+            self.result.next = Some(ResultNext::Discover);
+            None
         } else {
             None
         }
