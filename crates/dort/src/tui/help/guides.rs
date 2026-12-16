@@ -270,11 +270,6 @@ impl Topic {
                     "Use the results" => "The results describe this manifest only. They cannot be used for Install missing.",
                 )
             }
-            Self::StandaloneToolResults => {
-                guide!("Standalone check results", "Read the status next to each selected tool. Installed means the package manager reports it. Missing, Version differs and Couldn't check tell you where to look next.";
-                    "Continue" => "Choose Done to go back. To prepare installs, choose a repository and run Check installed on its Declared tools page.",
-                )
-            }
             Self::InstallReview => {
                 guide!("Review missing installs", "Read the exact list of eligible tools and the package manager commands Dort will run. Check the package names and versions before choosing whether to install.";
                     "Before you approve" => "Installers can change global packages and run package code. Dort installs in the listed order and stops on the first failure. Earlier installs stay in place.",
@@ -284,11 +279,6 @@ impl Topic {
             Self::InstallBlocked => {
                 guide!("Installation needs attention", "No tools are ready to install from this review. Read the reason and next step for each blocked tool.";
                     "Start a new review" => "Go back, fix the listed issues and use Check installed again before requesting another install review.",
-                )
-            }
-            Self::InstallResults => {
-                guide!("Install results", "Read Outcome, Package and Command for each tool. Not started names the tools left after a failure. Earlier installs stay in place.";
-                    "Continue" => "Choose Done. Run Check installed again before another install. Use History to inspect an installation record if the result shows one.",
                 )
             }
             Self::InstalledReview => {
@@ -548,7 +538,7 @@ impl Topic {
                 )
             }
             Self::Task => {
-                guide!("Work in progress", "Read the current step and wait for its result. Dort reports completed steps when it knows them. There is no estimated percentage.";
+                guide!("Work in progress", "Read the streamed action log and wait for its result. Dort lists each step as it runs and shows a progress bar when the total is known. There is no estimated time.";
                     "If you need to exit" => "An approved write runs to completion. An exit request waits for the active worker. Read the result before trying the operation again.",
                 )
             }

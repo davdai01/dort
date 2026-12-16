@@ -377,10 +377,9 @@ fn onboarding_app(fixture: &Fixture, dry_run: bool) -> App {
     app
 }
 fn run_task(app: &mut App, fixture: &Fixture, task: Task) -> Option<Task> {
-    app.activity = Some(super::task_surfaces::Activity::for_task(&task, app));
     app.start(super::writes(&task));
-    let result =
-        actions::perform_scoped(task, &fixture.host, app.repository.clone(), &[], |_| Ok(()));
+    let repository = app.repository.clone();
+    let result = super::tests::perform(app, task, &fixture.host, repository);
     app.complete_task(result)
 }
 
@@ -910,7 +909,13 @@ fn adoption_retains_all_input_through_missing_repository_picker_and_attachment()
     };
     assert_observation_parity(plan, &expected);
     let task = approve(&mut app);
-    if let Some(discover) = run_task(&mut app, &fixture, task) {
+    assert!(run_task(&mut app, &fixture, task).is_none());
+    let screen = render(&app, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Saving change plan"), "{screen}");
+    let next = key(&mut app, KeyCode::Enter);
+    if let Some(discover) = next {
         assert!(matches!(discover, Task::Discover));
         assert!(run_task(&mut app, &fixture, discover).is_none());
     }
@@ -1014,6 +1019,18 @@ fn standalone_check_is_independent_and_preserves_path_profile_drafts_on_errors()
             .unwrap()
             .contains("choices")
     ); // CLI JSON unchanged
+    assert!(app.result.visible);
+    let finished = super::tests::render(&app, 160, 40);
+    assert!(finished.contains("Check manifest"), "{finished}");
+    assert!(finished.contains("Finished"), "{finished}");
+    assert!(finished.contains("Actions"), "{finished}");
+    assert!(finished.contains("Enter Done"), "{finished}");
+    assert!(
+        finished.contains("Scope: standalone manifest."),
+        "{finished}"
+    );
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
     let screen = super::tests::render(&app, 160, 40);
     assert!(screen.contains("standalone manifest") && screen.contains("Tool dependency order"));
     key(&mut app, KeyCode::Char('v'));
@@ -1299,6 +1316,9 @@ fn structural_check_reports_dependencies_and_capability_limits_without_observing
     assert!(!report.filesystem_and_tools_inspected);
     let mut app = App::new(false);
     app.complete(Ok(output));
+    assert!(app.result.visible);
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
     let screen = super::tests::render(&app, 160, 40);
     assert!(screen.contains("Declarations are valid"));
     assert!(screen.contains("generated file"), "{screen}");
@@ -1428,6 +1448,96 @@ fn mapping_refresh_observes_new_files_and_keeps_unrelated_status_until_explicit_
 }
 
 #[test]
+fn repository_load_history_and_diagnostics_stream_phases() {
+    let f = Fixture::new(true);
+    let mut labels = Vec::new();
+    actions::load_scoped_with_progress(&f.host, Some(&f.root), &[], |label| labels.push(label))
+        .unwrap();
+    assert_eq!(
+        labels,
+        [
+            "Reading declarations",
+            "Checking files",
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    let work = |task: Task| {
+        let labels = std::cell::RefCell::new(Vec::new());
+        actions::perform_scoped_with_install_progress(
+            task,
+            &f.host,
+            Some(f.root.clone()),
+            &[],
+            actions::ProgressObservers {
+                event: |_: &dort_core::adoption::Event| Ok(()),
+                install: |_: &str, _: dort_core::tools::install::Event| {},
+                step: |_: &dort_core::environment::StepEvent| Ok(()),
+                work: |label: &str, _: Option<(usize, usize)>| {
+                    labels.borrow_mut().push(label.to_owned())
+                },
+            },
+        )
+        .unwrap();
+        labels.into_inner()
+    };
+    assert_eq!(
+        work(Task::History),
+        [
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    assert_eq!(
+        work(Task::Diagnostics),
+        ["Checking Dort setup", "Checking operation history"]
+    );
+    assert_eq!(
+        work(Task::Refresh),
+        [
+            "Reading declarations",
+            "Checking files",
+            "Checking operation history",
+            "Checking recovery actions",
+            "Reading environment runs"
+        ]
+    );
+    let old = actions::load(&f.host, Some(&f.root)).unwrap();
+    let data = actions::load(&f.host, Some(&f.root)).unwrap();
+    let Task::RefreshMappings(previous) = data.refresh_mappings() else {
+        panic!("expected mapping refresh task")
+    };
+    let output = previous.refresh(&f.host, Some(&f.root), &[]).unwrap();
+    assert!(matches!(output, Output::Mappings(..)));
+    let Task::RefreshMappings(previous) = old.refresh_mappings() else {
+        panic!("expected mapping refresh task")
+    };
+    fs::write(f.root.join("second"), "second\n").unwrap();
+    let path = f.root.join("dort.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!(
+            "{manifest}\n[[files]]\nid='added'\nsource='second'\ntarget='~/.added'\nmode='link'\n"
+        ),
+    )
+    .unwrap();
+    let labels = std::cell::RefCell::new(Vec::new());
+    let output = previous
+        .refresh_with_progress(&f.host, Some(&f.root), &[], |label| {
+            labels.borrow_mut().push(label.to_owned())
+        })
+        .unwrap();
+    assert!(matches!(output, Output::Mappings(..)));
+    assert_eq!(
+        labels.into_inner(),
+        ["Reading declarations", "Checking files"]
+    );
+}
+
+#[test]
 fn create_profile_and_map_existing_repository_file_without_deploying() {
     use super::tests::click_label;
     let fixture = Fixture::new(true);
@@ -1438,7 +1548,28 @@ fn create_profile_and_map_existing_repository_file_without_deploying() {
         let read = key(app, KeyCode::Enter).unwrap();
         run_task(app, &fixture, read);
         let write = super::tests::approve_ready(app, 80, 24).unwrap();
-        if let Some(refresh) = run_task(app, &fixture, write) {
+        let refresh = run_task(app, &fixture, write);
+        let labels: Vec<_> = app
+            .result
+            .receipt
+            .as_ref()
+            .expect("manifest receipt")
+            .activity
+            .as_ref()
+            .expect("manifest activity")
+            .log
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Checking operation history",
+                "Saving dort.toml",
+                "Checking saved backups"
+            ]
+        );
+        if let Some(refresh) = refresh {
             run_task(app, &fixture, refresh);
         }
         key(app, KeyCode::Esc);

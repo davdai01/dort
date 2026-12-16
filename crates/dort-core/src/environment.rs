@@ -11,7 +11,7 @@ use crate::{
     tools::{VersionMatch, VersionPolicy, binaries, inspection, install, planning},
 };
 mod run;
-pub use run::{AbandonApproval, AbandonPreview, Approval, Run};
+pub use run::{AbandonApproval, AbandonPreview, Approval, Run, StepEvent};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},

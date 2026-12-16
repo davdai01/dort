@@ -6,50 +6,109 @@ use super::{
     input::{Target, Wheel},
 };
 use dort_core::{
-    adoption::{Boundary, Event},
+    adoption::{Boundary, Event, StepProgress},
+    environment::{Item, StepEvent},
     planner::Request,
 };
 use ratatui::{
     Frame,
     layout::Rect,
-    text::{Line, Text},
+    text::{Line, Span, Text},
     widgets::Paragraph,
 };
 
-#[derive(Clone)]
-pub struct Progress {
-    pub installation: bool,
-    pub transaction_id: String,
-    pub boundary: &'static str,
-    pub sequence: usize,
+const INSTALL_TOTAL: usize = 6;
+const INSTALL_STEPS: [&str; INSTALL_TOTAL] = [
+    "Checking the selected tools",
+    "Checking package managers",
+    "Saving install record",
+    "Installing package · 10-minute limit",
+    "Checking package and command details",
+    "Saving result",
+];
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventKey {
+    InstallStep {
+        tool: String,
+        position: usize,
+    },
+    Transaction {
+        transaction_id: String,
+        sequence: usize,
+        boundary: Boundary,
+    },
+    EnvironmentStep(usize),
+    Work {
+        label: String,
+        position: usize,
+    },
 }
-impl Progress {
-    pub fn from_install(event: dort_core::tools::install::Event) -> Self {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogEntry {
+    pub key: EventKey,
+    pub label: String,
+    pub progress: Option<StepProgress>,
+}
+impl LogEntry {
+    pub fn from_install(tool: &str, event: dort_core::tools::install::Event) -> Self {
         use dort_core::tools::install::Event::*;
-        let (boundary, sequence) = match event {
-            FreshValidation => ("Checking the selected tools", 1),
-            FreshInspection => ("Checking package managers", 2),
-            IntentDurable => ("Saving install record", 3),
-            Installing => ("Installing package · 10-minute limit", 4),
-            PostInspection => ("Checking package and command details", 5),
-            OutcomeDurable => ("Saving result", 6),
+        let position = match event {
+            FreshValidation => 1,
+            FreshInspection => 2,
+            IntentDurable => 3,
+            Installing => 4,
+            PostInspection => 5,
+            OutcomeDurable => 6,
         };
         Self {
-            installation: true,
-            transaction_id: String::new(),
-            boundary,
-            sequence,
+            key: EventKey::InstallStep {
+                tool: tool.to_owned(),
+                position,
+            },
+            label: INSTALL_STEPS[position - 1].to_owned(),
+            progress: Some(StepProgress {
+                position,
+                total: INSTALL_TOTAL,
+            }),
         }
     }
     pub fn from_event(event: &Event) -> Self {
+        let label = match event.subject.as_deref() {
+            Some(subject) if !subject.is_empty() => format!("{} {subject}", event.action),
+            _ => event.action.to_owned(),
+        };
         Self {
-            installation: false,
-            transaction_id: event.transaction_id.clone(),
-            boundary: match event.boundary {
-                Boundary::Checkpoint => "Saving recovery information",
-                Boundary::Mutation => "Making changes",
+            key: EventKey::Transaction {
+                transaction_id: event.transaction_id.clone(),
+                sequence: event.sequence,
+                boundary: event.boundary,
             },
-            sequence: event.sequence,
+            label,
+            progress: event.progress,
+        }
+    }
+    pub fn from_step(event: &StepEvent) -> Self {
+        let label = match &event.item {
+            Item::Tool(id) => format!("Install or confirm tool {id}"),
+            Item::File(id) => format!("Apply file change {id}"),
+        };
+        Self {
+            key: EventKey::EnvironmentStep(event.position),
+            label,
+            progress: Some(StepProgress {
+                position: event.position,
+                total: event.total,
+            }),
+        }
+    }
+    pub fn from_work(label: &str, progress: Option<StepProgress>) -> Self {
+        Self {
+            key: EventKey::Work {
+                label: label.to_owned(),
+                position: progress.map_or(0, |progress| progress.position),
+            },
+            label: label.to_owned(),
+            progress,
         }
     }
 }
@@ -57,7 +116,7 @@ impl Progress {
 pub struct Activity {
     pub operation: &'static str,
     pub scope: Vec<(&'static str, String)>,
-    pub progress: Option<Progress>,
+    pub log: Vec<LogEntry>,
     pub provider_inspection: bool,
 }
 pub struct Failure {
@@ -65,10 +124,17 @@ pub struct Failure {
     pub activity: Option<Activity>,
     pub recovery: Option<Box<dort_core::journal::WriteBlocker>>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResultDetail {
+    Note(String),
+    Field { label: String, value: String },
+}
 pub struct Receipt {
     pub operation: &'static str,
     pub transaction_id: Option<String>,
     pub activity: Option<Activity>,
+    pub failed: bool,
+    pub details: Option<Vec<ResultDetail>>,
 }
 fn batch_label(action: dort_core::batch::Action) -> &'static str {
     match action {
@@ -79,6 +145,12 @@ fn batch_label(action: dort_core::batch::Action) -> &'static str {
     }
 }
 impl Activity {
+    pub fn record(&mut self, entry: LogEntry) {
+        if let Some(index) = self.log.iter().position(|item| item.key == entry.key) {
+            self.log.remove(index);
+        }
+        self.log.push(entry);
+    }
     pub fn for_task(task: &Task, app: &App) -> Self {
         let operation = match task {
             Task::Secrets(super::secrets::Request::Add(..)) => "Check secret settings",
@@ -393,7 +465,7 @@ impl Activity {
         Self {
             operation,
             scope,
-            progress: None,
+            log: vec![],
             provider_inspection: matches!(
                 task,
                 Task::ToolsCheck(_) | Task::ToolsInstalledInspect(_)
@@ -649,10 +721,263 @@ impl Activity {
         Self {
             operation,
             scope,
-            progress: None,
+            log: vec![],
             provider_inspection: matches!(pending, Pending::FullCheck(_)),
         }
     }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RenderState {
+    Running,
+    Completed,
+    Failed,
+}
+#[derive(Clone, Copy)]
+enum EntryState {
+    Done,
+    Active,
+    Failed,
+    Pending,
+}
+fn line_is_empty(line: &Line<'_>) -> bool {
+    line.spans.iter().all(|span| span.content.is_empty())
+}
+fn transaction_id(activity: Option<&Activity>) -> Option<&str> {
+    activity?
+        .log
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.key {
+            EventKey::Transaction { transaction_id, .. } => Some(transaction_id.as_str()),
+            _ => None,
+        })
+}
+fn progress_bar(position: usize, total: usize, available: usize) -> Line<'static> {
+    let width = available.min(40);
+    let position = position.min(total);
+    let filled = if position == 0 {
+        0
+    } else {
+        (position * width).div_ceil(total).min(width)
+    };
+    Line::from(vec![
+        Span::styled(ui::glyphs::BAR_FULL.repeat(filled), ui::accent()),
+        Span::styled(ui::glyphs::BAR_EMPTY.repeat(width - filled), ui::muted()),
+    ])
+}
+fn indeterminate_bar(motion: &ui::motion::Indicator, available: usize) -> Line<'static> {
+    let width = available.min(40);
+    let filled = ui::motion::sweep_segment(width);
+    let start = motion.sweep(width);
+    Line::from(vec![
+        Span::styled(ui::glyphs::BAR_EMPTY.repeat(start), ui::muted()),
+        Span::styled(ui::glyphs::BAR_FULL.repeat(filled), ui::accent()),
+        Span::styled(
+            ui::glyphs::BAR_EMPTY.repeat(width - filled - start),
+            ui::muted(),
+        ),
+    ])
+}
+fn completed_bar(available: usize) -> Line<'static> {
+    let width = available.min(40);
+    if width == 0 {
+        return Line::raw("");
+    }
+    Line::from(Span::styled(
+        ui::glyphs::BAR_FULL.repeat(width),
+        ui::accent(),
+    ))
+}
+fn latest_progress(activity: Option<&Activity>) -> Option<StepProgress> {
+    activity?.log.iter().rev().find_map(|entry| entry.progress)
+}
+fn append_band(lines: &mut Vec<Line<'static>>, bar: Line<'static>, progress: Option<StepProgress>) {
+    lines.push(bar);
+    match progress {
+        Some(StepProgress { position, total }) if total > 1 => lines.push(Line::styled(
+            format!("Step {position} of {total}"),
+            ui::note(),
+        )),
+        _ => lines.push(Line::raw("")),
+    }
+}
+fn append_running_progress(
+    lines: &mut Vec<Line<'static>>,
+    activity: Option<&Activity>,
+    motion: &ui::motion::Indicator,
+    available: usize,
+) {
+    let progress = latest_progress(activity).filter(|progress| progress.total > 1);
+    let bar = match progress {
+        Some(StepProgress { position, total }) => progress_bar(position, total, available),
+        None => indeterminate_bar(motion, available),
+    };
+    append_band(lines, bar, progress);
+}
+pub(super) fn append_finished_progress(
+    lines: &mut Vec<Line<'static>>,
+    activity: Option<&Activity>,
+    state: RenderState,
+    available: usize,
+) {
+    if state == RenderState::Running {
+        append_running_progress(
+            lines,
+            activity,
+            &ui::motion::Indicator::default(),
+            available,
+        );
+        return;
+    }
+    let progress = activity
+        .filter(|activity| !activity.log.is_empty())
+        .and_then(|activity| latest_progress(Some(activity)))
+        .filter(|progress| progress.total > 1)
+        .map(|progress| StepProgress {
+            position: if state == RenderState::Completed {
+                progress.total
+            } else {
+                progress.position.min(progress.total)
+            },
+            total: progress.total,
+        });
+    let bar = match progress {
+        Some(StepProgress { position, total }) => progress_bar(position, total, available),
+        None => completed_bar(available),
+    };
+    append_band(lines, bar, progress);
+}
+fn append_operation_id(lines: &mut Vec<Line<'static>>, id: Option<&str>) {
+    if let Some(id) = id {
+        lines.push(ui::metadata("Operation ID", id));
+    }
+}
+fn starting_line(symbol: &str, label: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{symbol} "), ui::accent()),
+        Span::styled(ui::inline(label), ui::accent()),
+    ])
+}
+fn action_line(label: &str, progress: Option<StepProgress>, state: EntryState) -> Line<'static> {
+    let (symbol, symbol_style, label_style) = match state {
+        EntryState::Done => (ui::glyphs::COMPLETE, ui::success(), ui::muted()),
+        EntryState::Active => (ui::glyphs::EXPAND, ui::accent(), ui::accent()),
+        EntryState::Failed => (ui::glyphs::FAILED, ui::danger(), ui::danger()),
+        EntryState::Pending => (ui::glyphs::PENDING, ui::muted(), ui::muted()),
+    };
+    let mut spans = vec![
+        Span::styled(format!("{symbol} "), symbol_style),
+        Span::styled(ui::inline(label), label_style),
+    ];
+    if let Some(StepProgress { position, total }) = progress
+        && total > 1
+    {
+        spans.push(Span::styled(
+            format!(" · {position} of {total}"),
+            ui::muted(),
+        ));
+    }
+    Line::from(spans)
+}
+pub(super) fn append_actions(
+    lines: &mut Vec<Line<'static>>,
+    activity: Option<&Activity>,
+    state: RenderState,
+) -> bool {
+    let Some(activity) = activity.filter(|activity| !activity.log.is_empty()) else {
+        return false;
+    };
+    if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+        lines.push(Line::raw(""));
+    }
+    lines.push(ui::reader::section("Actions"));
+    let install_only = activity
+        .log
+        .iter()
+        .all(|entry| matches!(entry.key, EventKey::InstallStep { .. }));
+    if install_only {
+        let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+        for entry in &activity.log {
+            let EventKey::InstallStep { tool, position } = &entry.key else {
+                unreachable!("install-only log contains an install step")
+            };
+            let tool = tool.as_str();
+            if let Some((_, positions)) = groups.iter_mut().find(|(id, _)| *id == tool) {
+                positions.push(*position);
+            } else {
+                groups.push((tool, vec![*position]));
+            }
+        }
+        let multiple = groups.len() > 1;
+        let last_group = groups.len().saturating_sub(1);
+        for (index, (tool, positions)) in groups.iter().enumerate() {
+            if multiple {
+                lines.push(ui::reader::section(&ui::inline(tool)));
+            }
+            let active = positions.last().copied();
+            let all_done = state == RenderState::Completed || index != last_group;
+            for (step, label) in INSTALL_STEPS.iter().enumerate() {
+                let position = step + 1;
+                let entry_state = if all_done {
+                    EntryState::Done
+                } else {
+                    match active {
+                        Some(active) if position < active => EntryState::Done,
+                        Some(active) if position == active => {
+                            if state == RenderState::Failed {
+                                EntryState::Failed
+                            } else {
+                                EntryState::Active
+                            }
+                        }
+                        _ => EntryState::Pending,
+                    }
+                };
+                let progress = Some(StepProgress {
+                    position,
+                    total: INSTALL_TOTAL,
+                });
+                lines.push(action_line(label, progress, entry_state));
+            }
+        }
+        return true;
+    }
+    let last = activity.log.len() - 1;
+    for (index, entry) in activity.log.iter().enumerate() {
+        let entry_state = match state {
+            RenderState::Completed => EntryState::Done,
+            RenderState::Failed if index == last => EntryState::Failed,
+            RenderState::Failed => EntryState::Done,
+            RenderState::Running if index == last => EntryState::Active,
+            RenderState::Running => EntryState::Done,
+        };
+        lines.push(action_line(&entry.label, entry.progress, entry_state));
+    }
+    if state == RenderState::Running
+        && activity
+            .log
+            .iter()
+            .any(|entry| matches!(entry.key, EventKey::InstallStep { .. }))
+    {
+        let max = activity
+            .log
+            .iter()
+            .filter_map(|entry| match &entry.key {
+                EventKey::InstallStep { position, .. } => Some(*position),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        for position in max + 1..=INSTALL_TOTAL {
+            let label = INSTALL_STEPS[position - 1];
+            let progress = Some(StepProgress {
+                position,
+                total: INSTALL_TOTAL,
+            });
+            lines.push(action_line(label, progress, EntryState::Pending));
+        }
+    }
+    true
 }
 fn scope(lines: &mut Vec<Line<'static>>, activity: Option<&Activity>) {
     if let Some(activity) = activity {
@@ -660,6 +985,29 @@ fn scope(lines: &mut Vec<Line<'static>>, activity: Option<&Activity>) {
             lines.push(ui::metadata(label, value));
         }
     }
+}
+fn detail_line(detail: &ResultDetail) -> Line<'static> {
+    match detail {
+        ResultDetail::Note(text) => Line::styled(ui::inline(text), ui::note()),
+        ResultDetail::Field { label, value } => ui::metadata(label, value),
+    }
+}
+fn styled_detail_lines(text: &str) -> Vec<Line<'static>> {
+    text.lines()
+        .map(|line| {
+            if line.is_empty() {
+                return Line::raw("");
+            }
+            if let Some((label, value)) = line.split_once(": ")
+                && !label.is_empty()
+                && label.chars().count() <= 24
+                && label.chars().next().is_some_and(char::is_alphabetic)
+            {
+                return ui::metadata(label, value);
+            }
+            Line::styled(ui::inline(line), ui::note())
+        })
+        .collect()
 }
 fn panel(
     frame: &mut Frame,
@@ -738,7 +1086,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             .failure
             .as_ref()
             .and_then(|failure| failure.activity.as_ref());
-        let mut lines = vec![ui::reader::section("What happened")];
+        let mut lines = Vec::new();
+        append_finished_progress(
+            &mut lines,
+            activity,
+            RenderState::Failed,
+            usize::from(area.width),
+        );
+        lines.push(ui::reader::section("What happened"));
         let cause = app
             .failure
             .as_ref()
@@ -751,6 +1106,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         );
         lines.push(Line::raw(""));
         scope(&mut lines, activity);
+        let actions = append_actions(&mut lines, activity, RenderState::Failed);
+        append_operation_id(&mut lines, transaction_id(activity));
+        if actions {
+            lines.push(Line::raw(""));
+        }
         lines.push(Line::raw(if app.failed_write {
             "Open Recovery before trying another write."
         } else {
@@ -774,12 +1134,35 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         && let Some(receipt) = &app.result.receipt
     {
         let mut lines = Vec::new();
-        if let Some(id) = &receipt.transaction_id {
-            lines.push(ui::metadata("Operation ID", id));
-        } else {
-            lines.push(Line::raw("Everything is up to date."));
-        }
+        append_finished_progress(
+            &mut lines,
+            receipt.activity.as_ref(),
+            if receipt.failed {
+                RenderState::Failed
+            } else {
+                RenderState::Completed
+            },
+            usize::from(area.width),
+        );
         scope(&mut lines, receipt.activity.as_ref());
+        append_actions(
+            &mut lines,
+            receipt.activity.as_ref(),
+            if receipt.failed {
+                RenderState::Failed
+            } else {
+                RenderState::Completed
+            },
+        );
+        append_operation_id(&mut lines, receipt.transaction_id.as_deref());
+        if let Some(details) = receipt.details.as_deref()
+            && !details.is_empty()
+        {
+            if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+                lines.push(Line::raw(""));
+            }
+            lines.extend(details.iter().map(detail_line));
+        }
         if app.is_busy() {
             lines.push(Line::raw("Refreshing the repository view."));
         }
@@ -791,8 +1174,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 .activity
                 .as_ref()
                 .map_or(receipt.operation, |activity| activity.operation),
-            "Finished",
-            false,
+            if receipt.failed {
+                "Finished with a problem"
+            } else {
+                "Finished"
+            },
+            receipt.failed,
             lines,
         );
         ui::done(&app.hits);
@@ -801,6 +1188,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let is_record = app.environment_record_open();
+        let state = if app.result.activity_failed {
+            RenderState::Failed
+        } else {
+            RenderState::Completed
+        };
+        let activity = app.result.activity.as_ref();
+        let mut lines = Vec::new();
+        if activity.is_some_and(|activity| !activity.log.is_empty()) {
+            append_finished_progress(&mut lines, activity, state, usize::from(area.width));
+            scope(&mut lines, activity);
+            append_actions(&mut lines, activity, state);
+            append_operation_id(&mut lines, transaction_id(activity));
+            lines.push(Line::raw(""));
+        }
+        lines.extend(styled_detail_lines(result));
         panel(
             frame,
             area,
@@ -812,10 +1214,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             },
             &app.status,
             false,
-            result
-                .lines()
-                .map(|line| Line::raw(line.to_owned()))
-                .collect(),
+            lines,
         );
         if is_record {
             app.presented(
@@ -837,23 +1236,31 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             ui::done(&app.hits);
         }
     } else if app.is_busy() {
+        let activity = app.activity.as_ref();
         let mut lines = vec![];
-        let progress = app.activity.as_ref().and_then(|a| a.progress.as_ref());
-        if let Some(progress) = progress.filter(|p| p.installation) {
-            lines.push(ui::metadata("Step", progress.boundary));
+        append_running_progress(&mut lines, activity, &app.motion, usize::from(area.width));
+        scope(&mut lines, activity);
+        if activity.is_none_or(|activity| activity.log.is_empty()) {
+            if !lines.is_empty() && !lines.last().is_some_and(line_is_empty) {
+                lines.push(Line::raw(""));
+            }
+            lines.push(ui::reader::section("Actions"));
+            lines.push(starting_line(
+                app.motion.symbol(app.appearance.ascii()),
+                app.activity
+                    .as_ref()
+                    .map_or("Starting", |activity| activity.operation),
+            ));
+        } else {
+            append_actions(&mut lines, activity, RenderState::Running);
         }
-        scope(&mut lines, app.activity.as_ref());
-        if let Some(progress) = progress.filter(|p| !p.installation) {
-            lines.push(ui::metadata("Operation ID", &progress.transaction_id));
-            lines.push(ui::metadata("Step", progress.boundary));
-            lines.push(ui::metadata("Step number", &progress.sequence.to_string()));
-        }
+        append_operation_id(&mut lines, transaction_id(activity));
         let title = format!(
             "{} {}",
             app.motion.symbol(app.appearance.ascii()),
             app.activity
                 .as_ref()
-                .map_or("Getting ready", |activity| activity.operation),
+                .map_or("Starting", |activity| activity.operation),
         );
         panel(
             frame,
@@ -865,7 +1272,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             } else if app.activity.as_ref().is_some_and(|a| a.provider_inspection) {
                 "This package-manager check can change caches."
             } else {
-                ""
+                "In progress"
             },
             false,
             lines,

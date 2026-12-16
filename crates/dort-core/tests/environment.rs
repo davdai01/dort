@@ -2,7 +2,7 @@ mod support;
 
 use dort_core::{
     Error,
-    environment::{AbandonPreview, Check, Preview, Run, observe_check},
+    environment::{AbandonPreview, Check, Item, Preview, Run, StepEvent, observe_check},
     local::{RepositoryRegistry, repository_state_path},
     platform::Platform,
     state::WriterLock,
@@ -158,7 +158,7 @@ impl Fixture {
             .preview(false, Some(check))
             .approve()
             .unwrap()
-            .execute(&self.home.host, |_| Ok(()))
+            .execute(&self.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
             .unwrap();
         let run = serde_json::to_value(run).unwrap();
         assert_eq!(run["steps"][0]["progress"]["state"], "uncertain", "{run:#}");
@@ -207,7 +207,7 @@ fn checks_need_explicit_evidence_and_never_open_legacy_files() {
     let run = in_memory
         .approve()
         .unwrap()
-        .execute(&f.home.host, |_| Ok(()))
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
         .unwrap();
     assert!(run.complete(), "{}", run.human());
     assert_eq!(
@@ -250,7 +250,9 @@ fn execution_keeps_approved_evidence_but_rechecks_live_before_installing() {
     let f = Fixture::new();
     let approval = f.preview(false, Some(&f.check())).approve().unwrap();
     f.flag("unavailable");
-    let run = approval.execute(&f.home.host, |_| Ok(())).unwrap();
+    let run = approval
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
+        .unwrap();
     assert!(!run.complete());
     assert_eq!(f.calls(), "QQ");
     assert!(!f.home.host.home.join("installed").exists());
@@ -279,7 +281,7 @@ fn resuming_uncertain_install_needs_a_new_check_and_command_proof() {
         .preview(true, Some(&f.check()))
         .approve()
         .unwrap()
-        .execute(&f.home.host, |_| Ok(()))
+        .execute(&f.home.host, |_| Ok(()), |_| Ok(()), |_, _| {})
         .unwrap();
     assert!(resumed.complete(), "{}", resumed.human());
     assert_eq!(f.calls().replace('Q', ""), "I");
@@ -317,4 +319,61 @@ fn abandoning_uncertain_install_archives_run_and_invalidates_current_evidence() 
     assert!(!f.preview(false, Some(&f.check())).blocked());
     assert!(f.preview(true, Some(&f.check())).blocked());
     assert!(!f.records.join("check.json").exists());
+}
+
+#[test]
+fn environment_file_steps_keep_environment_progress_and_drop_nested_file_progress() {
+    let f = Fixture::new();
+    let check = f.check();
+    let mut events = Vec::new();
+    let mut steps = Vec::new();
+    let mut installs = Vec::new();
+    let run = f
+        .preview(false, Some(&check))
+        .approve()
+        .unwrap()
+        .execute(
+            &f.home.host,
+            |event| {
+                events.push((event.action, event.progress));
+                Ok(())
+            },
+            |step| {
+                steps.push(step.clone());
+                Ok(())
+            },
+            |tool, event| installs.push((tool.to_owned(), event)),
+        )
+        .unwrap();
+    assert!(run.complete(), "{}", run.human());
+    assert_eq!(
+        steps,
+        [
+            StepEvent {
+                item: Item::Tool("demo".into()),
+                position: 1,
+                total: 2,
+            },
+            StepEvent {
+                item: Item::File("editor".into()),
+                position: 2,
+                total: 2,
+            },
+        ]
+    );
+    assert!(!events.is_empty());
+    assert!(events.iter().any(|(action, _)| *action == "Create link"));
+    assert!(
+        events.iter().all(|(_, progress)| progress.is_none()),
+        "{events:?}"
+    );
+    assert!(
+        installs.iter().any(|(tool, event)| tool == "demo"
+            && *event == dort_core::tools::install::Event::Installing),
+        "{installs:?}"
+    );
+    assert!(
+        installs.iter().all(|(tool, _)| tool == "demo"),
+        "{installs:?}"
+    );
 }

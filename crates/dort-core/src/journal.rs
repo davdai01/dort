@@ -19,6 +19,22 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+pub(crate) fn display_path(home: &Path, repository: Option<&Path>, path: &Path) -> String {
+    if let Some(repository) = repository
+        && let Ok(relative) = path.strip_prefix(repository)
+        && !relative.as_os_str().is_empty()
+    {
+        return relative.display().to_string();
+    }
+    if path == home {
+        return "~".into();
+    }
+    if let Ok(relative) = path.strip_prefix(home) {
+        return format!("~/{}", relative.display());
+    }
+    path.display().to_string()
+}
+
 pub(crate) fn encode<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value)
         .map_err(|_| Error::Invalid("cannot encode transaction metadata".into()))
@@ -874,4 +890,38 @@ pub(crate) fn registered_root(host: &HostContext, id: &str, root: &Path) -> Resu
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_path;
+    use std::path::Path;
+
+    #[test]
+    fn display_path_uses_repository_relative_paths_then_home_paths() {
+        let home = Path::new("/home/user");
+        let repository = Path::new("/home/user/dot");
+        assert_eq!(
+            display_path(home, Some(repository), &repository.join("files/.tmux.conf")),
+            "files/.tmux.conf"
+        );
+        assert_eq!(
+            display_path(home, Some(repository), &repository.join("dort.toml")),
+            "dort.toml"
+        );
+        assert_eq!(
+            display_path(home, Some(repository), &home.join(".tmux.conf")),
+            "~/.tmux.conf"
+        );
+        assert_eq!(display_path(home, Some(repository), repository), "~/dot");
+        assert_eq!(display_path(home, None, home), "~");
+        assert_eq!(
+            display_path(home, None, &home.join("remote/path")),
+            "~/remote/path"
+        );
+        assert_eq!(
+            display_path(home, None, Path::new("/opt/other")),
+            "/opt/other"
+        );
+    }
 }

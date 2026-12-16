@@ -431,21 +431,19 @@ fn run_loop<'s>(
         discover_content::sync(&mut app, size.width, size.height);
         app.sync_git_preview();
         if let Some(active) = worker.as_mut() {
-            if let Some(progress) = active.progress()
-                && !app.exit_requested()
-            {
+            let events = active.drain();
+            if !events.is_empty() {
                 dirty = true;
-                app.status = components::StatusText::chrome(format!(
-                    "{} · sequence {}",
-                    progress.boundary, progress.sequence
-                ));
-                if let Some(activity) = &mut app.activity {
-                    activity.progress = Some(progress);
-                }
+                apply_events(&mut app, events);
             }
             if active.finished() {
                 dirty = true;
-                let output = active.join().map_err(|_| {
+                let joined = active.join();
+                let remaining = active.drain();
+                if !remaining.is_empty() {
+                    apply_events(&mut app, remaining);
+                }
+                let output = joined.map_err(|_| {
                     Error::Invalid(
                         "A background task failed. Check Recovery before writing.".into(),
                     )
@@ -606,6 +604,26 @@ fn run_loop<'s>(
                 break;
             }
         }
+    }
+}
+fn apply_events(app: &mut App, events: Vec<task_surfaces::LogEntry>) {
+    let Some(latest) = events.last() else {
+        return;
+    };
+    let label = components::inline(&latest.label);
+    let status = match latest.progress {
+        Some(dort_core::adoption::StepProgress { position, total }) if total > 1 => {
+            format!("{label} · {position} of {total}")
+        }
+        _ => label,
+    };
+    if let Some(activity) = &mut app.activity {
+        for entry in events {
+            activity.record(entry);
+        }
+    }
+    if !app.exit_requested() {
+        app.status = components::StatusText::chrome(status);
     }
 }
 fn waits_for_startup(app: &App, task: &Task) -> bool {

@@ -643,3 +643,59 @@ fn template_files_delete_never_overwrites_an_earlier_retained_copy() {
     assert_eq!(fs::read(&first.path).unwrap(), b"one");
     assert_eq!(fs::read(&second.path).unwrap(), b"two");
 }
+
+#[test]
+fn template_file_writes_stream_progress_phases() {
+    let f = Fixture::with_templates();
+    let path = "templates/phases.jinja";
+    let mut labels = Vec::new();
+    let created = f
+        .create(path, "one")
+        .unwrap()
+        .approve()
+        .execute_with_progress(&f.host, |label| labels.push(label))
+        .unwrap();
+    assert!(matches!(created, Outcome::Created { .. }));
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving template file",
+            "Checking saved backups"
+        ]
+    );
+
+    labels.clear();
+    let edited = f
+        .edit(f.show(path).unwrap(), "two")
+        .unwrap()
+        .approve()
+        .execute_with_progress(&f.host, |label| labels.push(label))
+        .unwrap();
+    assert!(matches!(edited, Outcome::Edited(_)));
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving template file",
+            "Checking saved backups"
+        ]
+    );
+
+    labels.clear();
+    let deleted = f
+        .delete(path)
+        .unwrap()
+        .approve()
+        .execute_with_progress(&f.host, |label| labels.push(label))
+        .unwrap();
+    assert!(matches!(deleted, Outcome::Deleted(_)));
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Deleting template file",
+            "Checking saved backups"
+        ]
+    );
+}

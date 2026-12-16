@@ -73,32 +73,45 @@ pub struct Approval(Preview);
 
 impl Approval {
     pub fn execute(self) -> Result<Option<PathBuf>> {
+        self.execute_with_progress(|_| {})
+    }
+
+    pub fn execute_with_progress(
+        self,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Option<PathBuf>> {
         let preview = self.0;
+        progress("Checking operation history");
         let lock = write_lock(&preview.host)?;
         let observe = || Slot::observe(observation::checked_parent(&preview.encrypted)?);
         let slot = observe()?;
         if slot.snapshot != preview.snapshot {
             return Err(stale());
         }
-        let backup = slot
-            .read(CIPHERTEXT_LIMIT, false)?
-            .map(|bytes| {
-                age::Decryptor::new_buffered(bytes.as_slice()).map_err(|_| {
-                    invalid("The repository copy is not an age file. No changes were made.")
-                })?;
-                save_backup(
-                    &preview.host,
-                    &preview.repository,
-                    &preview.id,
-                    &preview.target,
-                    super::SecretVariant::Repository,
-                    &bytes,
-                )
-            })
-            .transpose()?;
+        let backup = if slot.snapshot.file.is_some() {
+            progress("Saving encrypted backup");
+            slot.read(CIPHERTEXT_LIMIT, false)?
+                .map(|bytes| {
+                    age::Decryptor::new_buffered(bytes.as_slice()).map_err(|_| {
+                        invalid("The repository copy is not an age file. No changes were made.")
+                    })?;
+                    save_backup(
+                        &preview.host,
+                        &preview.repository,
+                        &preview.id,
+                        &preview.target,
+                        super::SecretVariant::Repository,
+                        &bytes,
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
         if observe()?.snapshot != preview.snapshot {
             return Err(stale());
         }
+        progress("Removing encrypted secret");
         preview.manifest.approve().execute_locked(&preview.host)?;
         if let Some(saved) = &backup {
             slot.remove(&preview.encrypted).map_err(|error| invalid(format!(
@@ -107,6 +120,7 @@ impl Approval {
             )))?;
         }
         let backup = backup.map(|saved| saved.finish(true));
+        progress("Checking saved backups");
         super::retention::after_write(&preview.host, &lock);
         Ok(backup)
     }

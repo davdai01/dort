@@ -377,11 +377,20 @@ fn refresh(host: &HostContext, input: &Inputs, check: &mut Check) -> Result<()> 
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepEvent {
+    pub item: Item,
+    pub position: usize,
+    pub total: usize,
+}
+
 impl Approval {
     pub fn execute(
         self,
         host: &HostContext,
         mut observer: impl FnMut(&adoption::Event) -> Result<()>,
+        mut step_observer: impl FnMut(&StepEvent) -> Result<()>,
+        mut install_observer: impl FnMut(&str, crate::tools::install::Event),
     ) -> Result<Run> {
         let lock = WriterLock::acquire(host)?;
         journal::ensure_writable(host)?;
@@ -463,11 +472,18 @@ impl Approval {
                     check: check_id.clone(),
                 };
                 save(&dir, "run.json", &run)?;
+                step_observer(&StepEvent {
+                    item: run.steps[idx].item.clone(),
+                    position: idx + 1,
+                    total: run.steps.len(),
+                })?;
                 let mut rows = current.rows;
                 let row = rows.swap_remove(idx);
                 let operation = match (row.row.item, row.install) {
-                    (Item::Tool(_), Some(install)) => {
-                        let outcome = install::execute(host, &lock, install.approve(), |_| ())?;
+                    (Item::Tool(tool_id), Some(install)) => {
+                        let outcome = install::execute(host, &lock, install.approve(), |event| {
+                            install_observer(&tool_id, event)
+                        })?;
                         if !outcome.no_op
                             && !outcome.outcome.is_some_and(install::Outcome::succeeded)
                         {

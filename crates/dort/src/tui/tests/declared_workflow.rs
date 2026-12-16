@@ -225,6 +225,7 @@ fn declared_workflow_gallery_export_probe() {
                 run(&f, &mut app, task);
             }
             "Install review" => {
+                key(&mut app, KeyCode::Enter);
                 let task = key(&mut app, KeyCode::Char('i')).unwrap();
                 run(&f, &mut app, task);
             }
@@ -508,6 +509,27 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
             app.preview.as_ref().map(|p| &p.pending),
             Some(super::actions::Pending::Environment(_))
         ));
+        let finished = render(app, 100, 30);
+        assert!(finished.contains("Check environment"), "{finished}");
+        assert!(finished.contains("Finished"), "{finished}");
+        assert!(finished.contains("Actions"), "{finished}");
+        assert!(finished.contains("Enter Done"), "{finished}");
+        assert!(
+            finished
+                .contains("Environment check complete. Choose Done to review the refreshed plan."),
+            "{finished}"
+        );
+        assert!(
+            !finished.contains("Proposed changes") && !finished.contains("Environment plan"),
+            "final result must win over the refreshed preview: {finished}"
+        );
+        assert!(key(app, KeyCode::Enter).is_none());
+        assert!(!app.result.visible && app.preview.is_some());
+        let revealed = render(app, 150, 30);
+        assert!(
+            revealed.contains("Proposed changes"),
+            "Done reveals the refreshed environment plan: {revealed}"
+        );
     };
     key(&mut app, KeyCode::Char('o'));
     let task = super::tests::click_label(&mut app, 100, 24, "3 Environment").unwrap();
@@ -553,9 +575,23 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
             && record.contains("editor: Pending"),
         "{record}"
     );
-    let screen = super::tests::render(&app, 100, 26);
-    assert!(screen.contains("a: Confirmed") && screen.contains("b: Uncertain"));
-    assert!(screen.contains("editor: Pending"));
+    let mut screen = String::new();
+    for _ in 0..8 {
+        screen.push_str(&super::tests::render(&app, 100, 26));
+        app.key(super::tests::key(KeyCode::PageDown), 100, 26);
+    }
+    app.key(super::tests::key(KeyCode::Home), 100, 26);
+    let field = |screen: &str, label: &str, value: &str| {
+        screen.lines().any(|line| {
+            line.split_whitespace()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .any(|window| window == [label, value])
+        })
+    };
+    assert!(field(&screen, "a", "Confirmed"), "{screen}");
+    assert!(field(&screen, "b", "Uncertain"), "{screen}");
+    assert!(field(&screen, "editor", "Pending"), "{screen}");
     assert!(!f.host.home.join(".editor").exists());
     key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Char('r'));
@@ -567,7 +603,8 @@ fn environment_review_and_resume_check_tools_before_touching_editor() {
     check(&mut app, false);
     let approved = super::tests::approve_ready(&mut app, 80, 24).unwrap();
     run(&f, &mut app, approved);
-    assert!(super::tests::render(&app, 100, 26).contains("editor: Confirmed"));
+    let screen = super::tests::render(&app, 100, 26);
+    assert!(field(&screen, "editor", "Confirmed"), "{screen}");
     assert_eq!(
         std::fs::read_link(f.host.home.join(".editor")).unwrap(),
         f.repo.join("settings")

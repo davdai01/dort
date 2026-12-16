@@ -1,5 +1,5 @@
 //! Current installed-package discovery. Results are not stored as history.
-use super::{inspection_defaults::Inputs, tools};
+use super::{declared_tools::provider_label, inspection_defaults::Inputs, tools};
 use dort_core::{
     Error, Result,
     context::HostContext,
@@ -133,9 +133,21 @@ impl Approval {
         self.0.review()
     }
     pub fn inspect(self) -> Result<Current> {
+        self.inspect_with_progress(|_, _, _| {})
+    }
+    pub fn inspect_with_progress(
+        self,
+        mut progress: impl FnMut(&str, usize, usize),
+    ) -> Result<Current> {
         let mut reports = vec![];
         let mut count = 0;
-        for preview in self.0.queries {
+        let total = self.0.queries.len();
+        for (index, preview) in self.0.queries.into_iter().enumerate() {
+            let label = format!(
+                "Reading {} packages",
+                provider_label(preview.review().provider.query.provider())
+            );
+            progress(&label, index + 1, total);
             let report = preview.approve().inspect();
             if let inspection::Observation::Complete { installations } =
                 &report.provider.observation

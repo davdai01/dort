@@ -46,12 +46,15 @@ enum ResultNext {
     Repair(PathBuf),
     Attach,
     RecoverRun,
+    Discover,
 }
 
 #[derive(Default)]
 pub(super) struct ResultState {
     pub(super) message: Option<String>,
     pub(super) receipt: Option<super::task_surfaces::Receipt>,
+    pub(super) activity: Option<super::task_surfaces::Activity>,
+    pub(super) activity_failed: bool,
     pub(super) visible: bool,
     next: Option<ResultNext>,
 }
@@ -666,6 +669,10 @@ impl App {
         match self.result.next {
             Some(ResultNext::Repair(_)) => self.activate(Action::RepairClone),
             Some(ResultNext::Attach) => self.activate(Action::AttachRepaired),
+            Some(ResultNext::Discover) => {
+                self.result.next = None;
+                Some(Task::Discover)
+            }
             _ => {
                 self.result.next = None;
                 None

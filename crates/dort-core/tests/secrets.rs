@@ -688,3 +688,74 @@ fn manifest_rejects_invalid_or_conflicting_secrets() {
         assert!(secrets::list(&f.host, &repo).is_err());
     }
 }
+
+#[test]
+fn secret_writes_stream_progress_phases() {
+    let f = Fixture::new();
+    RepositoryRegistry::register(&f.host, &WriterLock::acquire(&f.host).unwrap(), &f.repo).unwrap();
+    f.setup();
+    let mut labels = Vec::new();
+    f.edit("printf synthetic-one-04 > \"$1\"")
+        .unwrap()
+        .approve()
+        .execute_with_progress(|label| labels.push(label))
+        .unwrap();
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving encrypted secret",
+            "Checking saved backups"
+        ]
+    );
+
+    labels.clear();
+    f.edit("printf synthetic-two-05 > \"$1\"")
+        .unwrap()
+        .approve()
+        .execute_with_progress(|label| labels.push(label))
+        .unwrap();
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving encrypted backup",
+            "Saving encrypted secret",
+            "Checking saved backups"
+        ]
+    );
+
+    fs::write(f.target(), OLD).unwrap();
+    labels.clear();
+    f.deploy()
+        .unwrap()
+        .approve()
+        .execute_with_progress(|label| labels.push(label))
+        .unwrap();
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving encrypted backup",
+            "Writing local secret file",
+            "Checking saved backups"
+        ]
+    );
+
+    labels.clear();
+    let backup = secrets::removal::Preview::prepare(&f.host, &f.repo, "settings")
+        .unwrap()
+        .approve()
+        .execute_with_progress(|label| labels.push(label))
+        .unwrap();
+    assert!(backup.is_some());
+    assert_eq!(
+        labels,
+        [
+            "Checking operation history",
+            "Saving encrypted backup",
+            "Removing encrypted secret",
+            "Checking saved backups"
+        ]
+    );
+}

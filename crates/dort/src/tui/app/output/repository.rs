@@ -1,5 +1,6 @@
 use super::{App, Form, Overlay, PathBuf, Pending, ResultNext, Task};
 use crate::services::declared_tools;
+use crate::tui::task_surfaces::Activity;
 use dort_core::{environment, profiles};
 
 impl App {
@@ -14,10 +15,13 @@ impl App {
     pub(super) fn accept_cleanup(
         &mut self,
         outcome: dort_core::sync::CleanupOutcome,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.shell.back();
         self.result.receipt = None;
+        self.result.activity_failed = outcome.failure.is_some();
         self.result.message = Some(outcome.human());
+        self.result.activity = activity;
         self.result.visible = true;
         self.details_scroll = 0;
         self.status = if outcome.failure.is_some() {
@@ -29,14 +33,22 @@ impl App {
         None
     }
 
-    pub(super) fn accept_incoming(&mut self, incoming: dort_core::sync::Incoming) -> Option<Task> {
+    pub(super) fn accept_incoming(
+        &mut self,
+        incoming: dort_core::sync::Incoming,
+        activity: Option<Activity>,
+    ) -> Option<Task> {
         self.shell.back();
         match incoming {
             dort_core::sync::Incoming::Available { review } => self.accept_preview(Pending::Sync(
                 crate::services::sync::Preview::Change(review),
             )),
             other => {
+                let failed = matches!(other, dort_core::sync::Incoming::NeedsAttention { .. });
+                self.result.receipt = None;
+                self.result.activity_failed = failed;
                 self.result.message = Some(other.human());
+                self.result.activity = activity;
                 self.result.visible = true;
                 self.details_scroll = 0;
                 None
@@ -48,6 +60,7 @@ impl App {
         &mut self,
         preview: Box<environment::Preview>,
         checked: declared_tools::Checked,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         let (root, active_profiles) = preview.scope();
         let scope = &checked.reconciliation.scope;
@@ -66,14 +79,30 @@ impl App {
         } else {
             self.tools_view.declared.invalidate();
         }
-        self.accept_preview(Pending::Environment(preview))
+        let _ = self.accept_preview(Pending::Environment(preview));
+        let operation = "Check environment";
+        let mut activity = activity;
+        if let Some(activity) = &mut activity {
+            activity.operation = operation;
+        }
+        self.show_result(
+            operation,
+            activity,
+            false,
+            Some(vec![crate::tui::task_surfaces::ResultDetail::Note(
+                "Environment check complete. Choose Done to review the refreshed plan.".into(),
+            )]),
+        );
+        None
     }
 
     pub(super) fn accept_environment_record(
         &mut self,
         run: Option<dort_core::environment::Run>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
+        self.result.activity_failed = false;
         self.result.next = run
             .as_ref()
             .filter(|run| !run.abandoned() && !run.complete())
@@ -82,6 +111,7 @@ impl App {
             || "No environment run for this repository.".into(),
             |run| run.human(),
         ));
+        self.result.activity = activity;
         self.result.visible = true;
         self.details_scroll = 0;
         self.status = "Latest environment run for the selected repository.".into();
@@ -91,10 +121,13 @@ impl App {
     pub(super) fn accept_environment_run(
         &mut self,
         run: dort_core::environment::Run,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.result.next = None;
         self.result.message = Some(run.human());
+        self.result.activity = activity;
+        self.result.activity_failed = !run.complete() && !run.abandoned();
         self.result.visible = true;
         self.details_scroll = 0;
         self.status = if run.abandoned() {
@@ -123,9 +156,12 @@ impl App {
         &mut self,
         repository: PathBuf,
         reason: String,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.shell.back();
         self.result.receipt = None;
+        self.result.activity = activity;
+        self.result.activity_failed = true;
         self.result.message = Some(format!(
             "Clone kept at {repository:?}.\n\n{reason}\n\nChoose Done to open the manifest repair draft."
         ));
@@ -136,12 +172,18 @@ impl App {
         None
     }
 
-    pub(super) fn accept_manifest_repaired(&mut self, backup: PathBuf) -> Option<Task> {
+    pub(super) fn accept_manifest_repaired(
+        &mut self,
+        backup: PathBuf,
+        activity: Option<Activity>,
+    ) -> Option<Task> {
         if let Some(draft) = self.shell.repair.take() {
             self.shell.init_draft = draft.repository().to_string_lossy().as_ref().into();
         }
         self.shell.back();
         self.result.receipt = None;
+        self.result.activity = activity;
+        self.result.activity_failed = false;
         self.result.message = Some(format!(
             "Saved repaired manifest. The folder is still unregistered.\n\nPrivate backup: {backup:?}\n\nChoose Done to review attaching this folder."
         ));

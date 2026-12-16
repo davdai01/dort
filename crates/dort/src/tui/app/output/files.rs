@@ -20,6 +20,7 @@ impl App {
     pub(super) fn accept_secret_saved(
         &mut self,
         result: dort_core::secrets::SecretResult,
+        activity: Option<crate::tui::task_surfaces::Activity>,
     ) -> Option<Task> {
         if result.action != dort_core::secrets::SecretAction::Unchanged
             && matches!(
@@ -31,7 +32,10 @@ impl App {
         {
             page.mark_selected_saved();
         }
+        self.result.receipt = None;
+        self.result.activity_failed = !result.directory_synced;
         self.result.message = Some(crate::services::secrets::receipt(&result));
+        self.result.activity = activity;
         self.status = "".into();
         self.result.visible = true;
         None
@@ -49,10 +53,16 @@ impl App {
         None
     }
 
-    pub(super) fn accept_local_input_saved(&mut self, changed: bool) -> Option<Task> {
+    pub(super) fn accept_local_input_saved(
+        &mut self,
+        changed: bool,
+        activity: Option<crate::tui::task_surfaces::Activity>,
+    ) -> Option<Task> {
         self.draft_exit = None;
         self.shell.back();
         self.result.receipt = None;
+        self.result.activity = activity;
+        self.result.activity_failed = false;
         self.result.visible = true;
         self.details_scroll = 0;
         self.result.message = Some(format!(
@@ -81,10 +91,14 @@ impl App {
         &mut self,
         outcome: template_files::Outcome,
         rows: Result<Vec<template_files::Row>, String>,
+        activity: Option<crate::tui::task_surfaces::Activity>,
     ) -> Option<Task> {
         self.clear_template_form();
         self.shell.back();
         self.result.receipt = None;
+        self.result.activity = activity;
+        self.result.activity_failed =
+            matches!(outcome, template_files::Outcome::NeedsAttention { .. });
         self.result.visible = true;
         self.details_scroll = 0;
         let mut text = crate::services::template_files::outcome(&outcome);

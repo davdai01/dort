@@ -179,17 +179,30 @@ pub fn exit_error(error: Error) -> Error {
 pub fn load(host: &HostContext, repository: Option<&Path>) -> Result<Data> {
     load_scoped(host, repository, &[])
 }
+#[cfg(test)]
 pub fn load_scoped(
     host: &HostContext,
     repository: Option<&Path>,
     requested: &[String],
 ) -> Result<Data> {
+    load_scoped_with_progress(host, repository, requested, |_| {})
+}
+
+pub(super) fn load_scoped_with_progress(
+    host: &HostContext,
+    repository: Option<&Path>,
+    requested: &[String],
+    mut progress: impl FnMut(&'static str),
+) -> Result<Data> {
+    progress("Reading declarations");
     let mut data = declarations(host, repository, requested);
     if let Some(root) = &data.repository {
+        progress("Checking files");
         let status = file_status(host, root, requested, &data.file_declarations);
         data.install_files(status);
     }
-    data.install_history(RecoveryStatus::read_for_tui(host));
+    let recovery = RecoveryStatus::read_for_tui_with_progress(host, &mut progress);
+    data.install_history(recovery);
     Ok(data)
 }
 
@@ -905,15 +918,23 @@ impl Approved {
         self,
         host: &HostContext,
         mut observer: impl FnMut(&Event) -> Result<()>,
+        step_observer: impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
+        installation_observer: impl FnMut(&str, dort_core::tools::install::Event),
+        mut work_observer: impl FnMut(&str, Option<(usize, usize)>),
     ) -> Result<Output> {
         let mut update = Update::Reload;
         let (operation, transaction_id, repository) = match self {
             Self::Sync(approval) => match approval {
-                sync::Approval::Fetch(approval) => return approval.execute().map(Output::Incoming),
+                sync::Approval::Fetch(approval) => {
+                    work_observer("Fetching from remote", None);
+                    return approval.execute().map(Output::Incoming);
+                }
                 sync::Approval::Cleanup(approval) => {
+                    work_observer("Cleaning up old versions", None);
                     return approval.execute().map(Output::Cleanup);
                 }
                 sync::Approval::Change(approval) => {
+                    work_observer("Checking pinned version state", None);
                     let result = approval.execute_with_observer(observer)?;
                     let operation = match result.review.action {
                         dort_core::sync::Action::SwitchToLive => "Switch to live",
@@ -926,12 +947,14 @@ impl Approved {
                 }
             },
             Self::Handoff(approval) => {
+                work_observer("Checking links and pins for handoff", None);
                 let lock = WriterLock::acquire(host)?;
                 let operation = approval.action().label();
                 let transaction = handoff::execute_with_observer(host, &lock, *approval, observer)?;
                 (operation, Some(transaction), None)
             }
             Self::ApplyTakeover { handoff, apply } => {
+                work_observer("Checking takeover and remaining file changes", None);
                 let lock = WriterLock::acquire(host)?;
                 let transaction =
                     handoff::execute_with_observer(host, &lock, *handoff, &mut observer)?;
@@ -956,28 +979,38 @@ impl Approved {
                     repository: None,
                 }));
             }
-            Self::Secret(approval) => return approval.execute().map(Output::SecretSaved),
+            Self::Secret(approval) => {
+                return approval
+                    .execute_with_progress(|label| work_observer(label, None))
+                    .map(Output::SecretSaved);
+            }
             Self::AddSecret(root, id, approval) => {
-                approval.execute(host)?;
+                approval.execute_with_progress(host, |label| work_observer(label, None))?;
                 let mut page = super::secrets::Page::load(host, &root)?;
                 page.select_id(&id);
                 return Ok(Output::Secrets(Box::new(page)));
             }
             Self::DeleteSecret(root, approval) => {
-                let backup = approval.execute()?;
+                let backup = approval.execute_with_progress(|label| work_observer(label, None))?;
                 let page = super::secrets::Page::load(host, &root)?;
                 return Ok(Output::SecretDeleted(Box::new(page), backup));
             }
-            Self::SecretSetup(root, setup) => return setup.execute(host, &root),
+            Self::SecretSetup(root, setup) => {
+                work_observer("Saving secret settings", None);
+                return setup.execute(host, &root);
+            }
             Self::Configuration(super::configuration::Approval::Registry(p)) => {
+                work_observer("Registering repository", None);
                 ("Repository registration", None, p.execute(host)?)
             }
             Self::Configuration(super::configuration::Approval::Repair(p)) => {
-                let backup = p.execute(host)?.expect("a repair changes the manifest");
+                let backup = p
+                    .execute_with_progress(host, |label| work_observer(label, None))?
+                    .expect("a repair changes the manifest");
                 return Ok(Output::ManifestRepaired(backup));
             }
             Self::Configuration(super::configuration::Approval::Manifest(p)) => {
-                let backup = p.execute(host)?;
+                let backup = p.execute_with_progress(host, |label| work_observer(label, None))?;
                 let id = backup
                     .as_deref()
                     .and_then(Path::parent)
@@ -988,14 +1021,27 @@ impl Approved {
                 ("Manifest change", id, None)
             }
             Self::Configuration(super::configuration::Approval::Compose(p)) => {
+                work_observer("Saving generated file", None);
                 return p
                     .execute(host)
                     .map(|outcome| Output::ComposeFinished(Box::new(outcome)));
             }
-            Self::Environment(p) => return p.execute(host, observer).map(Output::EnvironmentRun),
-            Self::FullCheck(p) => return p.execute(host),
-            Self::EnvironmentAbandon(p) => return p.execute(host).map(Output::EnvironmentRun),
+            Self::Environment(p) => {
+                work_observer("Checking environment inputs", None);
+                return p
+                    .execute(host, observer, step_observer, installation_observer)
+                    .map(Output::EnvironmentRun);
+            }
+            Self::FullCheck(p) => {
+                work_observer("Validating tool declarations", None);
+                return p.execute_with_progress(host, work_observer);
+            }
+            Self::EnvironmentAbandon(p) => {
+                work_observer("Abandoning environment run", None);
+                return p.execute(host).map(Output::EnvironmentRun);
+            }
             Self::ToolDeclaration(a) => {
+                work_observer("Checking tool declaration and manifest", None);
                 let lock = WriterLock::acquire(host)?;
                 let result = dort_core::tools::declaration::execute_with_metadata(
                     host, &lock, *a, observer,
@@ -1007,28 +1053,40 @@ impl Approved {
                 update = Update::Tools(Box::new(result));
                 ("Tool declaration", id, None)
             }
-            Self::Clone(p, root) => match p.execute_with_result(host)? {
-                bootstrap::CloneResult::Registered(_) => ("Clone and register", None, Some(root)),
-                bootstrap::CloneResult::InvalidManifest { repository, reason } => {
-                    return Ok(Output::CloneNeedsRepair { repository, reason });
+            Self::Clone(p, root) => {
+                work_observer("Cloning repository", None);
+                match p.execute_with_result(host)? {
+                    bootstrap::CloneResult::Registered(_) => {
+                        ("Clone and register", None, Some(root))
+                    }
+                    bootstrap::CloneResult::InvalidManifest { repository, reason } => {
+                        return Ok(Output::CloneNeedsRepair { repository, reason });
+                    }
                 }
-            },
+            }
             Self::Profile(p) => {
+                work_observer("Saving profile choice", None);
                 p.execute(host)?;
                 update = Update::Mappings;
                 ("Save profile choice", None, None)
             }
             Self::Ignore(approval) => {
+                work_observer("Saving discovery preferences", None);
                 approval.execute(host, false)?;
                 ("Discovery preferences", None, None)
             }
-            Self::LocalInput(approval) => return approval.execute().map(Output::LocalInputSaved),
+            Self::LocalInput(approval) => {
+                work_observer("Saving local input", None);
+                return approval.execute().map(Output::LocalInputSaved);
+            }
             Self::TemplateFile(approval, root) => {
-                let outcome = approval.execute(host)?;
+                let outcome =
+                    approval.execute_with_progress(host, |label| work_observer(label, None))?;
                 let rows = template_files::list(host, &root).map_err(|error| diagnostic(&error));
                 return Ok(Output::TemplateWritten(outcome, rows));
             }
             Self::GeneratedDeployment(approval) => {
+                work_observer("Deploying generated file", None);
                 return match approval.execute() {
                     Err(error @ Error::RecoveryRequired(_)) => Err(error),
                     result => Ok(Output::GeneratedDeployed(
@@ -1037,27 +1095,33 @@ impl Approved {
                 };
             }
             Self::GeneratedUpdate(approval) => {
+                work_observer("Updating generated file", None);
                 return approval
                     .execute()
                     .map(|outcome| Output::GeneratedUpdated(Some(outcome)));
             }
             Self::GeneratedRecovery(location) => {
+                work_observer("Recovering generated file update", None);
                 return recover_reviewed_update(host, &location).map(Output::GeneratedUpdated);
             }
             Self::Conversion(approval) => {
+                work_observer("Converting generated file", None);
                 return approval
                     .execute()
                     .map(|outcome| Output::ConversionDone(Some(outcome)));
             }
             Self::ConversionRecovery(location) => {
+                work_observer("Recovering generated file conversion", None);
                 return recover_reviewed_conversion(host, &location).map(Output::ConversionDone);
             }
             Self::GeneratedDelete(approval, removal) => {
+                work_observer("Deleting generated file", None);
                 return approval
                     .execute(host)
                     .map(|backup| Output::GeneratedDeleted(removal, backup));
             }
             Self::Batch(approval) => {
+                work_observer("Checking files and permissions for batch change", None);
                 let lock = WriterLock::acquire(host)?;
                 let result =
                     dort_core::batch::execute_with_metadata(host, &lock, *approval, observer)?;
@@ -1067,26 +1131,33 @@ impl Approved {
                 )));
             }
             Self::Files(approval) => {
+                work_observer("Checking files and permissions", None);
                 let result = (*approval).execute_with_metadata(host, observer)?;
                 return Ok(Output::Completed(Completion::files(
                     "File operation",
                     result,
                 )));
             }
-            Self::Init(approval, root) => (
-                "Create/attach",
-                Some((*approval).execute(host, observer)?),
-                Some(root),
-            ),
+            Self::Init(approval, root) => {
+                work_observer("Checking repository and target folder", None);
+                (
+                    "Create/attach",
+                    Some((*approval).execute(host, observer)?),
+                    Some(root),
+                )
+            }
             Self::Backup(approval) => {
+                work_observer("Creating private copy", None);
                 return dort_core::backups::copy(host, *approval).map(Output::BackupCopied);
             }
             Self::Rollback(approval, tid) => {
+                work_observer("Checking operation record for undo", None);
                 let lock = WriterLock::acquire(host)?;
                 recovery::execute_with_observer(host, &lock, approval, observer)?;
                 ("Undo operation", Some(tid), None)
             }
             Self::Bootstrap(approval, tid) => {
+                work_observer("Checking repository setup state", None);
                 let lock = WriterLock::acquire(host)?;
                 bootstrap::recover(host, &lock, approval, observer)?;
                 ("Repository setup recovery", Some(tid), None)
@@ -1341,27 +1412,57 @@ pub fn perform_scoped(
     requested: &[String],
     observer: impl FnMut(&Event) -> Result<()>,
 ) -> Result<Output> {
-    perform_scoped_with_install_progress(task, host, repository, requested, observer, |_| {})
+    perform_scoped_with_install_progress(
+        task,
+        host,
+        repository,
+        requested,
+        ProgressObservers {
+            event: observer,
+            install: |_: &str, _: dort_core::tools::install::Event| {},
+            step: |_: &dort_core::environment::StepEvent| Ok(()),
+            work: |_: &str, _: Option<(usize, usize)>| {},
+        },
+    )
+}
+pub struct ProgressObservers<A, I, S, W> {
+    pub event: A,
+    pub install: I,
+    pub step: S,
+    pub work: W,
 }
 pub fn perform_scoped_with_install_progress(
     task: Task,
     host: &HostContext,
     repository: Option<PathBuf>,
     requested: &[String],
-    observer: impl FnMut(&Event) -> Result<()>,
-    installation_observer: impl FnMut(dort_core::tools::install::Event),
+    observers: ProgressObservers<
+        impl FnMut(&Event) -> Result<()>,
+        impl FnMut(&str, dort_core::tools::install::Event),
+        impl FnMut(&dort_core::environment::StepEvent) -> Result<()>,
+        impl FnMut(&str, Option<(usize, usize)>),
+    >,
 ) -> Result<Output> {
+    let ProgressObservers {
+        event: observer,
+        install: installation_observer,
+        step: step_observer,
+        work: mut work_observer,
+    } = observers;
     match task {
         Task::Secrets(super::secrets::Request::Open) => {
+            work_observer("Reading secrets", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             super::secrets::Page::load(host, &root).map(|page| Output::Secrets(Box::new(page)))
         }
         Task::Secrets(super::secrets::Request::Add(root, entry)) => {
+            work_observer("Reviewing secret change", None);
             use dort_core::manifest_edit::{Change, Preview};
             let preview = Preview::prepare(host, &root, &Change::AddSecret(entry))?;
             Ok(Output::Preview(Pending::AddSecret(root, Box::new(preview))))
         }
         Task::Secrets(super::secrets::Request::Import(root, id)) => {
+            work_observer("Preparing encrypted copy", None);
             let prepared =
                 dort_core::secrets::PreparedSecretEdit::prepare_import(host, &root, &id)?;
             Ok(Output::Preview(Pending::Secret(
@@ -1369,33 +1470,47 @@ pub fn perform_scoped_with_install_progress(
             )))
         }
         Task::Secrets(super::secrets::Request::Deploy(root, id)) => {
+            work_observer("Preparing secret deployment", None);
             let prepared = dort_core::secrets::PreparedSecretDeployment::prepare(host, &root, &id)?;
             Ok(Output::Preview(Pending::Secret(
                 crate::services::secrets::Prepared::Deploy(Box::new(prepared)),
             )))
         }
         Task::Secrets(super::secrets::Request::Delete(root, id)) => {
+            work_observer("Reviewing secret deletion", None);
             let preview = dort_core::secrets::removal::Preview::prepare(host, &root, &id)?;
             Ok(Output::Preview(Pending::DeleteSecret(Box::new(preview))))
         }
         Task::ReviewSecretSetup(root, setup) => {
+            work_observer("Reviewing secret setup", None);
             Ok(Output::Preview(Pending::SecretSetup(root, setup)))
         }
         Task::ToolsInstalledPrepare(input) => {
+            work_observer("Finding package managers", None);
             crate::services::installed_tools::prepare(host, input)
                 .map(Output::ToolsInstalledPreview)
         }
-        Task::ToolsInstalledInspect(approval) => approval.inspect().map(Output::ToolsInstalled),
+        Task::ToolsInstalledInspect(approval) => {
+            work_observer("Checking package manager queries", None);
+            approval
+                .inspect_with_progress(|label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsInstalled)
+        }
         Task::EnvironmentRecord => {
+            work_observer("Reading environment run", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             dort_core::environment::Run::latest(host, &root).map(Output::EnvironmentRecord)
         }
         Task::EnvironmentAbandon(check) => {
+            work_observer("Reviewing environment abandonment", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             dort_core::environment::AbandonPreview::prepare(host, &root, check.as_deref())
                 .map(|p| Output::Preview(Pending::EnvironmentAbandon(Box::new(p))))
         }
         Task::Environment { resume, check } => {
+            work_observer("Reviewing environment plan", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             dort_core::environment::Preview::prepare(
                 host,
@@ -1407,6 +1522,7 @@ pub fn perform_scoped_with_install_progress(
             .map(|p| Output::Preview(Pending::Environment(Box::new(p))))
         }
         Task::EnvironmentCheck { detection, resume } => {
+            work_observer("Preparing environment check", None);
             let local = LocalConfig::load(host)?;
             let root = local.select_repository(repository.as_deref())?;
             if !local.repositories.values().any(|r| r.root == root) {
@@ -1433,6 +1549,7 @@ pub fn perform_scoped_with_install_progress(
             .finish_or_review(host)
         }
         Task::ToolsCheckPrepare(detection) => {
+            work_observer("Preparing tool check", None);
             let local = LocalConfig::load(host)?;
             let root = local.select_repository(repository.as_deref())?;
             let input = crate::services::declared_tools::Input {
@@ -1444,14 +1561,30 @@ pub fn perform_scoped_with_install_progress(
                 .prepare_for_tools(host, false)
                 .map(Output::ToolsCheckPreview)
         }
-        Task::ToolsStandaloneCheckPrepare(input) => input
-            .prepare_for_tools(host, true)
-            .map(Output::ToolsCheckPreview),
-        Task::ToolsCheck(approval) => approval.check(host).map(Output::ToolsChecked),
-        Task::ToolsInstallMissingPrepare(checked) => checked
-            .prepare_missing(host)
-            .map(Output::ToolsMissingPreview),
+        Task::ToolsStandaloneCheckPrepare(input) => {
+            work_observer("Preparing standalone check", None);
+            input
+                .prepare_for_tools(host, true)
+                .map(Output::ToolsCheckPreview)
+        }
+        Task::ToolsCheck(approval) => {
+            work_observer("Validating tool declarations", None);
+            approval
+                .check_with_progress(host, |label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsChecked)
+        }
+        Task::ToolsInstallMissingPrepare(checked) => {
+            work_observer("Validating tool declarations", None);
+            checked
+                .prepare_missing_with_progress(host, |label, position, total| {
+                    work_observer(label, Some((position, total)))
+                })
+                .map(Output::ToolsMissingPreview)
+        }
         Task::ToolsInstallMissing(approval) => {
+            work_observer("Checking tool state before install", None);
             let lock = dort_core::state::WriterLock::acquire(host)?;
             Ok(Output::ToolsMissingInstalled(approval.execute(
                 host,
@@ -1460,25 +1593,36 @@ pub fn perform_scoped_with_install_progress(
             )))
         }
 
-        Task::ToolAttempts => Ok(Output::ToolAttempts(
-            dort_core::tools::install::diagnose(host).map_err(|e| diagnostic(&e)),
-        )),
-        Task::ToolClosePrepare(request) => dort_core::tools::install::prepare_close(host, request)
-            .map(|p| Output::ToolClosePreview(Box::new(p))),
-        Task::ToolClose(approval) => Ok(Output::ToolClosed(
-            (|| {
-                let lock = dort_core::state::WriterLock::acquire(host)?;
-                dort_core::tools::install::close(host, &lock, *approval)
-            })()
-            .map_err(|e| diagnostic(&e)),
-        )),
+        Task::ToolAttempts => {
+            work_observer("Reading install records", None);
+            Ok(Output::ToolAttempts(
+                dort_core::tools::install::diagnose(host).map_err(|e| diagnostic(&e)),
+            ))
+        }
+        Task::ToolClosePrepare(request) => {
+            work_observer("Reading install record", None);
+            dort_core::tools::install::prepare_close(host, request)
+                .map(|p| Output::ToolClosePreview(Box::new(p)))
+        }
+        Task::ToolClose(approval) => {
+            work_observer("Checking package manager", None);
+            Ok(Output::ToolClosed(
+                (|| {
+                    let lock = dort_core::state::WriterLock::acquire(host)?;
+                    dort_core::tools::install::close(host, &lock, *approval)
+                })()
+                .map_err(|e| diagnostic(&e)),
+            ))
+        }
         Task::ToolDeclaration(request) => {
+            work_observer("Preparing declaration change", None);
             let repository = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             request
                 .prepare(host, &repository, requested)
                 .map(|p| Output::Preview(Pending::ToolDeclaration(Box::new(p))))
         }
         Task::ToolsSettingsDetect { tool, inputs } => {
+            work_observer("Finding tool settings", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             crate::services::inspection_defaults::edit(
                 host,
@@ -1492,6 +1636,7 @@ pub fn perform_scoped_with_install_progress(
             editor,
             preview_only,
         } => {
+            work_observer("Checking tool settings", None);
             use crate::services::inspection_defaults::SettingsSave;
             Ok(
                 match editor.save(host, repository.as_deref(), preview_only)? {
@@ -1502,13 +1647,17 @@ pub fn perform_scoped_with_install_progress(
                 },
             )
         }
-        Task::IgnoredPaths => Ok(Output::IgnoredPaths(
-            dort_core::discovery_ignore::Rules::load(host)?
-                .paths()
-                .cloned()
-                .collect(),
-        )),
+        Task::IgnoredPaths => {
+            work_observer("Reading ignored paths", None);
+            Ok(Output::IgnoredPaths(
+                dort_core::discovery_ignore::Rules::load(host)?
+                    .paths()
+                    .cloned()
+                    .collect(),
+            ))
+        }
         Task::Ignore(path, ignored) => {
+            work_observer("Reviewing discovery preferences", None);
             let relative = if ignored {
                 path.strip_prefix(&host.home)
                     .map_err(|_| Error::Invalid("ignore selection must be under HOME".into()))?
@@ -1519,11 +1668,13 @@ pub fn perform_scoped_with_install_progress(
                 .map(|p| Output::Preview(Pending::Ignore(p)))
         }
         Task::InspectLocalInputs(id) => {
+            work_observer("Reading local inputs", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             dort_core::generated::local_inputs::inspect(host, &root, &id)
                 .map(|rows| Output::LocalInputs(id, rows))
         }
         Task::ReviewLocalInput(change) => {
+            work_observer("Reviewing local input", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             dort_core::generated::local_inputs::Preview::prepare(
                 host,
@@ -1534,12 +1685,24 @@ pub fn perform_scoped_with_install_progress(
             )
             .map(|p| Output::Preview(Pending::LocalInput(Box::new(p))))
         }
-        Task::ListTemplates(root) => template_files::list(host, &root).map(Output::TemplateList),
-        Task::ListDraftSources(root) => template_files::list(host, &root).map(Output::DraftSources),
-        Task::ReadDraftSource(root, path) => template_files::show(host, &root, &path)
-            .map(|source| Output::DraftSource(path, Box::new(source))),
-        Task::ShowTemplate(root, path) => template_files::show(host, &root, &path)
-            .map(|source| Output::TemplateSource(Box::new(source))),
+        Task::ListTemplates(root) => {
+            work_observer("Reading template files", None);
+            template_files::list(host, &root).map(Output::TemplateList)
+        }
+        Task::ListDraftSources(root) => {
+            work_observer("Reading template files for this draft", None);
+            template_files::list(host, &root).map(Output::DraftSources)
+        }
+        Task::ReadDraftSource(root, path) => {
+            work_observer("Reading template file for this draft", None);
+            template_files::show(host, &root, &path)
+                .map(|source| Output::DraftSource(path, Box::new(source)))
+        }
+        Task::ShowTemplate(root, path) => {
+            work_observer("Reading template source", None);
+            template_files::show(host, &root, &path)
+                .map(|source| Output::TemplateSource(Box::new(source)))
+        }
         Task::PreviewTemplate(root, path) => {
             let read = template_files::show(host, &root, &path)
                 .map(Box::new)
@@ -1547,64 +1710,95 @@ pub fn perform_scoped_with_install_progress(
             Ok(Output::TemplatePreview(path, read))
         }
         Task::ReviewTemplate(root, change, text) => {
+            work_observer("Reviewing template file", None);
             template_files::Preview::prepare(host, &root, *change, text)
                 .map(|p| Output::Preview(Pending::TemplateFile(Box::new(p), root)))
         }
-        Task::ReviewTemplateDelete(root, path) => template_files::Preview::prepare(
-            host,
-            &root,
-            template_files::Change::Delete(template_files::show(host, &root, &path)?),
-            String::new(),
-        )
-        .map(|p| Output::Preview(Pending::TemplateFile(Box::new(p), root))),
-        Task::PreviewGenerated(id) => crate::services::preview_generated(
-            host,
-            &LocalConfig::load(host)?,
-            repository.as_deref(),
-            &id,
-        )
-        .map(|preview| Output::Generated(Box::new(preview))),
-        Task::ReviewGeneratedDeployment(id) => crate::services::review_generated_deployment(
-            host,
-            repository.as_deref(),
-            &id,
-            requested,
-        )
-        .map(|p| Output::Preview(Pending::GeneratedDeployment(Box::new(p)))),
-        Task::ReviewGeneratedUpdate(id, action) => crate::services::review_generated_update(
-            host,
-            repository.as_deref(),
-            &id,
-            requested,
-            action,
-        )
-        .map(|p| Output::Preview(Pending::GeneratedUpdate(Box::new(p)))),
-        Task::ReviewGeneratedRecovery => Ok(match pending_update(host)? {
-            Some(location) => Output::Preview(Pending::GeneratedRecovery(location)),
-            None => Output::GeneratedUpdated(None),
-        }),
-        Task::ReviewConversion(id) => crate::services::review_generated_conversion(
-            host,
-            repository.as_deref(),
-            &id,
-            requested,
-        )
-        .map(|p| Output::Preview(Pending::Conversion(Box::new(p)))),
+        Task::ReviewTemplateDelete(root, path) => {
+            work_observer("Reviewing template file deletion", None);
+            template_files::Preview::prepare(
+                host,
+                &root,
+                template_files::Change::Delete(template_files::show(host, &root, &path)?),
+                String::new(),
+            )
+            .map(|p| Output::Preview(Pending::TemplateFile(Box::new(p), root)))
+        }
+        Task::PreviewGenerated(id) => {
+            work_observer("Reading generated file", None);
+            crate::services::preview_generated(
+                host,
+                &LocalConfig::load(host)?,
+                repository.as_deref(),
+                &id,
+            )
+            .map(|preview| Output::Generated(Box::new(preview)))
+        }
+        Task::ReviewGeneratedDeployment(id) => {
+            work_observer("Reviewing deployment", None);
+            crate::services::review_generated_deployment(
+                host,
+                repository.as_deref(),
+                &id,
+                requested,
+            )
+            .map(|p| Output::Preview(Pending::GeneratedDeployment(Box::new(p))))
+        }
+        Task::ReviewGeneratedUpdate(id, action) => {
+            work_observer("Reviewing generated file update", None);
+            crate::services::review_generated_update(
+                host,
+                repository.as_deref(),
+                &id,
+                requested,
+                action,
+            )
+            .map(|p| Output::Preview(Pending::GeneratedUpdate(Box::new(p))))
+        }
+        Task::ReviewGeneratedRecovery => {
+            work_observer("Reviewing generated file recovery", None);
+            Ok(match pending_update(host)? {
+                Some(location) => Output::Preview(Pending::GeneratedRecovery(location)),
+                None => Output::GeneratedUpdated(None),
+            })
+        }
+        Task::ReviewConversion(id) => {
+            work_observer("Reviewing conversion", None);
+            crate::services::review_generated_conversion(
+                host,
+                repository.as_deref(),
+                &id,
+                requested,
+            )
+            .map(|p| Output::Preview(Pending::Conversion(Box::new(p))))
+        }
         Task::ReviewGeneratedDelete(id) => {
+            work_observer("Reviewing generated file deletion", None);
             crate::services::generated_delete::review(host, repository.as_deref(), &id)
                 .map(|review| Output::Preview(Pending::GeneratedDelete(Box::new(review.preview))))
         }
-        Task::ReviewConversionRecovery => Ok(match pending_conversion(host)? {
-            Some(location) => Output::Preview(Pending::ConversionRecovery(location)),
-            None => Output::ConversionDone(None),
-        }),
+        Task::ReviewConversionRecovery => {
+            work_observer("Reviewing conversion recovery", None);
+            Ok(match pending_conversion(host)? {
+                Some(location) => Output::Preview(Pending::ConversionRecovery(location)),
+                None => Output::ConversionDone(None),
+            })
+        }
         Task::DiscoveryTree(read) => Ok(Output::DiscoveryTree(read.perform())),
         Task::DiscoverContent(read) => Ok(Output::DiscoverContent(read.perform(host))),
-        Task::Backups => dort_core::backups::catalog(host).map(Output::Backups),
-        Task::ReviewBackup(backup, path) => dort_core::backups::preview(host, *backup, &path)
-            .map(|p| Output::Preview(Pending::Backup(Box::new(p)))),
+        Task::Backups => {
+            work_observer("Searching saved copies", None);
+            dort_core::backups::catalog(host).map(Output::Backups)
+        }
+        Task::ReviewBackup(backup, path) => {
+            work_observer("Reviewing saved copy", None);
+            dort_core::backups::preview(host, *backup, &path)
+                .map(|p| Output::Preview(Pending::Backup(Box::new(p))))
+        }
         Task::History => {
-            let status = RecoveryStatus::read_for_tui(host);
+            let status = RecoveryStatus::read_for_tui_with_progress(host, |label| {
+                work_observer(label, None)
+            });
             let (rows, error) = history_rows(status.transactions);
             Ok(Output::History {
                 rows,
@@ -1614,30 +1808,47 @@ pub fn perform_scoped_with_install_progress(
                 conversion_recovery: recovery_notice(status.conversion),
             })
         }
-        Task::Diagnostics => Ok(Output::Diagnostics(Diagnostics {
-            host: host.clone(),
-            registry: LocalConfig::load(host)
+        Task::Diagnostics => {
+            work_observer("Checking Dort setup", None);
+            let registry = LocalConfig::load(host)
                 .map(|local| crate::services::doctor(host, &local))
-                .map_err(|e| diagnostic(&e)),
-            history: journal::diagnose(host)
+                .map_err(|e| diagnostic(&e));
+            work_observer("Checking operation history", None);
+            let history = journal::diagnose(host)
                 .map(|rows| {
                     (
                         rows.len(),
                         rows.iter().filter(|r| r.blocks_writes()).count(),
                     )
                 })
-                .map_err(|e| diagnostic(&e)),
-        })),
-        Task::HostValues => Ok(Output::HostValues(dort_core::generated::host_values(host))),
-        Task::Git(read) => read.perform().map(Output::Git),
-        Task::Versions(root) => dort_core::sync::versions(host, &root).map(Output::Versions),
+                .map_err(|e| diagnostic(&e));
+            Ok(Output::Diagnostics(Diagnostics {
+                host: host.clone(),
+                registry,
+                history,
+            }))
+        }
+        Task::HostValues => {
+            work_observer("Reading host values", None);
+            Ok(Output::HostValues(dort_core::generated::host_values(host)))
+        }
+        Task::Git(read) => {
+            work_observer("Reading Git status", None);
+            read.perform().map(Output::Git)
+        }
+        Task::Versions(root) => {
+            work_observer("Reading pinned versions", None);
+            dort_core::sync::versions(host, &root).map(Output::Versions)
+        }
         Task::ReviewCleanup(root) => {
+            work_observer("Reviewing old versions", None);
             let preview = dort_core::sync::CleanupPreview::prepare(host, &root)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Cleanup(
                 Box::new(preview),
             ))))
         }
         Task::ReviewRestoreVersion(root, commit) => {
+            work_observer("Preparing version restore", None);
             let preview = dort_core::sync::Preview::restore_version(host, &root, commit)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
                 Box::new(preview),
@@ -1648,6 +1859,7 @@ pub fn perform_scoped_with_install_progress(
             remote,
             branch,
         } => {
+            work_observer("Fetching from remote", None);
             let preview = sync::fetch(
                 host,
                 &root,
@@ -1659,6 +1871,7 @@ pub fn perform_scoped_with_install_progress(
             ))))
         }
         Task::ReviewMarkedPins(ids) => {
+            work_observer("Preparing pin review", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             let git = crate::environment::resolve_git()?;
             let preview = dort_core::sync::Preview::pin_marked(host, &root, &git, ids)?;
@@ -1667,6 +1880,7 @@ pub fn perform_scoped_with_install_progress(
             ))))
         }
         Task::ReviewPin { id, action } => {
+            work_observer("Preparing pin review", None);
             let root = LocalConfig::load(host)?.select_repository(repository.as_deref())?;
             let preview = action.review(host, &root, &id)?;
             Ok(Output::Preview(Pending::Sync(sync::Preview::Change(
@@ -1674,12 +1888,22 @@ pub fn perform_scoped_with_install_progress(
             ))))
         }
         Task::GitPreview(read) => Ok(Output::GitPreview(read.perform())),
-        Task::Refresh => load_scoped(host, repository.as_deref(), requested).map(Output::Data),
-        Task::RefreshMappings(previous) => previous.refresh(host, repository.as_deref(), requested),
+        Task::Refresh => {
+            load_scoped_with_progress(host, repository.as_deref(), requested, |label| {
+                work_observer(label, None)
+            })
+            .map(Output::Data)
+        }
+        Task::RefreshMappings(previous) => {
+            previous.refresh_with_progress(host, repository.as_deref(), requested, |label| {
+                work_observer(label, None)
+            })
+        }
         Task::Check {
             manifest,
             requested,
         } => {
+            work_observer("Checking manifest", None);
             let local = LocalConfig::load(host)?;
             let standalone = manifest.is_some();
             let path = match manifest {
@@ -1711,6 +1935,7 @@ pub fn perform_scoped_with_install_progress(
             requested,
             apply,
         } => {
+            work_observer("Reading profile selection", None);
             let local = LocalConfig::load(host)?;
             let report = Box::new(if apply {
                 crate::services::check_manifest(host, &local, manifest, &requested)?
@@ -1724,6 +1949,7 @@ pub fn perform_scoped_with_install_progress(
             })
         }
         Task::Discover => {
+            work_observer("Discovering files", None);
             let local = LocalConfig::load(host)?;
             crate::services::discover(host, &local, repository.as_deref()).map(Output::Discovery)
         }
@@ -1736,10 +1962,25 @@ pub fn perform_scoped_with_install_progress(
                     "repository selection must be an existing directory".into(),
                 ));
             }
-            let data = load_scoped(host, Some(&root), &[])?;
+            let data = load_scoped_with_progress(host, Some(&root), &[], |label| {
+                work_observer(label, None)
+            })?;
             Ok(Output::Selected(explicit.map(|_| root), data))
         }
         Task::Configuration(request) => {
+            work_observer(
+                match request.as_ref() {
+                    super::configuration::Request::OpenRepair(..) => {
+                        "Reading manifest repair draft"
+                    }
+                    super::configuration::Request::Repair(..) => "Preparing manifest diff",
+                    super::configuration::Request::Registry(..) => {
+                        "Preparing repository registration"
+                    }
+                    _ => "Preparing configuration change",
+                },
+                None,
+            );
             use super::configuration::{Preview, Request};
             let preview = match *request {
                 Request::Manifest(change) => {
@@ -1772,21 +2013,28 @@ pub fn perform_scoped_with_install_progress(
             Ok(Output::Preview(Pending::Configuration(preview)))
         }
         Task::Profile(root, name, choice) => {
+            work_observer("Reviewing profile choice", None);
             dort_core::local::ProfilePreview::prepare(host, &root, &name, choice)
                 .map(|p| Output::Preview(Pending::Profile(Box::new(p))))
         }
         Task::Clone { source, root, git } => {
+            work_observer("Inspecting clone source", None);
             bootstrap::ClonePreview::prepare(host, &source, &root, &git)
                 .map(|p| Output::Preview(Pending::Clone(Box::new(p))))
         }
-        Task::Init { root, git } => BootstrapPreview::prepare(host, &root, &git)
-            .map(|p| Output::Preview(Pending::Init(Box::new(p)))),
+        Task::Init { root, git } => {
+            work_observer("Inspecting repository setup", None);
+            BootstrapPreview::prepare(host, &root, &git)
+                .map(|p| Output::Preview(Pending::Init(Box::new(p))))
+        }
         Task::Batch(request) => {
+            work_observer("Checking files for batch review", None);
             let local = LocalConfig::load(host)?;
             crate::services::batch_plan(host, &local, repository.as_deref(), requested, request)
                 .map(|p| Output::Preview(Pending::Batch(Box::new(p))))
         }
         Task::Files(request) => {
+            work_observer("Checking files", None);
             let local = LocalConfig::load(host)?;
             let snapshot =
                 crate::services::observe(host, &local, repository.as_deref(), requested, request)?;
@@ -1795,9 +2043,11 @@ pub fn perform_scoped_with_install_progress(
             )))))
         }
         Task::Rollback(r, t) => {
+            work_observer("Reviewing undo", None);
             recovery::preview(host, &r, &t).map(|p| Output::Preview(Pending::Rollback(p)))
         }
         Task::ReviewHandoff(request) => {
+            work_observer("Reviewing repository handoff", None);
             let local = LocalConfig::load(host)?;
             let root = local.select_repository(repository.as_deref())?;
             let id = local
@@ -1821,6 +2071,7 @@ pub fn perform_scoped_with_install_progress(
             blocked,
             remaining,
         } => {
+            work_observer("Reviewing takeover and apply", None);
             let local = LocalConfig::load(host)?;
             let id = local
                 .repositories
@@ -1866,8 +2117,17 @@ pub fn perform_scoped_with_install_progress(
                 ApplyTakeoverPreview { handoff, apply },
             ))))
         }
-        Task::Bootstrap(r, t, action) => bootstrap::recovery_preview(host, &r, &t, action)
-            .map(|p| Output::Preview(Pending::Bootstrap(p))),
-        Task::Execute(approval) => approval.execute(host, observer),
+        Task::Bootstrap(r, t, action) => {
+            work_observer("Reviewing setup recovery", None);
+            bootstrap::recovery_preview(host, &r, &t, action)
+                .map(|p| Output::Preview(Pending::Bootstrap(p)))
+        }
+        Task::Execute(approval) => approval.execute(
+            host,
+            observer,
+            step_observer,
+            installation_observer,
+            work_observer,
+        ),
     }
 }

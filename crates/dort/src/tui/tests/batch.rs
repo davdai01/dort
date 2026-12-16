@@ -61,7 +61,7 @@ impl Fixture {
     }
     fn run(&self, app: &mut App, task: Task) -> Option<Task> {
         app.start(matches!(task, Task::Execute(_)));
-        let out = actions::perform(task, &self.host, Some(self.repo.clone()), |_| Ok(()))
+        let out = super::tests::perform(app, task, &self.host, Some(self.repo.clone()))
             .map_err(|e| actions::diagnostic(&e));
         app.complete(out)
     }
@@ -355,8 +355,14 @@ fn tree_folds_marks_hidden_items_and_batch_editor_retains_real_fields_at_floor()
     }
     assert!(app.status.contains("Discover refreshed"));
     assert!(!app.batch_editor.as_ref().unwrap().open);
-    assert!(app.discovering() && app.tab == Tab::Files && !app.result.visible);
+    assert!(app.discovering() && app.tab == Tab::Files && app.result.visible);
+    let screen = render(&app, 100, 30);
+    assert!(screen.contains("Finished"), "{screen}");
+    assert!(screen.contains("Actions"), "{screen}");
+    assert!(screen.contains("Saving change plan"), "{screen}");
     assert!(app.result.receipt.is_some());
+    assert!(key(&mut app, KeyCode::Enter).is_none());
+    assert!(!app.result.visible);
     assert!(app.inventory.candidate_marks.is_empty());
     assert!(f.host.home.join(".config/editor/only-a").is_symlink());
     assert!(f.host.home.join(".config/editor/only-b").is_symlink());

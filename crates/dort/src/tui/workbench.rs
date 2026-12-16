@@ -852,17 +852,6 @@ fn scope_header(app: &App, width: u16) -> Option<(String, Option<String>)> {
     {
         return Some((format!("Manifest: {}", short_path(&report.manifest)), None));
     }
-    if app.tab == Tab::Tools
-        && let Some(result) = &app.tools_view.declared.standalone_result
-    {
-        return Some((
-            format!(
-                "Manifest: {}",
-                short_path(&result.reconciliation.scope.manifest)
-            ),
-            None,
-        ));
-    }
     if app.tab == Tab::Recovery {
         return Some(("History: all repositories".into(), None));
     }
@@ -1002,7 +991,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         (body, areas.footer)
     };
     if !foreground {
-        if app.error.is_some() || app.is_busy() || (app.result.visible && app.preview.is_none()) {
+        if app.error.is_some() || app.is_busy() || app.result.visible {
             super::task_surfaces::draw(frame, body, app);
         } else if app.preview.is_some() {
             preview(frame, body, app);

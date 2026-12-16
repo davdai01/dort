@@ -696,9 +696,18 @@ fn unreferenced(repo: &Repository<'_>, path: &Path) -> Result<()> {
 
 impl Approval {
     pub fn execute(self, host: &HostContext) -> Result<Outcome> {
+        self.execute_with_progress(host, |_| {})
+    }
+
+    pub fn execute_with_progress(
+        self,
+        host: &HostContext,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Outcome> {
         let lock = WriterLock::acquire(host)?;
-        let outcome = self.execute_with_context(host, || {})?;
+        let outcome = self.execute_with_context(host, || {}, &mut progress)?;
         if !matches!(outcome, Outcome::NeedsAttention { .. }) {
+            progress("Checking saved backups");
             retention::after_write(host, &lock);
         }
         Ok(outcome)
@@ -711,18 +720,19 @@ impl Approval {
         before_publish: impl FnOnce(),
     ) -> Result<Outcome> {
         let _lock = WriterLock::acquire(host)?;
-        self.execute_with_context(host, before_publish)
+        self.execute_with_context(host, before_publish, |_| {})
     }
 
     /// Apply the reviewed change under a writer lock the caller already holds.
     pub(crate) fn execute_locked(self, host: &HostContext) -> Result<Outcome> {
-        self.execute_with_context(host, || {})
+        self.execute_with_context(host, || {}, |_| {})
     }
 
     fn execute_with_context(
         self,
         host: &HostContext,
         before_publish: impl FnOnce(),
+        mut progress: impl FnMut(&'static str),
     ) -> Result<Outcome> {
         let p = self.0;
         if host.home != p.home
@@ -731,11 +741,16 @@ impl Approval {
         {
             return Err(stale());
         }
+        progress("Checking operation history");
         journal::ensure_writable(host)?;
         let review = p.review();
         let absolute = p.root.join(review.path);
         let repo = p.recheck_base(host)?;
         repo.checked_path(review.path)?;
+        progress(match &p.change {
+            Change::Delete(_) => "Deleting template file",
+            _ => "Saving template file",
+        });
         let mut durability_unknown = false;
         if let Some(folder) = &p.folder {
             durability_unknown = !p.create_folder(folder)?;

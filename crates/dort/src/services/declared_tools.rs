@@ -406,6 +406,13 @@ impl CheckApproval {
         self.0.review()
     }
     pub fn check(self, host: &HostContext) -> Result<Checked> {
+        self.check_with_progress(host, |_, _, _| {})
+    }
+    pub fn check_with_progress(
+        self,
+        host: &HostContext,
+        mut progress: impl FnMut(&str, usize, usize),
+    ) -> Result<Checked> {
         let p = self.0;
         let (_, entry) = read_manifest(&p.prepared.scope.manifest)?;
         if p.source != Source::capture(host, &entry)? {
@@ -423,12 +430,21 @@ impl CheckApproval {
                 ));
             }
         }
+        let total = p.scopes.len();
         let snapshots: Vec<_> = p
             .scopes
             .into_iter()
-            .map(|s| reconciliation::Snapshot {
-                id: s.id,
-                report: Arc::new(s.preview.approve().inspect()),
+            .enumerate()
+            .map(|(index, s)| {
+                let label = format!(
+                    "Checking {}",
+                    provider_label(s.preview.review().provider.query.provider())
+                );
+                progress(&label, index + 1, total);
+                reconciliation::Snapshot {
+                    id: s.id,
+                    report: Arc::new(s.preview.approve().inspect()),
+                }
             })
             .collect();
         if reconciliation::snapshot_records(&snapshots) > reconciliation::MAX_SNAPSHOT_RECORDS {
@@ -519,6 +535,13 @@ impl Checked {
             .count()
     }
     pub fn prepare_missing(&self, host: &HostContext) -> Result<InstallPreview> {
+        self.prepare_missing_with_progress(host, |_, _, _| {})
+    }
+    pub fn prepare_missing_with_progress(
+        &self,
+        host: &HostContext,
+        mut progress: impl FnMut(&str, usize, usize),
+    ) -> Result<InstallPreview> {
         if self.standalone() {
             return Err(invalid(
                 "Standalone checks cannot be used to install tools.",
@@ -530,6 +553,16 @@ impl Checked {
                 "Declarations changed; check installed again before installation.",
             ));
         }
+        let total = self
+            .reconciliation
+            .plan
+            .rows
+            .iter()
+            .filter(|row| {
+                matches!(row.package, PackageFinding::Absent) && installation::eligible(row)
+            })
+            .count();
+        let mut position = 0;
         let mut items = Vec::new();
         let mut deferred = Vec::new();
         for row in &self.reconciliation.plan.rows {
@@ -540,6 +573,12 @@ impl Checked {
                 deferred.extend(install_issues(row));
                 continue;
             }
+            position += 1;
+            progress(
+                &format!("Preparing install for {}", row.id),
+                position,
+                total,
+            );
             match installation::Request::selected(&self.reconciliation, &row.id, &self.snapshots)
                 .and_then(|r| r.prepare(host))
             {
@@ -769,7 +808,7 @@ impl InstallApproval {
         self,
         host: &HostContext,
         lock: &WriterLock,
-        mut progress: impl FnMut(install::Event),
+        mut progress: impl FnMut(&str, install::Event),
     ) -> Installed {
         let source_check = read_manifest(&self.manifest).and_then(|(_, entry)| {
             if self.source == Source::capture(host, &entry)? {
@@ -798,7 +837,7 @@ impl InstallApproval {
         }
         let mut results = Vec::new();
         for (tool, approval) in pending.by_ref() {
-            let result = install::execute(host, lock, approval, &mut progress);
+            let result = install::execute(host, lock, approval, |event| progress(&tool, event));
             let success = result.as_ref().is_ok_and(installation::succeeded);
             results.push(match result {
                 Ok(report) => InstallResult {

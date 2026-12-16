@@ -1,7 +1,7 @@
 use super::*;
 use crate::tui::{
     actions::{Completion, Data, Diagnostics, Pending, Task},
-    task_surfaces::Activity,
+    task_surfaces::{Activity, ResultDetail},
 };
 use dort_core::journal;
 use std::path::PathBuf;
@@ -10,12 +10,35 @@ mod files;
 mod repository;
 
 impl App {
+    fn show_result(
+        &mut self,
+        operation: &'static str,
+        activity: Option<Activity>,
+        failed: bool,
+        details: Option<Vec<ResultDetail>>,
+    ) {
+        self.result.receipt = Some(crate::tui::task_surfaces::Receipt {
+            operation,
+            transaction_id: None,
+            activity,
+            failed,
+            details,
+        });
+        self.result.message = None;
+        self.result.activity = None;
+        self.result.activity_failed = false;
+        self.result.visible = true;
+        self.details_scroll = 0;
+    }
+
     pub(super) fn complete_foreground(&mut self, result: Result<Output, String>) -> Option<Task> {
         let (result, recovery) = match result {
             Ok(Output::RecoveryRequired(blocker)) => (Err(blocker.to_string()), Some(blocker)),
             other => (other, None),
         };
         let blocked = recovery.is_some();
+        self.result.activity = None;
+        self.result.activity_failed = false;
         self.hits.invalidate_review();
         let writing = self.is_writing();
         let activity = self.activity.take();
@@ -35,12 +58,12 @@ impl App {
             Ok(Output::ToolsInstalledPreview(preview)) => {
                 self.accept_tools_installed_preview(preview)
             }
-            Ok(Output::ToolsInstalled(current)) => self.accept_tools_installed(current),
+            Ok(Output::ToolsInstalled(current)) => self.accept_tools_installed(current, activity),
             Ok(Output::ToolsCheckPreview(preview)) => self.accept_tools_check_preview(preview),
-            Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked),
+            Ok(Output::ToolsChecked(checked)) => self.accept_tools_checked(checked, activity),
             Ok(Output::ToolsMissingPreview(preview)) => self.accept_tools_missing_preview(preview),
             Ok(Output::ToolsMissingInstalled(installed)) => {
-                self.accept_tools_missing_installed(installed)
+                self.accept_tools_missing_installed(installed, activity)
             }
             Err(error) => self.accept_failure(error, activity, recovery, writing),
             Ok(
@@ -51,7 +74,7 @@ impl App {
                 | Output::RecoveryRequired(_),
             ) => unreachable!(),
             Ok(Output::Secrets(page)) => self.accept_secrets(page),
-            Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result),
+            Ok(Output::SecretSaved(result)) => self.accept_secret_saved(result, activity),
             Ok(Output::SecretDeleted(page, backup)) => {
                 self.accept_secrets(page);
                 let mut receipt = "Secret deleted. Local file unchanged.".to_owned();
@@ -59,11 +82,15 @@ impl App {
                     receipt.push_str(&format!("\nEncrypted backup: {path:?}"));
                 }
                 self.result.message = Some(receipt);
+                self.result.activity = activity;
+                self.result.activity_failed = false;
                 self.result.visible = true;
                 None
             }
             Ok(Output::LocalInputs(id, rows)) => self.accept_local_inputs(id, rows),
-            Ok(Output::LocalInputSaved(changed)) => self.accept_local_input_saved(changed),
+            Ok(Output::LocalInputSaved(changed)) => {
+                self.accept_local_input_saved(changed, activity)
+            }
             Ok(Output::TemplateList(rows)) => {
                 self.templates.replace(rows);
                 self.status = "".into();
@@ -84,15 +111,19 @@ impl App {
             }
             Ok(Output::TemplateSource(source)) => self.accept_template_source(*source),
             Ok(Output::TemplateWritten(outcome, rows)) => {
-                self.accept_template_written(outcome, rows)
+                self.accept_template_written(outcome, rows, activity)
             }
             Ok(Output::Generated(preview)) => self.accept_generated(*preview),
-            Ok(Output::ComposeFinished(outcome)) => self.accept_compose(*outcome),
-            Ok(Output::GeneratedDeployed(result)) => self.accept_generated_deployment(result),
-            Ok(Output::GeneratedUpdated(outcome)) => self.accept_generated_update(outcome),
-            Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome),
+            Ok(Output::ComposeFinished(outcome)) => self.accept_compose(*outcome, activity),
+            Ok(Output::GeneratedDeployed(result)) => {
+                self.accept_generated_deployment(result, activity)
+            }
+            Ok(Output::GeneratedUpdated(outcome)) => {
+                self.accept_generated_update(outcome, activity)
+            }
+            Ok(Output::ConversionDone(outcome)) => self.accept_conversion(outcome, activity),
             Ok(Output::GeneratedDeleted(removal, backup)) => {
-                self.accept_generated_delete(removal, backup)
+                self.accept_generated_delete(removal, backup, activity)
             }
             Ok(Output::Backups(catalog)) => {
                 self.history.backups = Some(catalog);
@@ -108,6 +139,8 @@ impl App {
                 self.status = message.clone().into();
                 self.result.receipt = None;
                 self.result.message = Some(message);
+                self.result.activity = activity;
+                self.result.activity_failed = false;
                 self.result.visible = true;
                 None
             }
@@ -121,16 +154,16 @@ impl App {
                 self.data.get_or_insert_with(Default::default).environments = environments;
                 self.accept_history(rows, error, generated_recovery, conversion_recovery)
             }
-            Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report),
+            Ok(Output::Diagnostics(report)) => self.accept_diagnostics(report, activity),
             Ok(Output::HostValues(values)) => self.accept_host_values(values),
             Ok(Output::ToolAttempts(result)) => self.accept_tool_attempts(result),
             Ok(Output::ToolClosePreview(preview)) => self.accept_tool_close_preview(preview),
-            Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result),
+            Ok(Output::ToolClosed(result)) => self.accept_tool_closed(result, activity),
             Ok(Output::ToolsSettingsDetected(editor)) => {
                 self.accept_tools_settings_detected(editor)
             }
             Ok(Output::ToolsSettingsSaved { preview_only }) => {
-                self.accept_tools_settings_saved(preview_only)
+                self.accept_tools_settings_saved(preview_only, activity)
             }
             Ok(Output::ToolSettingsRejected(text)) => {
                 self.tools_view.settings.error = Some(text);
@@ -139,8 +172,8 @@ impl App {
             }
             Ok(Output::Git(report)) => self.accept_git(report),
             Ok(Output::Versions(report)) => self.accept_versions(report),
-            Ok(Output::Cleanup(outcome)) => self.accept_cleanup(outcome),
-            Ok(Output::Incoming(incoming)) => self.accept_incoming(incoming),
+            Ok(Output::Cleanup(outcome)) => self.accept_cleanup(outcome, activity),
+            Ok(Output::Incoming(incoming)) => self.accept_incoming(incoming, activity),
             Ok(Output::Data(data)) => self.accept_data(data),
             Ok(Output::Mappings(mut data, unchanged)) => {
                 let Some(previous) = self
@@ -155,7 +188,7 @@ impl App {
             }
             Ok(Output::Checked { report, standalone }) => {
                 self.manifest_tool_results.clear();
-                self.accept_checked(report, standalone)
+                self.accept_checked(report, standalone, activity, "Check manifest")
             }
             Ok(Output::ManifestChecked {
                 report,
@@ -163,7 +196,7 @@ impl App {
                 tools,
             }) => {
                 self.manifest_tool_results = tools;
-                self.accept_checked(report, standalone)
+                self.accept_checked(report, standalone, activity, "Check manifest and tools")
             }
             Ok(Output::Profiles {
                 report,
@@ -187,15 +220,15 @@ impl App {
                 None
             }
             Ok(Output::EnvironmentChecked { preview, checked }) => {
-                self.accept_environment_checked(preview, checked)
+                self.accept_environment_checked(preview, checked, activity)
             }
-            Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run),
-            Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run),
+            Ok(Output::EnvironmentRecord(run)) => self.accept_environment_record(run, activity),
+            Ok(Output::EnvironmentRun(run)) => self.accept_environment_run(run, activity),
             Ok(Output::RepairDraft(draft)) => self.accept_repair_draft(*draft),
             Ok(Output::CloneNeedsRepair { repository, reason }) => {
-                self.accept_clone_needs_repair(repository, reason)
+                self.accept_clone_needs_repair(repository, reason, activity)
             }
-            Ok(Output::ManifestRepaired(backup)) => self.accept_manifest_repaired(backup),
+            Ok(Output::ManifestRepaired(backup)) => self.accept_manifest_repaired(backup, activity),
             Ok(Output::Completed(completion)) => self.accept_completed(completion, activity),
         };
         if task.is_none() {
@@ -268,9 +301,15 @@ impl App {
     pub(super) fn accept_tools_installed(
         &mut self,
         current: crate::services::installed_tools::Current,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.installed_open && !self.should_quit() {
             self.tools_view.installed.completed(current);
+            let operation = activity
+                .as_ref()
+                .map_or("Inspect installed packages", |a| a.operation);
+            self.status = "Installed packages read.".into();
+            self.show_result(operation, activity, false, None);
         }
 
         None
@@ -296,18 +335,26 @@ impl App {
     pub(super) fn accept_tools_checked(
         &mut self,
         checked: crate::services::declared_tools::Checked,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.landing() {
             if checked.standalone() {
-                self.tools_view.declared.standalone_result = Some(checked);
-                self.details_scroll = 0;
+                let details = standalone_details(&checked);
+                let operation = activity
+                    .as_ref()
+                    .map_or("Check standalone tools", |a| a.operation);
                 self.status =
                     "Standalone check complete. The current repository is unchanged.".into();
+                self.show_result(operation, activity, false, Some(details));
                 return None;
             }
+            let operation = activity
+                .as_ref()
+                .map_or("Check declared tools", |a| a.operation);
             self.tools_view.declared.accept_checked(checked);
             self.status =
                 "Declared tools checked. Select a tool for details, or Install missing.".into();
+            self.show_result(operation, activity, false, None);
         }
 
         None
@@ -330,12 +377,24 @@ impl App {
     pub(super) fn accept_tools_missing_installed(
         &mut self,
         installed: crate::services::declared_tools::Installed,
+        activity: Option<Activity>,
     ) -> Option<Task> {
-        self.write_warning |= !installed.succeeded();
+        let failed = !installed.succeeded();
+        let details = install_details(&installed);
+        let operation = activity
+            .as_ref()
+            .map_or("Install missing tools", |a| a.operation);
+        self.write_warning |= failed;
+        self.status = if failed {
+            "Stopped. Earlier installs may remain. No rollback."
+        } else {
+            "Reviewed installations finished. Check installed again before another install."
+        }
+        .into();
         self.tools_view.declared.installed = Some(installed);
         self.tools_view.declared.stale = true;
-        self.tools_view.declared.result_open = self.tab == Tab::Tools;
         self.details_scroll = 0;
+        self.show_result(operation, activity, failed, Some(details));
 
         None
     }
@@ -377,13 +436,25 @@ impl App {
         None
     }
 
-    pub(super) fn accept_diagnostics(&mut self, report: Diagnostics) -> Option<Task> {
+    pub(super) fn accept_diagnostics(
+        &mut self,
+        report: Diagnostics,
+        activity: Option<Activity>,
+    ) -> Option<Task> {
         self.diagnostics = Some(report);
         self.showing_diagnostics = true;
         self.tab = Tab::Checks;
         self.shell.overlay = None;
         self.details_scroll = 0;
         self.status = "Diagnostics loaded. Unavailable items show why.".into();
+        self.show_result(
+            "Check Dort setup",
+            activity,
+            false,
+            Some(vec![ResultDetail::Note(
+                "Diagnostics loaded. Choose Done to view the report.".into(),
+            )]),
+        );
 
         None
     }
@@ -431,10 +502,18 @@ impl App {
     pub(super) fn accept_tool_closed(
         &mut self,
         result: std::result::Result<dort_core::tools::install::Attempt, String>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
+        let failed = result.is_err();
         self.tools_view.installation.closed(result);
         self.status =
             "Record checked. Closing does not retry, repair or roll back an install.".into();
+        let operation = activity
+            .as_ref()
+            .map_or("Check package manager and close an unchanged record", |a| {
+                a.operation
+            });
+        self.show_result(operation, activity, failed, None);
 
         None
     }
@@ -450,14 +529,25 @@ impl App {
         None
     }
 
-    pub(super) fn accept_tools_settings_saved(&mut self, preview_only: bool) -> Option<Task> {
+    pub(super) fn accept_tools_settings_saved(
+        &mut self,
+        preview_only: bool,
+        activity: Option<Activity>,
+    ) -> Option<Task> {
         if self.tab == Tab::Tools && self.tools_view.settings_open && !self.should_quit() {
-            if preview_only {
-                self.status = "Paths validated. Dry run did not save settings.".into();
+            let summary = if preview_only {
+                "Paths validated. Dry run did not save settings."
             } else {
                 self.tools_view.settings_saved();
-                self.status = "Host settings saved. Run Check installed.".into();
-            }
+                "Host settings saved. Run Check installed."
+            };
+            self.status = summary.into();
+            let operation = activity
+                .as_ref()
+                .map_or("Save host-local tool settings (no execution)", |a| {
+                    a.operation
+                });
+            self.show_result(operation, activity, false, None);
         }
         None
     }
@@ -511,13 +601,35 @@ impl App {
         &mut self,
         report: Box<crate::services::CheckReport>,
         standalone: bool,
+        activity: Option<Activity>,
+        operation: &'static str,
     ) -> Option<Task> {
+        let details = vec![
+            ResultDetail::Note(format!(
+                "Declarations are valid. Files: {}. Tools: {}.",
+                report.selected_files, report.selected_tools
+            )),
+            ResultDetail::Note(format!(
+                "Scope: {}.",
+                if standalone {
+                    "standalone manifest"
+                } else {
+                    "current repository"
+                }
+            )),
+            ResultDetail::Note("Choose Done to view the manifest report.".into()),
+        ];
         self.check = Some((report, standalone));
         self.showing_diagnostics = false;
         self.tab = Tab::Checks;
         self.shell.overlay = None;
         self.details_scroll = 0;
         self.status = "Manifest check complete.".into();
+        let mut activity = activity;
+        if let Some(activity) = &mut activity {
+            activity.operation = operation;
+        }
+        self.show_result(operation, activity, false, Some(details));
 
         None
     }
@@ -674,6 +786,7 @@ impl App {
     pub(super) fn accept_compose(
         &mut self,
         outcome: dort_core::generated::compose::Outcome,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::compose::Outcome;
         self.result.receipt = None;
@@ -689,7 +802,9 @@ impl App {
             self.clear_template_form();
             self.shell.back();
         }
+        self.result.activity_failed = matches!(outcome, Outcome::MappingNotWritten { .. });
         self.result.message = Some(crate::services::compose::outcome(&outcome));
+        self.result.activity = activity;
         self.result.visible = true;
         self.status = if saved {
             "Template file and mapping saved."
@@ -703,6 +818,7 @@ impl App {
     pub(super) fn accept_generated_deployment(
         &mut self,
         result: Result<dort_core::generated::Published, String>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.failure = None;
@@ -710,6 +826,9 @@ impl App {
         match result {
             Ok(published) => {
                 self.shell.back();
+                self.result.activity = activity;
+                self.result.activity_failed =
+                    !published.directory_synced || published.record_warning.is_some();
                 self.result.message = Some(crate::services::presentation::generated_published(
                     &published,
                 ));
@@ -734,11 +853,16 @@ impl App {
     pub(super) fn accept_generated_update(
         &mut self,
         outcome: Option<dort_core::generated::UpdateOutcome>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::UpdateOutcome;
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
+        self.result.activity_failed = outcome
+            .as_ref()
+            .is_some_and(|outcome| !matches!(outcome, UpdateOutcome::Updated { .. }));
+        self.result.activity = activity;
         self.status = outcome
             .as_ref()
             .map_or(
@@ -762,11 +886,14 @@ impl App {
     pub(super) fn accept_conversion(
         &mut self,
         outcome: Option<dort_core::generated::ConvertOutcome>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         use dort_core::generated::ConvertOutcome;
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
+        self.result.activity_failed = matches!(outcome, Some(ConvertOutcome::NeedsRecovery { .. }));
+        self.result.activity = activity;
         self.status = outcome
             .as_ref()
             .map_or(
@@ -800,11 +927,14 @@ impl App {
         &mut self,
         removal: dort_core::manifest_edit::FileRemoval,
         backup: Option<PathBuf>,
+        activity: Option<Activity>,
     ) -> Option<Task> {
         self.result.receipt = None;
         self.failure = None;
         self.details_scroll = 0;
         self.inventory.details = false;
+        self.result.activity = activity;
+        self.result.activity_failed = false;
         self.result.message = Some(match backup {
             Some(backup) => crate::services::generated_delete::outcome(&removal, &backup),
             None => format!("{:?} already left dort.toml.", removal.id),
@@ -822,7 +952,6 @@ impl App {
         activity: Option<crate::tui::task_surfaces::Activity>,
     ) -> Option<Task> {
         use crate::tui::actions::Update;
-        let mut returned_to_installed = false;
         let mut discovery_updated = false;
         let mappings_changed = matches!(completion.update, Update::Mappings);
         let updated = match completion.update {
@@ -855,7 +984,7 @@ impl App {
             }
             Update::Tools(outcome) => {
                 self.form_focus = None;
-                returned_to_installed = self.tools_view.declaration_finished();
+                self.tools_view.declaration_finished();
                 if outcome.applied.is_some() {
                     self.tools_view.declared.invalidate();
                 }
@@ -875,9 +1004,13 @@ impl App {
             self.files_page = FilesPage::Discover;
             self.inventory.details = false;
             self.status = "Discovery preferences saved. Refreshing discovery; undo in Actions > Manage ignored paths.".into();
-            if !self.should_quit() {
-                return Some(Task::Discover);
-            }
+            self.show_result(
+                "Discovery preferences",
+                activity.or_else(|| self.reviewed_activity.clone()),
+                false,
+                None,
+            );
+            self.result.next = Some(ResultNext::Discover);
             return None;
         }
         let mut local_input_note = "";
@@ -896,8 +1029,10 @@ impl App {
             operation: completion.operation,
             transaction_id: completion.transaction_id.clone(),
             activity: activity.or_else(|| self.reviewed_activity.clone()),
+            failed: false,
+            details: None,
         });
-        self.result.visible = !returned_to_installed;
+        self.result.visible = true;
         self.details_scroll = 0;
         if let Some(editor) = &mut self.batch_editor {
             editor.open = false;
@@ -953,7 +1088,6 @@ impl App {
             self.rediscovering_after_adoption = true;
             self.tab = Tab::Files;
             self.files_page = FilesPage::Discover;
-            self.result.visible = false;
             self.inventory.details = false;
             self.inventory.candidate_marks.clear();
             self.inventory.candidate_mark_revision =
@@ -970,9 +1104,68 @@ impl App {
             self.status = "Adoption completed. Discover refreshed.".into();
             None
         } else if adopted {
-            Some(Task::Discover)
+            self.result.next = Some(ResultNext::Discover);
+            None
         } else {
             None
         }
     }
+}
+
+fn field(label: &str, value: impl Into<String>) -> ResultDetail {
+    ResultDetail::Field {
+        label: label.into(),
+        value: value.into(),
+    }
+}
+
+fn install_details(installed: &crate::services::declared_tools::Installed) -> Vec<ResultDetail> {
+    let mut details = vec![ResultDetail::Note(if installed.succeeded() {
+        "Reviewed installations finished.".to_owned()
+    } else {
+        "Stopped. Earlier installs may remain. No rollback.".to_owned()
+    })];
+    for result in &installed.results {
+        details.push(field("Tool", result.tool.clone()));
+        if let Some(error) = &result.error {
+            details.push(field("Problem", error.clone()));
+        }
+        if let Some(report) = &result.report {
+            let summary = report.summary();
+            details.push(field("Outcome", summary.status.label()));
+            details.push(field("Package", summary.package_note()));
+            details.push(field("Command", summary.binary_label()));
+            if let Some(id) = &report.attempt_id {
+                details.push(field("Record", id.clone()));
+            }
+        }
+    }
+    if !installed.not_started.is_empty() {
+        details.push(field("Not started", installed.not_started.join(", ")));
+    }
+    details.push(ResultDetail::Note(
+        "Check installed again before another install.".into(),
+    ));
+    details
+}
+
+fn standalone_details(checked: &crate::services::declared_tools::Checked) -> Vec<ResultDetail> {
+    let report = &checked.reconciliation;
+    let mut details = vec![field(
+        "Manifest",
+        report.scope.manifest.display().to_string(),
+    )];
+    if report.plan.rows.is_empty() {
+        details.push(ResultDetail::Note("No selected tool declarations.".into()));
+    }
+    for row in &report.plan.rows {
+        details.push(field(
+            &row.id,
+            crate::services::declared_tools::status(row).label(),
+        ));
+    }
+    for issue in &checked.needs_setup {
+        details.push(field(&issue.tool, issue.reason.clone()));
+    }
+    details
 }

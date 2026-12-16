@@ -732,6 +732,9 @@ pub(crate) fn execute(
         transaction_id: txid.clone(),
         boundary: Boundary::Checkpoint,
         sequence: 0,
+        action: "Saving pin changes",
+        subject: None,
+        progress: None,
     })?;
     prepare_retained_files()?;
     validate_scope(host, &directory, &record)?;
@@ -739,12 +742,29 @@ pub(crate) fn execute(
         return Err(invalid("Pin placement changed. Open Recovery."));
     }
     check_after_sources(host, &record)?;
+    let total = record.steps.len();
     for (index, step) in record.steps.iter().enumerate() {
         exchange(&directory, step, index, false)?;
+        let subject = step.id.as_ref().map(|_| {
+            journal::display_path(&host.home, Some(&record.repository), &step.before.path)
+        });
+        let action = if step.id.is_none() {
+            "Update active pins"
+        } else if matches!(record.transition, Transition::SwitchToLive { .. }) {
+            "Switch to live file"
+        } else {
+            "Pin"
+        };
         observer(&Event {
             transaction_id: txid.clone(),
             boundary: Boundary::Mutation,
             sequence: index + 1,
+            action,
+            subject,
+            progress: Some(adoption::StepProgress {
+                position: index + 1,
+                total,
+            }),
         })?;
     }
     let mut links = Vec::with_capacity(record.steps.len() - 1);
@@ -810,12 +830,28 @@ pub(crate) fn rollback(
     if phase == Phase::Running {
         directory.replace(REVERSING, &digest)?;
     }
+    let total = record.steps.len();
     for index in (0..count).rev() {
-        exchange(&directory, &record.steps[index], index, true)?;
+        let step = &record.steps[index];
+        exchange(&directory, step, index, true)?;
+        let subject = step.id.as_ref().map(|_| {
+            journal::display_path(&host.home, Some(&record.repository), &step.before.path)
+        });
+        let action = if step.id.is_none() {
+            "Restore active pins"
+        } else {
+            "Unpin"
+        };
         observer(&Event {
             transaction_id: txid.into(),
             boundary: Boundary::Mutation,
             sequence: index,
+            action,
+            subject,
+            progress: Some(adoption::StepProgress {
+                position: count - index,
+                total,
+            }),
         })?;
     }
     if applied_prefix(&directory, &record)? != 0 {

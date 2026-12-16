@@ -52,9 +52,16 @@ pub enum Approval {
 
 impl Approval {
     pub fn execute(self) -> Result<SecretResult> {
+        self.execute_with_progress(|_| {})
+    }
+
+    pub fn execute_with_progress(
+        self,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<SecretResult> {
         match self {
-            Self::Edit(edit) => edit.execute(),
-            Self::Deploy(deploy) => deploy.execute(),
+            Self::Edit(edit) => edit.execute_with_progress(&mut progress),
+            Self::Deploy(deploy) => deploy.execute_with_progress(&mut progress),
         }
     }
 }
