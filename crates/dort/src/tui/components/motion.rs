@@ -48,7 +48,6 @@ impl Indicator {
         }
         old != self.frame
     }
-    /// Offset of the moving segment for an indeterminate bar of `width` cells.
     pub fn sweep(&self, width: usize) -> usize {
         let travel = width.saturating_sub(sweep_segment(width)) + 1;
         match self.frame {
@@ -77,7 +76,6 @@ impl Indicator {
     }
 }
 
-/// Filled cells for the indeterminate bar's moving segment.
 pub fn sweep_segment(width: usize) -> usize {
     (width / 4).max(2).min(width)
 }
