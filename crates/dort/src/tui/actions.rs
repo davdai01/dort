@@ -920,6 +920,7 @@ impl Approved {
                     return approval.execute().map(Output::Cleanup);
                 }
                 sync::Approval::Change(approval) => {
+                    work_observer("Checking pinned version state", None);
                     let result = approval.execute_with_observer(observer)?;
                     let operation = match result.review.action {
                         dort_core::sync::Action::SwitchToLive => "Switch to live",
@@ -932,12 +933,14 @@ impl Approved {
                 }
             },
             Self::Handoff(approval) => {
+                work_observer("Checking links and pins for handoff", None);
                 let lock = WriterLock::acquire(host)?;
                 let operation = approval.action().label();
                 let transaction = handoff::execute_with_observer(host, &lock, *approval, observer)?;
                 (operation, Some(transaction), None)
             }
             Self::ApplyTakeover { handoff, apply } => {
+                work_observer("Checking takeover and remaining file changes", None);
                 let lock = WriterLock::acquire(host)?;
                 let transaction =
                     handoff::execute_with_observer(host, &lock, *handoff, &mut observer)?;
@@ -1011,6 +1014,7 @@ impl Approved {
                     .map(|outcome| Output::ComposeFinished(Box::new(outcome)));
             }
             Self::Environment(p) => {
+                work_observer("Checking environment inputs", None);
                 return p
                     .execute(host, observer, step_observer)
                     .map(Output::EnvironmentRun);
@@ -1021,6 +1025,7 @@ impl Approved {
                 return p.execute(host).map(Output::EnvironmentRun);
             }
             Self::ToolDeclaration(a) => {
+                work_observer("Checking tool declaration and manifest", None);
                 let lock = WriterLock::acquire(host)?;
                 let result = dort_core::tools::declaration::execute_with_metadata(
                     host, &lock, *a, observer,
@@ -1100,6 +1105,7 @@ impl Approved {
                     .map(|backup| Output::GeneratedDeleted(removal, backup));
             }
             Self::Batch(approval) => {
+                work_observer("Checking files and permissions for batch change", None);
                 let lock = WriterLock::acquire(host)?;
                 let result =
                     dort_core::batch::execute_with_metadata(host, &lock, *approval, observer)?;
@@ -1109,27 +1115,33 @@ impl Approved {
                 )));
             }
             Self::Files(approval) => {
+                work_observer("Checking files and permissions", None);
                 let result = (*approval).execute_with_metadata(host, observer)?;
                 return Ok(Output::Completed(Completion::files(
                     "File operation",
                     result,
                 )));
             }
-            Self::Init(approval, root) => (
-                "Create/attach",
-                Some((*approval).execute(host, observer)?),
-                Some(root),
-            ),
+            Self::Init(approval, root) => {
+                work_observer("Checking repository and target folder", None);
+                (
+                    "Create/attach",
+                    Some((*approval).execute(host, observer)?),
+                    Some(root),
+                )
+            }
             Self::Backup(approval) => {
                 work_observer("Creating private copy", None);
                 return dort_core::backups::copy(host, *approval).map(Output::BackupCopied);
             }
             Self::Rollback(approval, tid) => {
+                work_observer("Checking operation record for undo", None);
                 let lock = WriterLock::acquire(host)?;
                 recovery::execute_with_observer(host, &lock, approval, observer)?;
                 ("Undo operation", Some(tid), None)
             }
             Self::Bootstrap(approval, tid) => {
+                work_observer("Checking repository setup state", None);
                 let lock = WriterLock::acquire(host)?;
                 bootstrap::recover(host, &lock, approval, observer)?;
                 ("Repository setup recovery", Some(tid), None)
@@ -1547,6 +1559,7 @@ pub fn perform_scoped_with_install_progress(
             })
             .map(Output::ToolsMissingPreview),
         Task::ToolsInstallMissing(approval) => {
+            work_observer("Checking tool state before install", None);
             let lock = dort_core::state::WriterLock::acquire(host)?;
             Ok(Output::ToolsMissingInstalled(approval.execute(
                 host,

@@ -1140,7 +1140,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(ui::reader::section("Actions"));
             lines.push(starting_line(
                 app.motion.symbol(app.appearance.ascii()),
-                "Getting ready",
+                app.activity
+                    .as_ref()
+                    .map_or("Starting", |activity| activity.operation),
             ));
         } else {
             append_actions(&mut lines, activity, RenderState::Running);
@@ -1150,7 +1152,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             app.motion.symbol(app.appearance.ascii()),
             app.activity
                 .as_ref()
-                .map_or("Getting ready", |activity| activity.operation),
+                .map_or("Starting", |activity| activity.operation),
         );
         panel(
             frame,
