@@ -371,3 +371,39 @@ fn correct_apply_is_noop_and_keep_retains_source() {
     );
     assert!(fixture.root.join("source").is_file());
 }
+
+#[test]
+fn unmanage_restores_a_deleted_link_as_a_local_file_and_removes_the_unused_source() {
+    let fixture = Fixture::new(true);
+    let mut app = App::new(false);
+    app.complete(Ok(fixture.prepare(Request::Apply)));
+    fixture.execute(approve(&mut app));
+    let home = fixture.host.home.join(".editor");
+    fs::remove_file(&home).unwrap();
+    app.complete(Ok(Output::Data(
+        actions::load(&fixture.host, Some(&fixture.root)).unwrap(),
+    )));
+    key(&mut app, KeyCode::Char('f'));
+    let task = app
+        .activate(crate::tui::shell::Action::Keep)
+        .expect("Unmanage reviews the selected mapping");
+    fixture_review(&fixture, &mut app, task);
+    let review = crate::tui::tests::render(&app, 120, 40);
+    assert!(!review.contains("Blocker"), "{review}");
+    fixture.execute(approve(&mut app));
+    assert!(!home.is_symlink());
+    assert_eq!(fs::read_to_string(&home).unwrap(), "ordinary settings\n");
+    assert!(!fixture.root.join("source").exists());
+    let manifest = fs::read_to_string(fixture.root.join("dort.toml")).unwrap();
+    assert!(!manifest.contains("editor"), "{manifest}");
+}
+
+fn fixture_review(fixture: &Fixture, app: &mut App, task: Task) {
+    app.complete(Ok(actions::perform(
+        task,
+        &fixture.host,
+        Some(fixture.root.clone()),
+        |_| Ok(()),
+    )
+    .unwrap()));
+}
