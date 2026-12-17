@@ -387,6 +387,24 @@ impl App {
         {
             return self.activate(Action::TakeOverLinks);
         }
+        if !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && let Some(action) = self
+                .drift_actions()
+                .into_iter()
+                .chain(self.diff_available().then_some(Action::ViewDiff))
+                .find(|action| {
+                    KeyCode::Char(
+                        crate::tui::workbench::shortcut(*action)
+                            .chars()
+                            .next()
+                            .unwrap_or_default(),
+                    ) == key.code
+                })
+        {
+            return self.activate(action);
+        }
         if key.code == KeyCode::Char('w')
             && !key
                 .modifiers
@@ -404,6 +422,16 @@ impl App {
             return self.activate(Action::EnvironmentCheck);
         }
         if let Some(preview) = &mut self.preview {
+            if let Some(diff) = &preview.diff {
+                if key.code == KeyCode::Esc {
+                    preview.diff = None;
+                    self.hits.invalidate_review();
+                    self.status = "Back to the review.".into();
+                } else {
+                    diff.reader.key(&self.hits, ReviewStage::Changes, key.code);
+                }
+                return None;
+            }
             match key.code {
                 KeyCode::Esc => {
                     let back = match &preview.pending {

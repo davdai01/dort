@@ -632,6 +632,14 @@ impl Pending {
             Self::FullCheck(p) => p.human(),
             Self::EnvironmentAbandon(p) => p.human(),
             Self::Clone(p) => p.human(),
+            Self::Batch(plan)
+                if matches!(
+                    plan.inputs.action,
+                    dort_core::batch::Action::Keep | dort_core::batch::Action::Remove
+                ) =>
+            {
+                super::review::unmanage_batch_report(plan)
+            }
             Self::Batch(plan) => plan.human(),
             Self::Files(plan) => super::review::files_report(plan),
             Self::Init(preview) => format!(
@@ -751,6 +759,7 @@ impl Pending {
                 Request::Unmanage {
                     id,
                     mode: UnmanageMode::Remove,
+                    ..
                 } => Some(id),
                 _ => None,
             },
@@ -1236,6 +1245,7 @@ pub enum Task {
     ReviewGeneratedDelete(String),
     DiscoveryTree(super::discovery_tree::Read),
     DiscoverContent(super::discover_content::Read),
+    DriftDiff(super::compare::Read),
     History,
     Backups,
     ReviewBackup(Box<dort_core::backups::Backup>, PathBuf),
@@ -1352,6 +1362,7 @@ pub enum Output {
     GeneratedDeleted(dort_core::manifest_edit::FileRemoval, Option<PathBuf>),
     DiscoveryTree(super::discovery_tree::Report),
     DiscoverContent(super::discover_content::Report),
+    DriftDiff(super::compare::Report),
     Backups(dort_core::backups::Catalog),
     BackupCopied(PathBuf),
     History {
@@ -1786,6 +1797,7 @@ pub fn perform_scoped_with_install_progress(
         }
         Task::DiscoveryTree(read) => Ok(Output::DiscoveryTree(read.perform())),
         Task::DiscoverContent(read) => Ok(Output::DiscoverContent(read.perform(host))),
+        Task::DriftDiff(read) => Ok(Output::DriftDiff(read.perform(host))),
         Task::Backups => {
             work_observer("Searching saved copies", None);
             dort_core::backups::catalog(host).map(Output::Backups)
